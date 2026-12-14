@@ -74,12 +74,12 @@ func (h *Hub) onboarding(w http.ResponseWriter, r *http.Request, u *store.User) 
 		{ID: "team", Done: users > 1, Optional: true},
 		{ID: "agent", Done: servers > 1, Optional: true},
 		{ID: "credential", Done: creds > 0, Optional: true},
-		{ID: "sso", Done: len(h.cfg.OAuth) > 0, Optional: true},
+		{ID: "sso", Done: len(h.providers()) > 0, Optional: true},
 	}
 	writeJSON(w, 200, map[string]any{
 		"dismissed": st.Dismissed, "steps": steps, "sampleId": sampleID, "firstProject": firstProject,
 		"host": map[string]any{"docker": docker, "compose": compose, "https": h.secureCookie(r), "publicUrl": h.cfg.PublicURL,
-			"version": h.cfg.Version, "sso": len(h.cfg.OAuth)},
+			"version": h.cfg.Version, "sso": len(h.providers())},
 	})
 }
 

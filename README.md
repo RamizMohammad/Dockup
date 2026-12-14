@@ -14,6 +14,7 @@ Point it at a compose path on a server, or at a git repo (+ `.env` path), and it
 | Console output | Live streaming logs (SSE), downloadable, secrets masked |
 | Build history, retention | Numbered builds, per-project retention, status sparkline |
 | Parameterised builds | Declared parameters with defaults/choices, exported as env for compose interpolation |
+| GitHub | **GitHub App** in one click: pick repositories instead of pasting tokens, push-to-deploy with no per-repo webhook, Sign in with GitHub |
 | Triggers | Manual, **webhook** (GitHub HMAC / GitLab token / `?token=`), **cron**, **SCM polling** (cron + "only if branch changed") |
 | Agents / nodes | Remote agents over one outbound connection; auto-reconnect; online status, docker version |
 | Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
@@ -127,6 +128,27 @@ go build -o dockup ./cmd/dockup      # Go 1.24+, zero third-party dependencies
 ./dockup serve
 ```
 
+## GitHub App
+
+The easiest way to deploy from GitHub. In **System Settings → GitHub App**, click **Create GitHub App**
+(optionally under an organization), confirm on GitHub, then install the app on the repositories you deploy.
+After that, new projects offer **GitHub App** as the source: choose the account and repository, done.
+
+- **Your own app, your own keys.** Dockup uses GitHub's
+  [manifest flow](https://docs.github.com/apps/sharing-github-apps/registering-a-github-app-from-a-manifest):
+  GitHub creates a private app owned by you and returns its private key, webhook secret and OAuth client to
+  this hub only. They are encrypted with the instance key in `state.json` and never leave the hub. No
+  credentials are compiled into Dockup.
+- **Short-lived tokens.** Each build mints a token that is valid for one hour, read-only, and limited to the
+  one repository it deploys. Agents receive only that token, never the app key.
+- **Push-to-deploy.** The app's webhook (`<DOCKUP_URL>/hooks/github`, signed) deploys every project that
+  builds the pushed repository and branch.
+- **Sign in with GitHub** is enabled through the app; no `DOCKUP_GITHUB_CLIENT_ID` needed.
+  (If you set those variables, they are used for sign-in instead.)
+- Needs a public HTTPS address: set `DOCKUP_URL=https://…` before creating the app, since GitHub sends
+  webhooks and sign-in callbacks there.
+- Disconnecting forgets the app in Dockup. Delete it on GitHub too (*Settings → Developer settings → GitHub Apps*).
+
 ## OAuth / SSO
 
 Set variables on the hub and restart. Register `<DOCKUP_URL>/auth/<provider>/callback` with the provider.
@@ -152,7 +174,7 @@ Unverified provider emails are never trusted for binding.
 ## Using it
 
 - **Path mode**: absolute directory (or file) on the target server, e.g. `/opt/stacks/blog`. `.env` path is optional (absolute or relative to the compose file).
-- **Git mode**: repo URL + branch (+ optional compose file path). Private repos: add a credential. Checkout lives in the server's data dir.
+- **Git mode**: repo URL + branch (+ optional compose file path). Private repos: use the GitHub App, or add a credential (tokens are only ever sent to `https://` URLs). Checkout lives in the server's data dir.
 - **Inline env**: key/values stored encrypted, passed as an extra `--env-file`.
 - **Webhook**: the project's *Webhook & API* tab shows the URL and secret. GitHub/Gitea: content type JSON, secret = shown secret (HMAC verified). GitLab: secret token. Only pushes to the project's branch trigger.
 - **API**: `curl -X POST -H "Authorization: Bearer dk_..." -H 'Content-Type: application/json' -d '{"action":"deploy"}' https://hub/api/projects/<id>/builds`
@@ -161,8 +183,9 @@ Unverified provider emails are never trusted for binding.
 
 - The hub/agent drive the host Docker daemon: treat access to Dockup as root on those machines.
 - Put TLS in front (Caddy/nginx/Traefik) and set `DOCKUP_URL` + `DOCKUP_TRUST_PROXY=1`.
-- Back up the data dir **including `secret.key`** (or set `DOCKUP_SECRET_KEY`); without it stored credentials cannot be decrypted.
-- Sessions are HttpOnly + SameSite=Lax cookies; mutating requests need an `X-Dockup` header (CSRF); login is rate limited per IP and per account; passwords use PBKDF2-SHA256 (210k iterations, 10+ characters).
+- Back up the data dir **including `secret.key`** (or set `DOCKUP_SECRET_KEY`); without it stored credentials and the GitHub App key cannot be decrypted. A damaged `secret.key` stops the hub instead of being replaced.
+- Secret build parameters are encrypted in the build record and shown as `****` to everyone; parameter names that steer the shell, loader, git, ssh or docker (`PATH`, `LD_*`, `GIT_*`, `DOCKER_*`, …) are refused.
+- Sessions are HttpOnly + SameSite=Lax cookies; mutating requests need an `X-Dockup` header (CSRF); login is rate limited per IP, and an account locks per source address (with a higher ceiling across all addresses), so nobody can lock the admin out from elsewhere; passwords use PBKDF2-SHA256 (210k iterations, 10+ characters).
 - Builds run with a cleaned environment: `DOCKUP_*` variables (secret key, OAuth secrets, agent token) are never passed to compose, hooks or git.
 - Only admins see hook commands, env file paths, notification URLs and webhook secrets.
 - Pre/post commands and compose files run with full privileges by design, so only admins can edit projects.

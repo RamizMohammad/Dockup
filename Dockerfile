@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.24-alpine AS build
+# Build with --pull so both base images are refreshed: most CVE fixes arrive
+# through them (Go stdlib, docker CLI/compose/buildx, Alpine packages).
+#   docker buildx build --pull --platform linux/amd64,linux/arm64 -t ramizmohammad/dockup:<version> .
+
+# Go 1.27: the Go standard library is compiled into the binary, so the
+# toolchain version decides which stdlib CVEs ship with Dockup.
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY cmd ./cmd
@@ -10,9 +16,11 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/dockup ./cmd/dockup
 
-# docker:cli ships the docker CLI + compose plugin, which is what deployments run through.
+# docker:cli ships the docker CLI + compose and buildx plugins, which is what deployments run through.
 FROM docker:cli
-RUN apk add --no-cache git openssh-client ca-certificates tzdata
+# apk upgrade pulls Alpine security fixes (openssl, musl, busybox, zlib, ...)
+# released after the base image was built.
+RUN apk upgrade --no-cache && apk add --no-cache git openssh-client ca-certificates tzdata
 COPY --from=build /out/dockup /usr/local/bin/dockup
 ENV DOCKUP_DATA=/var/lib/dockup \
     DOCKUP_ADDR=:8100

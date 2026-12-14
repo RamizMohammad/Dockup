@@ -8,6 +8,11 @@
 # IMPORTANT: the data dir and your stacks dir are bind-mounted at the SAME path inside and
 # outside the container. `docker compose` resolves relative bind mounts against paths the
 # *host* daemon must also see, so the paths have to match.
+#
+# Defaults suit a Linux server. Docker Desktop (macOS/Windows) only shares folders such as
+# /Users, so put both under your home directory in a .env file next to this one:
+#   DOCKUP_DATA_DIR=/Users/you/dockup/data
+#   DOCKUP_STACKS_DIR=/Users/you/dockup/stacks
 services:
   dockup:
     image: ramizmohammad/dockup:latest      # pin a version (e.g. :0.3.0) for production
@@ -17,7 +22,7 @@ services:
     ports:
       - "8100:8100"
     environment:
-      DOCKUP_DATA: /var/lib/dockup
+      DOCKUP_DATA: ${DOCKUP_DATA_DIR:-/var/lib/dockup}
       # DOCKUP_URL: https://deploy.example.com     # needed for OAuth
       # DOCKUP_TRUST_PROXY: "1"                    # behind nginx/Caddy/Traefik
       # DOCKUP_ADMIN_USER: admin
@@ -33,8 +38,8 @@ services:
     # Or keep secrets out of this file:  env_file: [dockup.env]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - /var/lib/dockup:/var/lib/dockup
-      - /opt/stacks:/opt/stacks            # where your compose projects live (path mode)
+      - ${DOCKUP_DATA_DIR:-/var/lib/dockup}:${DOCKUP_DATA_DIR:-/var/lib/dockup}
+      - ${DOCKUP_STACKS_DIR:-/opt/stacks}:${DOCKUP_STACKS_DIR:-/opt/stacks}   # your compose projects (path mode)
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8100/healthz"]
       interval: 30s

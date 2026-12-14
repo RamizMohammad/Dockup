@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -84,6 +85,9 @@ type Source struct {
 	Branch       string `json:"branch"`
 	CredentialID string `json:"credentialId"`
 	ComposeFile  string `json:"composeFile"` // relative to dir; default docker-compose.yml / compose.yaml auto-detected
+	// Installation is the GitHub App installation that grants read access to
+	// Repo. Each build mints a short-lived, repository-scoped token from it.
+	Installation int64 `json:"installation,omitempty"`
 }
 
 type Param struct {
@@ -131,7 +135,8 @@ type Build struct {
 	Trigger   string            `json:"trigger"`
 	By        string            `json:"by"`
 	Commit    string            `json:"commit"`
-	Params    map[string]string `json:"params,omitempty"`
+	Params    map[string]string `json:"params,omitempty"`    // secret parameters hold "****"
+	SecretEnc string            `json:"secretEnc,omitempty"` // sealed JSON of the secret parameter values
 	ServerID  string            `json:"serverId"`
 	Queued    time.Time         `json:"queued"`
 	Started   time.Time         `json:"started"`
@@ -168,6 +173,22 @@ type Onboarding struct {
 	At        time.Time `json:"at"`
 }
 
+// GitHubApp is this instance's own GitHub App, created through the manifest
+// flow. Secrets are sealed with the instance key and never leave the hub.
+type GitHubApp struct {
+	AppID         int64     `json:"appId"`
+	Slug          string    `json:"slug"`
+	Name          string    `json:"name"`
+	Owner         string    `json:"owner"`
+	HTMLURL       string    `json:"htmlUrl"`
+	ClientID      string    `json:"clientId"`
+	ClientSecret  string    `json:"clientSecret"`  // sealed
+	PrivateKey    string    `json:"privateKey"`    // sealed PEM
+	WebhookSecret string    `json:"webhookSecret"` // sealed
+	Created       time.Time `json:"created"`
+	CreatedBy     string    `json:"createdBy"`
+}
+
 type State struct {
 	Users       []*User        `json:"users"`
 	Sessions    []*Session     `json:"sessions"`
@@ -179,6 +200,7 @@ type State struct {
 	Audit       []*Audit       `json:"audit"`
 	Settings    Settings       `json:"settings"`
 	Onboarding  Onboarding     `json:"onboarding"`
+	GitHub      *GitHubApp     `json:"githubApp,omitempty"`
 	NextNum     map[string]int `json:"nextNum"`
 }
 
@@ -230,10 +252,17 @@ func loadKey(dir string) ([]byte, error) {
 		return h[:], nil
 	}
 	p := filepath.Join(dir, "secret.key")
-	if b, err := os.ReadFile(p); err == nil && len(b) == 32 {
+	b, err := os.ReadFile(p)
+	switch {
+	case err == nil && len(b) == 32:
 		return b, nil
+	case err == nil:
+		// never replace an existing key: every sealed secret depends on it
+		return nil, fmt.Errorf("%s is %d bytes, want 32: restore it from a backup, or set DOCKUP_SECRET_KEY", p, len(b))
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("read %s: %w", p, err)
 	}
-	b := make([]byte, 32)
+	b = make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
@@ -285,7 +314,13 @@ func (s *Store) Flush() {
 		return
 	}
 	tmp := filepath.Join(s.dir, "state.json.tmp")
-	if os.WriteFile(tmp, b, 0o600) == nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	_, werr := f.Write(b)
+	serr := f.Sync() // the rename must never expose a half-written file after a crash
+	if cerr := f.Close(); werr == nil && serr == nil && cerr == nil {
 		os.Rename(tmp, filepath.Join(s.dir, "state.json"))
 	}
 }

@@ -43,3 +43,35 @@ func Internal(kv string) bool {
 	}
 	return false
 }
+
+// reservedPrefixes and reservedNames are environment variables that change
+// how the shell, the dynamic loader, git, ssh or docker behave. A build
+// parameter with one of these names would let whoever triggers a build (an
+// operator) run code on the host, so they can never be parameters.
+var reservedPrefixes = []string{"LD_", "DYLD_", "GIT_", "SSH_", "DOCKER_", "COMPOSE_", "BUILDKIT_", "BUILDX_"}
+
+var reservedNames = map[string]bool{
+	"PATH": true, "HOME": true, "SHELL": true, "IFS": true, "ENV": true, "BASH_ENV": true, "PS4": true,
+	"PROMPT_COMMAND": true, "TMPDIR": true, "USER": true, "LOGNAME": true, "PWD": true, "OLDPWD": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true,
+	"http_proxy": true, "https_proxy": true, "all_proxy": true, "no_proxy": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "CURL_CA_BUNDLE": true,
+}
+
+// Reserved reports whether name may not be used as a build parameter:
+// Dockup's own configuration, or a variable that controls the tools a build runs.
+func Reserved(name string) bool {
+	if Internal(name) || reservedNames[name] {
+		return true
+	}
+	u := strings.ToUpper(name)
+	if reservedNames[u] {
+		return true
+	}
+	for _, p := range reservedPrefixes {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	return false
+}

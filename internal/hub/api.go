@@ -71,6 +71,14 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/builds/{id}/stream", h.auth("viewer", h.buildStream))
 	m.HandleFunc("POST /api/builds/{id}/cancel", h.auth("operator", h.cancel))
 	m.HandleFunc("POST /hooks/{id}", h.webhook)
+	m.HandleFunc("POST /hooks/github", h.githubHook)
+
+	m.HandleFunc("GET /api/github", h.auth("admin", h.githubStatus))
+	m.HandleFunc("POST /api/github/manifest", h.auth("admin", h.githubManifest))
+	m.HandleFunc("DELETE /api/github", h.auth("admin", h.githubDisconnect))
+	m.HandleFunc("GET /api/github/installations/{id}/repos", h.auth("admin", h.githubRepos))
+	m.HandleFunc("GET /github/manifest/callback", h.githubManifestCallback)
+	m.HandleFunc("GET /github/setup", h.githubSetup)
 
 	m.HandleFunc("GET /api/users", h.auth("admin", h.listUsers))
 	m.HandleFunc("POST /api/users", h.auth("admin", h.createUser))
@@ -187,9 +195,28 @@ func (h *Hub) buildViews(s *store.State, bs []*store.Build) []buildView {
 		if b.Action == "poll" && b.Status != "failed" {
 			continue
 		}
-		v := buildView{*b, pn[b.ProjectID], sn[b.ServerID]}
+		v := buildView{publicBuild(b), pn[b.ProjectID], sn[b.ServerID]}
 		v.Build.Params = maskParams(b.ProjectID, b.Params, secret)
 		out = append(out, v)
+	}
+	return out
+}
+
+// publicBuild is a copy of b that is safe to send to any signed-in user.
+func publicBuild(b *store.Build) store.Build {
+	c := *b
+	c.SecretEnc = ""
+	return c
+}
+
+// secretParams returns the names of a project's secret parameters, keyed
+// projectID/name as maskParams expects.
+func secretParams(p *store.Project) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range p.Params {
+		if d.Secret {
+			out[p.ID+"/"+d.Name] = true
+		}
 	}
 	return out
 }
@@ -277,11 +304,16 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			if sv != nil {
 				m["server"] = sv.Name
 			}
+			sec := secretParams(p)
 			if last != nil {
-				m["last"] = last
+				c := publicBuild(last)
+				c.Params = maskParams(p.ID, c.Params, sec)
+				m["last"] = c
 			}
 			if run != nil {
-				m["running"] = run
+				c := publicBuild(run)
+				c.Params = maskParams(p.ID, c.Params, sec)
+				m["running"] = c
 			}
 			projects = append(projects, m)
 		}
@@ -622,6 +654,7 @@ func validate(in *projectInput) error {
 		if !strings.HasPrefix(src.Path, "/") {
 			return errors.New("path must be an absolute path to the compose directory or file")
 		}
+		src.Installation = 0
 	case "git":
 		if !reRepo.MatchString(src.Repo) {
 			return errors.New("repo must be an https://, ssh:// or git@ URL")
@@ -648,8 +681,8 @@ func validate(in *projectInput) error {
 		if !reParam.MatchString(p.Name) {
 			return fmt.Errorf("invalid parameter name %q", p.Name)
 		}
-		if envx.Internal(p.Name) || seen[p.Name] {
-			return fmt.Errorf("parameter %q is reserved or duplicated", p.Name)
+		if envx.Reserved(p.Name) || seen[p.Name] {
+			return fmt.Errorf("parameter %q is reserved (it controls the shell, git, ssh or docker) or duplicated", p.Name)
 		}
 		seen[p.Name] = true
 	}
@@ -689,6 +722,15 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 	}
 	if err := validate(&in); err != nil {
 		fail(w, 400, err.Error())
+		return
+	}
+	if in.Source.Installation != 0 {
+		if err := h.validateGitHubSource(&in.Source); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	} else if in.Source.CredentialID != "" && strings.HasPrefix(in.Source.Repo, "http://") {
+		fail(w, 400, "a git token is never sent over plain http: use the https:// URL of the repository")
 		return
 	}
 	id := r.PathValue("id")
@@ -834,14 +876,16 @@ func (h *Hub) getBuild(w http.ResponseWriter, r *http.Request, u *store.User) {
 	h.db.View(func(s *store.State) {
 		for _, b := range s.Builds {
 			if b.ID == r.PathValue("id") {
-				pn, sn := "", ""
+				pn, sn, sec := "", "", map[string]bool{}
 				if p := h.projectByID(s, b.ProjectID); p != nil {
-					pn = p.Name
+					pn, sec = p.Name, secretParams(p)
 				}
 				if sv := h.serverByID(s, b.ServerID); sv != nil {
 					sn = sv.Name
 				}
-				out = []buildView{{*b, pn, sn}}
+				v := buildView{publicBuild(b), pn, sn}
+				v.Build.Params = maskParams(b.ProjectID, b.Params, sec)
+				out = []buildView{v}
 			}
 		}
 	})
@@ -1119,18 +1163,13 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	id := r.PathValue("id")
 	var err error
 	h.db.Update(func(s *store.State) {
-		admins := 0
-		for _, x := range s.Users {
-			if x.Role == "admin" {
-				admins++
-			}
-		}
+		admins := activeAdmins(s)
 		for _, x := range s.Users {
 			if x.ID != id {
 				continue
 			}
-			if b.Role != "" && x.Role == "admin" && b.Role != "admin" && admins == 1 {
-				err = errors.New("cannot demote the last admin")
+			if b.Role != "" && isActiveAdmin(x) && b.Role != "admin" && admins <= 1 {
+				err = errors.New("cannot demote the last admin who can sign in")
 				return
 			}
 			if b.Name != "" {
@@ -1173,11 +1212,8 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	var err error
 	h.db.Update(func(s *store.State) {
-		admins, target := 0, (*store.User)(nil)
+		admins, target := activeAdmins(s), (*store.User)(nil)
 		for _, x := range s.Users {
-			if x.Role == "admin" {
-				admins++
-			}
 			if x.ID == id {
 				target = x
 			}
@@ -1186,8 +1222,8 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 			err = errors.New("not found")
 			return
 		}
-		if target.Role == "admin" && admins <= 1 {
-			err = errors.New("cannot delete the last admin")
+		if isActiveAdmin(target) && admins <= 1 {
+			err = errors.New("cannot delete the last admin who can sign in")
 			return
 		}
 		out := s.Users[:0]
@@ -1218,6 +1254,23 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	h.audit(r, u.Login, "user.delete", id)
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// isActiveAdmin reports whether u is an admin who can actually sign in: a
+// pending invite (no provider bound yet) cannot, so it does not count when
+// guarding against removing the last admin.
+func isActiveAdmin(u *store.User) bool {
+	return u.Role == "admin" && u.Provider != ""
+}
+
+func activeAdmins(s *store.State) int {
+	n := 0
+	for _, x := range s.Users {
+		if isActiveAdmin(x) {
+			n++
+		}
+	}
+	return n
 }
 
 func (h *Hub) listTokens(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -1269,10 +1322,9 @@ func (h *Hub) getSettings(w http.ResponseWriter, r *http.Request, u *store.User)
 	var st store.Settings
 	h.db.View(func(s *store.State) { st = s.Settings })
 	provs := []string{}
-	for k := range h.cfg.OAuth {
-		provs = append(provs, k)
+	for _, p := range h.providers() {
+		provs = append(provs, p.ID)
 	}
-	sort.Strings(provs)
 	cb := map[string]string{}
 	for _, p := range provs {
 		cb[p] = h.baseURL(r) + "/auth/" + p + "/callback"

@@ -146,6 +146,9 @@ func buildEnv(params map[string]string) []string {
 		env = append(env, kv)
 	}
 	for k, v := range params {
+		if envx.Reserved(k) { // also enforced when the project is saved; hubs and agents may differ in version
+			continue
+		}
 		env = append(env, k+"="+v)
 	}
 	return env
@@ -189,9 +192,10 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 
 	// ---- git checkout ----
 	if j.SourceKind == "git" {
-		var cleanup func()
-		var gitEnv []string
-		gitEnv, cleanup = r.gitEnv(j, m)
+		gitEnv, cleanup, err := r.gitEnv(j, m)
+		if err != nil {
+			return "", err
+		}
 		defer cleanup()
 		dir = filepath.Join(r.WorkDir, "checkouts", ComposeName(j.ProjectID))
 		if j.CheckOnly {
@@ -282,7 +286,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 			return commit, fmt.Errorf("env file not found: %s", ef)
 		}
 		args = append(args, "--env-file", ef)
-		m.log("==> env file: " + ef)
+		m.log("==> env file applied")
 	}
 	if strings.TrimSpace(j.EnvInline) != "" {
 		ed := filepath.Join(r.WorkDir, "env")
@@ -295,6 +299,18 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		defer os.Remove(ep)
 		args = append(args, "--env-file", ep)
 		m.log("==> inline env applied")
+	}
+	// --env-file above only feeds ${VAR} interpolation. Compose files very
+	// often also load `env_file: .env` into their containers, a file a git
+	// checkout never has, so give the project's env that name for this run.
+	if j.SourceKind == "git" && (j.EnvFile != "" || strings.TrimSpace(j.EnvInline) != "") {
+		wrote, err := r.writeDotEnv(ctx, dir, cdir, j, env, m)
+		if err != nil {
+			return commit, err
+		}
+		if wrote { // only ever remove the file Dockup wrote, never the repository's own
+			defer os.Remove(filepath.Join(cdir, ".env"))
+		}
 	}
 	for _, p := range j.Profiles {
 		if p = strings.TrimSpace(p); p != "" {
@@ -385,6 +401,47 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 	return commit, nil
 }
 
+// writeDotEnv writes the server env file followed by the inline variables (so
+// inline values win, as with the --env-file order) to <compose dir>/.env. A
+// .env committed to the repository is left untouched.
+func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir string, j Job, env []string, m *masker) (bool, error) {
+	p := filepath.Join(cdir, ".env")
+	if rel, err := filepath.Rel(repoDir, p); err == nil {
+		if out, _ := r.capture(ctx, repoDir, env, "git", "ls-files", "--", rel); strings.TrimSpace(out) != "" {
+			m.log("==> the repository has its own .env beside the compose file: using it as is")
+			return false, nil
+		}
+	}
+	var b strings.Builder
+	if j.EnvFile != "" {
+		ef := j.EnvFile
+		if !filepath.IsAbs(ef) {
+			ef = filepath.Join(cdir, ef)
+		}
+		raw, err := os.ReadFile(ef)
+		if err != nil {
+			return false, fmt.Errorf("read env file: %w", err)
+		}
+		b.Write(raw)
+		b.WriteString("\n")
+	}
+	if strings.TrimSpace(j.EnvInline) != "" {
+		b.WriteString(j.EnvInline + "\n")
+	}
+	os.Remove(p) // never write through a leftover symlink
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("write .env: %w", err)
+	}
+	_, werr := f.WriteString(b.String())
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		os.Remove(p)
+		return false, fmt.Errorf("write .env: %v %v", werr, cerr)
+	}
+	m.log("==> project env written to .env beside the compose file (removed after this run)")
+	return true, nil
+}
+
 func short(c string) string {
 	if len(c) > 8 {
 		return c[:8]
@@ -431,17 +488,18 @@ func dockerCmd() (string, []string) {
 	return "docker", []string{"compose"}
 }
 
-func (r *Runner) gitEnv(j Job, m *masker) ([]string, func()) {
+func (r *Runner) gitEnv(j Job, m *masker) ([]string, func(), error) {
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	cleanup := func() {}
 	if j.GitToken != "" {
-		b := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + j.GitToken))
-		// scope the header to the repository's origin so submodules or
-		// redirects to other hosts never receive the token
-		key := "http.extraHeader"
-		if u, err := url.Parse(j.Repo); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
-			key = "http." + u.Scheme + "://" + u.Host + "/.extraHeader"
+		// the token only goes to the repository's own HTTPS origin: never in
+		// clear text, and never to submodules or redirects on other hosts
+		u, err := url.Parse(j.Repo)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return nil, cleanup, errors.New("a git token can only be used with an https:// repository URL")
 		}
+		b := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + j.GitToken))
+		key := "http.https://" + u.Host + "/.extraHeader"
 		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0="+key,
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+b)
 		m.add(b)
@@ -459,7 +517,7 @@ func (r *Runner) gitEnv(j Job, m *masker) ([]string, func()) {
 			cleanup = func() { os.RemoveAll(dir) }
 		}
 	}
-	return env, cleanup
+	return env, cleanup, nil
 }
 
 func (r *Runner) capture(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {

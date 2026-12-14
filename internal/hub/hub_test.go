@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -139,13 +140,26 @@ func TestXFFRightmostAndLoginThrottle(t *testing.T) {
 	if codes[429] == 0 {
 		t.Fatalf("XFF rotation bypassed the limit: %v", codes)
 	}
-	// account lockout after repeated failures, from different IPs
-	for i := 0; i < 10; i++ {
-		x.do("POST", "/api/login", "", map[string]string{"login": "admin", "password": "wrong"}, "X-Forwarded-For", "198.51.100."+string(rune('0'+i)))
+	// 10 failures lock the account for that address only, so an attacker
+	// cannot lock the real admin out from somewhere else
+	login := func(pw, ip string) int {
+		return x.do("POST", "/api/login", "", map[string]string{"login": "admin", "password": pw}, "X-Forwarded-For", ip).Code
 	}
-	rec := x.do("POST", "/api/login", "", map[string]string{"login": "admin", "password": "correct-horse-battery"}, "X-Forwarded-For", "198.51.100.99")
-	if rec.Code != 429 {
-		t.Fatalf("account should be locked, got %d", rec.Code)
+	for i := 0; i < 10; i++ {
+		login("wrong", "198.51.100.1")
+	}
+	if c := login("correct-horse-battery", "198.51.100.1"); c != 429 {
+		t.Fatalf("account should be locked for the failing address, got %d", c)
+	}
+	if c := login("correct-horse-battery", "198.51.100.2"); c != 200 {
+		t.Fatalf("the admin must still sign in from another address, got %d", c)
+	}
+	// guessing spread over many addresses still hits the per-account ceiling
+	for i := 0; i < 100; i++ {
+		login("wrong", "192.0.2."+strconv.Itoa(i))
+	}
+	if c := login("correct-horse-battery", "198.51.100.3"); c != 429 {
+		t.Fatalf("distributed guessing should lock the account, got %d", c)
 	}
 }
 

@@ -300,8 +300,12 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
-	acct := "acct|" + strings.ToLower(b.Login)
-	if h.limited(acct, 10) {
+	// Failures lock an account per source IP, so a stranger cannot lock the
+	// admin out from their own address; a much higher per-account ceiling
+	// still stops guessing spread across many addresses.
+	name := strings.ToLower(b.Login)
+	acct, acctIP := "acct|"+name, "acctip|"+name+"|"+ip
+	if h.limited(acctIP, 10) || h.limited(acct, 100) {
 		fail(w, 429, "account temporarily locked after repeated failures, try again in 15 minutes")
 		return
 	}
@@ -318,12 +322,13 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		hash = dummyHash
 	}
 	if !checkPassword(b.Password, hash) || uid == "" {
-		h.hit(acct, 10, 15*time.Minute)
+		h.hit(acctIP, 10, 15*time.Minute)
+		h.hit(acct, 100, 15*time.Minute)
 		h.audit(r, b.Login, "login.failed", "local")
 		fail(w, 401, "invalid credentials")
 		return
 	}
-	h.clearHits(acct)
+	h.clearHits(acctIP)
 	h.newSession(w, r, uid)
 	h.audit(r, b.Login, "login", "local")
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -351,8 +356,8 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 	var needSetup bool
 	h.db.View(func(s *store.State) { needSetup = len(s.Users) == 0 })
 	provs := []map[string]string{}
-	for _, k := range sortedKeys(h.cfg.OAuth) {
-		provs = append(provs, map[string]string{"id": k, "name": h.cfg.OAuth[k].Label, "kind": h.cfg.OAuth[k].Kind})
+	for _, p := range h.providers() {
+		provs = append(provs, map[string]string{"id": p.ID, "name": p.Label, "kind": p.Kind})
 	}
 	out := map[string]any{"needSetup": needSetup, "providers": provs, "version": h.cfg.Version, "instance": h.instanceName(r),
 		"tls": h.secureCookie(r)}

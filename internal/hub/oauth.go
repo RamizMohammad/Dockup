@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -88,15 +89,68 @@ func rnd(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// maxPendingLogins bounds the in-memory sign-in states: the login endpoint is
+// public, so without a ceiling anyone could grow the hub's memory at will.
+const maxPendingLogins = 10000
+
+// provider returns the sign-in provider with this ID: one configured from the
+// environment, or GitHub through this instance's GitHub App.
+func (h *Hub) provider(id string) *OAuthProvider {
+	if p := h.cfg.OAuth[id]; p != nil {
+		return p
+	}
+	if id == "github" {
+		if a := h.ghApp(); a != nil {
+			return &OAuthProvider{ID: "github", Label: "GitHub", Kind: "github", ClientID: a.ClientID, ClientSecret: a.clientSecret, // opened, not the sealed field
+				AuthURL: h.ghWeb + "/login/oauth/authorize", TokenURL: h.ghWeb + "/login/oauth/access_token",
+				UserURL: h.ghAPI + "/user", EmailsURL: h.ghAPI + "/user/emails"}
+		}
+	}
+	return nil
+}
+
+// providers lists every sign-in provider, sorted by ID.
+func (h *Hub) providers() []*OAuthProvider {
+	ids := sortedKeys(h.cfg.OAuth)
+	if h.cfg.OAuth["github"] == nil && h.ghApp() != nil {
+		ids = append(ids, "github")
+		sort.Strings(ids)
+	}
+	out := []*OAuthProvider{}
+	for _, id := range ids {
+		if p := h.provider(id); p != nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func (h *Hub) oauthLogin(w http.ResponseWriter, r *http.Request) {
-	p := h.cfg.OAuth[r.PathValue("provider")]
+	p := h.provider(r.PathValue("provider"))
 	if p == nil {
 		http.NotFound(w, r)
 		return
 	}
+	if h.hit("oauth|"+h.clientIP(r), 60, 10*time.Minute) {
+		http.Error(w, "too many sign-in attempts, try again later", http.StatusTooManyRequests)
+		return
+	}
 	state, verifier := rnd(24), rnd(48)
 	h.mu.Lock()
-	h.oauthSt[state] = oauthState{provider: p.ID, verifier: verifier, exp: time.Now().Add(10 * time.Minute)}
+	now := time.Now()
+	if len(h.oauthSt) >= maxPendingLogins {
+		for k, st := range h.oauthSt {
+			if now.After(st.exp) {
+				delete(h.oauthSt, k)
+			}
+		}
+	}
+	if len(h.oauthSt) >= maxPendingLogins {
+		h.mu.Unlock()
+		http.Error(w, "too many sign-ins in progress, try again in a few minutes", http.StatusServiceUnavailable)
+		return
+	}
+	h.oauthSt[state] = oauthState{provider: p.ID, verifier: verifier, exp: now.Add(10 * time.Minute)}
 	h.mu.Unlock()
 	chal := sha256.Sum256([]byte(verifier))
 	q := url.Values{
@@ -112,7 +166,7 @@ func (h *Hub) oauthLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) oauthCallback(w http.ResponseWriter, r *http.Request) {
-	p := h.cfg.OAuth[r.PathValue("provider")]
+	p := h.provider(r.PathValue("provider"))
 	if p == nil {
 		http.NotFound(w, r)
 		return
@@ -220,16 +274,16 @@ func (h *Hub) oauthExchange(p *OAuthProvider, code, verifier, redirect string) (
 		}
 	default:
 		var u struct {
-			Sub      string `json:"sub"`
-			Name     string `json:"name"`
-			Email    string `json:"email"`
-			Verified bool   `json:"email_verified"`
-			Username string `json:"preferred_username"`
+			Sub      string   `json:"sub"`
+			Name     string   `json:"name"`
+			Email    string   `json:"email"`
+			Verified flexBool `json:"email_verified"`
+			Username string   `json:"preferred_username"`
 		}
 		if err := get(p.UserURL, &u); err != nil {
 			return nil, err
 		}
-		prof.Sub, prof.Name, prof.Email, prof.Verified, prof.Login = u.Sub, u.Name, u.Email, u.Verified, u.Username
+		prof.Sub, prof.Name, prof.Email, prof.Verified, prof.Login = u.Sub, u.Name, u.Email, bool(u.Verified), u.Username
 		if prof.Login == "" {
 			prof.Login = strings.Split(u.Email, "@")[0]
 		}
@@ -238,6 +292,20 @@ func (h *Hub) oauthExchange(p *OAuthProvider, code, verifier, redirect string) (
 		return nil, errors.New("provider returned no user id")
 	}
 	return prof, nil
+}
+
+// flexBool accepts true/false and "true"/"false": some OIDC providers (AWS
+// Cognito, older Azure AD) send email_verified as a string.
+type flexBool bool
+
+func (b *flexBool) UnmarshalJSON(v []byte) error {
+	switch strings.Trim(string(v), `"`) {
+	case "true", "1":
+		*b = true
+	default:
+		*b = false
+	}
+	return nil
 }
 
 func emailAllowed(list []string, email string) bool {

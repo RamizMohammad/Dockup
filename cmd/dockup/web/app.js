@@ -1152,7 +1152,7 @@ async function pageBuild(id) {
 // =====================================================================
 function projectInput(p) {
   return { name: p.name, desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
-    source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '' }, p.source || {}),
+    source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0 }, p.source || {}),
     envFile: p.envFile || '', params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled };
@@ -1173,9 +1173,9 @@ async function pageEdit(id) {
   const main = shell('projects');
   if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Only admins can change projects, because hooks and compose files run with full privileges.')); return; }
   const isNew = !id;
-  let p = null, servers = [], creds = [];
+  let p = null, servers = [], creds = [], gh = null;
   try {
-    [servers, creds] = await Promise.all([api('GET', '/api/servers'), api('GET', '/api/credentials')]);
+    [servers, creds, gh] = await Promise.all([api('GET', '/api/servers'), api('GET', '/api/credentials'), api('GET', '/api/github').catch(() => null)]);
     if (!isNew) p = await api('GET', '/api/projects/' + id);
   } catch (e) { main.append(emptyState('alert', 'Could not load', e.message)); return; }
   await refreshSummary(); refreshNav();
@@ -1225,6 +1225,13 @@ async function pageEdit(id) {
     srcBody.append(h('div', { class: 'seg' },
       h('button', { type: 'button', class: f.source.kind === 'git' ? 'on' : '', onclick: () => { f.source.kind = 'git'; markDirty(); drawSrc(); } }, icon('git'), 'Git repository'),
       h('button', { type: 'button', class: f.source.kind === 'path' ? 'on' : '', onclick: () => { f.source.kind = 'path'; markDirty(); drawSrc(); } }, icon('folder'), 'Compose path on server')));
+    if (f.source.kind === 'git' && gh && gh.connected) {
+      const viaApp = !!f.source.installation || ghMode;
+      srcBody.append(h('div', { class: 'seg' },
+        h('button', { type: 'button', class: viaApp ? 'on' : '', onclick: () => { ghMode = true; if (!f.source.installation && gh.installations[0]) f.source.installation = gh.installations[0].id; markDirty(); drawSrc(); } }, icon('git'), 'GitHub App'),
+        h('button', { type: 'button', class: viaApp ? '' : 'on', onclick: () => { ghMode = false; f.source.installation = 0; markDirty(); drawSrc(); } }, icon('key'), 'URL and credential')));
+      if (viaApp) { srcBody.append(ghSource()); return; }
+    }
     if (f.source.kind === 'git') {
       srcBody.append(h('div', { class: 'fgrid' },
         h('label', { class: 'f full' }, 'Repository URL', inp('source.repo', { mono: true, placeholder: 'https://github.com/org/app.git  or  git@github.com:org/app.git' }),
@@ -1236,6 +1243,44 @@ async function pageEdit(id) {
       srcBody.append(h('label', { class: 'f' }, 'Compose directory or file on the server', inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
         h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, mount it at the same path inside the container.')));
     }
+  };
+  // GitHub App: pick an installation, then one of the repositories it can read
+  let ghMode = !!(gh && gh.connected && gh.installations.length && isNew);
+  if (ghMode && !f.source.installation) f.source.installation = gh.installations[0].id;
+  const repoCache = {};
+  const ghSource = () => {
+    const box = h('div', { class: 'stack' });
+    if (!gh.installations.length) {
+      box.append(h('div', { class: 'callout info' }, icon('info'), h('div', {}, 'The GitHub App is not installed on any account yet. ',
+        h('a', { href: gh.installUrl }, 'Install it'), ' on the repositories you deploy, then come back.')));
+      return box;
+    }
+    const instSel = h('select', { class: 'inp', onchange: () => { f.source.installation = Number(instSel.value); f.source.repo = ''; markDirty(); drawSrc(); } },
+      gh.installations.map((i) => h('option', { value: String(i.id), selected: i.id === f.source.installation }, i.account + (i.accountType === 'Organization' ? ' (organization)' : '') + (i.suspended ? ' · suspended' : ''))));
+    const repoSel = h('select', { class: 'inp', disabled: true }, h('option', { value: '' }, 'Loading repositories…'));
+    const branchInp = inp('source.branch', { mono: true, placeholder: 'main' });
+    const inst = f.source.installation;
+    const fill = (list) => {
+      clear(repoSel).append(h('option', { value: '' }, list.length ? 'Choose a repository…' : 'No repositories: grant the app access on GitHub'),
+        list.map((r) => h('option', { value: r.cloneUrl, selected: r.cloneUrl === f.source.repo }, r.fullName + (r.private ? ' 🔒' : ''))));
+      repoSel.disabled = !list.length;
+      repoSel.onchange = () => {
+        const r = list.find((x) => x.cloneUrl === repoSel.value);
+        f.source.repo = repoSel.value;
+        if (r && (!f.source.branch || f.source.branch === 'main')) { f.source.branch = r.defaultBranch || 'main'; branchInp.value = f.source.branch; }
+        markDirty();
+      };
+    };
+    (repoCache[inst] = repoCache[inst] || api('GET', '/api/github/installations/' + inst + '/repos')).then(fill)
+      .catch((e) => { delete repoCache[inst]; clear(repoSel).append(h('option', { value: '' }, 'Could not list repositories')); fail(e); });
+    const cur = gh.installations.find((i) => i.id === inst);
+    box.append(h('div', { class: 'fgrid' },
+      h('label', { class: 'f' }, 'GitHub account', instSel, h('span', { class: 'hint' }, h('a', { href: gh.installUrl }, 'Install on another account'), cur ? [' · ', h('a', { href: cur.htmlUrl }, 'choose repositories')] : null)),
+      h('label', { class: 'f' }, 'Repository', repoSel),
+      h('label', { class: 'f' }, 'Branch', branchInp),
+      h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' }))),
+      h('div', { class: 'hint' }, 'No token to manage: every build gets a one-hour, read-only token for this repository only, and pushes to the branch deploy automatically.'));
+    return box;
   };
   drawSrc();
   const source = section('source', 'Source & Compose', 'Where Dockup gets your compose file.', srcBody);
@@ -1292,7 +1337,8 @@ async function pageEdit(id) {
   };
   drawParams();
   const env = section('env', 'Environment & Variables', 'Env files, encrypted variables, compose profiles and deploy parameters.',
-    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, h('span', {}, 'Server .env file ', h('span', { class: 'hint' }, '(optional)')), inp('envFile', { mono: true, placeholder: '.env or /etc/stacks/app.env' })),
+    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, h('span', {}, 'Server .env file ', h('span', { class: 'hint' }, '(optional)')), inp('envFile', { mono: true, placeholder: '.env or /etc/stacks/app.env' }),
+        h('span', { class: 'hint' }, 'Fills ${VARS} in the compose file. For git projects it is also written, with the encrypted variables, to .env beside the compose file during each run, for env_file: .env')),
       h('label', { class: 'f' }, h('span', {}, 'Compose profiles ', h('span', { class: 'hint' }, '(--profile, comma separated)')), inp('profiles', { mono: true, placeholder: 'web,worker' }))),
     h('div', {}, h('div', { class: 'f', style: { fontWeight: 500, marginBottom: '6px' } }, 'Encrypted inline variables'), envSlot),
     h('div', {}, h('div', { class: 'f', style: { fontWeight: 500, marginBottom: '6px' } }, 'Deploy parameters'), paramSlot));
@@ -1568,10 +1614,64 @@ async function pageUsers() {
     })))));
 }
 
+async function githubCard() {
+  let g;
+  try { g = await api('GET', '/api/github'); } catch (e) { return h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, 'GitHub App: ' + e.message)); }
+  const body = h('div', { class: 'card-b stack' });
+  const card = h('div', { class: 'card', id: 'github-app' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('git'), 'GitHub App'),
+    h('div', { class: 'sub' }, 'Repository access, push-to-deploy and Sign in with GitHub, through one app that belongs to this Dockup.')),
+    h('span', { class: 'badge ' + (g.connected ? 'ok' : 'mute') }, g.connected ? 'connected' : 'not connected')), body);
+  const noHttps = g.https ? null : h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'Not on a public HTTPS address. '),
+    'GitHub can only send push events and sign-in callbacks to the URL this hub is reached at. Set DOCKUP_URL=https://… first.'));
+  if (!g.connected) {
+    const org = h('input', { class: 'inp mono', placeholder: 'leave empty for your personal account', spellcheck: 'false' });
+    const btn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      btn.disabled = true;
+      try {
+        const m = await api('POST', '/api/github/manifest', { org: org.value.trim() });
+        // GitHub's manifest flow is a form POST from the browser
+        const form = h('form', { method: 'post', action: m.action, style: { display: 'none' } }, h('input', { type: 'hidden', name: 'manifest', value: m.manifest }));
+        document.body.append(form); form.submit();
+      } catch (e) { btn.disabled = false; fail(e); }
+    } }, icon('git'), 'Create GitHub App');
+    body.append(noHttps,
+      h('div', { class: 'hint' }, 'Dockup asks GitHub to create a private app owned by you, with read-only access to code. You confirm it on GitHub, which sends its keys back to this hub only; they are stored encrypted and never leave it. Then you install the app on the repositories you deploy.'),
+      h('label', { class: 'f', style: { maxWidth: '420px' } }, 'GitHub organization (optional)', org),
+      h('div', {}, btn));
+    return card;
+  }
+  const a = g.app;
+  body.append(noHttps, g.error ? h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, g.error)) : null,
+    h('div', { class: 'agent', style: { border: 0, padding: 0, background: 'none' } }, h('dl', { style: { maxWidth: '620px' } },
+      h('dt', {}, 'App'), h('dd', {}, h('a', { href: a.htmlUrl }, a.name || a.slug)),
+      h('dt', {}, 'Owner'), h('dd', {}, a.owner || '–'),
+      h('dt', {}, 'Connected'), h('dd', {}, fmtDate(a.created) + (a.createdBy ? ' by ' + a.createdBy : '')),
+      h('dt', {}, 'Sign in with GitHub'), h('dd', {}, g.envSignIn ? 'uses DOCKUP_GITHUB_CLIENT_ID' : 'enabled through the app'))),
+    h('label', { class: 'f' }, 'Webhook (set on the app automatically)', h('div', { class: 'code-box' }, h('code', {}, g.webhookUrl), copyBtn(g.webhookUrl, 'Webhook URL'))),
+    h('div', { class: 'tbl-wrap' }, g.installations.length ? h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Installed on'), h('th', {}, 'Repositories'), h('th', {}, 'Projects'), h('th', { class: 'num' }, ''))),
+      h('tbody', {}, g.installations.map((i) => h('tr', {},
+        h('td', {}, h('b', {}, i.account), ' ', h('span', { class: 'hint' }, i.accountType === 'Organization' ? 'organization' : 'user'), i.suspended ? h('span', { class: 'badge warn', style: { marginLeft: '6px' } }, 'suspended') : null),
+        h('td', { class: 'mute' }, i.selection === 'all' ? 'all repositories' : 'selected repositories'),
+        h('td', { class: 'm' }, String(i.projects)),
+        h('td', { class: 'num' }, h('a', { class: 'btn xs', href: i.htmlUrl }, 'Configure on GitHub'))))))
+      : emptyState('git', 'Not installed yet', 'Install the app on the accounts and repositories you want to deploy from.')),
+    h('div', { class: 'flex wrap' }, h('a', { class: 'btn primary', href: g.installUrl }, icon('plus'), 'Install on an account'),
+      h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        if (!(await confirmDialog('Disconnect the GitHub App?', 'Dockup forgets the app and its keys. Delete the app on GitHub too (its page opens), so the keys stop working there.', { danger: true, ok: 'Disconnect' }))) return;
+        try { const r = await api('DELETE', '/api/github'); toast('GitHub App disconnected: delete it on GitHub as well'); if (r.htmlUrl) window.open(r.htmlUrl, '_blank', 'noopener'); route(); } catch (e) { fail(e); }
+      } }, icon('power'), 'Disconnect')));
+  return card;
+}
+
 async function pageSettings() {
   const main = shell('settings'); if (adminOnly(main)) return;
-  let d;
-  try { d = await api('GET', '/api/settings'); } catch (e) { fail(e); return; }
+  const hq = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (hq.get('github_error')) toast(hq.get('github_error'), 'bad');
+  else if (hq.get('github') === 'installed') toast('GitHub App installed: pick a repository when you create a project');
+  if (hq.toString()) history.replaceState(null, '', location.pathname + '#/settings');
+  let d, gcard;
+  try { [d, gcard] = await Promise.all([api('GET', '/api/settings'), githubCard()]); } catch (e) { fail(e); return; }
   const st = d.settings;
   const allow = h('textarea', { class: 'inp', rows: '3', placeholder: '@company.com\nalex@partner.io', spellcheck: 'false' });
   allow.value = (st.allowedEmail || []).join('\n');
@@ -1580,9 +1680,9 @@ async function pageSettings() {
   const warn = [];
   if (!boot.tls) warn.push(h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'Not served over HTTPS. '), 'Put Caddy, nginx or Traefik with TLS in front, then set DOCKUP_URL=https://… and DOCKUP_TRUST_PROXY=1.')));
   if (d.providers.length && !d.publicUrl) warn.push(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'SSO is enabled but DOCKUP_URL is not set: callback URLs are derived from the request Host header.')));
-  const provs = [['github', 'GitHub', 'DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
-  main.append(pageHeader([{ label: 'admin' }, { label: 'settings' }], 'System Settings', { sub: 'Single sign-on, sign-up policy and instance information.' }), warn,
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'SSO & OAuth providers'), h('div', { class: 'sub' }, 'Configured with environment variables on the hub; restart after changes.'))),
+  const provs = [['github', 'GitHub', 'the GitHub App below, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
+  main.append(pageHeader([{ label: 'admin' }, { label: 'settings' }], 'System Settings', { sub: 'GitHub, single sign-on, sign-up policy and instance information.' }), warn, gcard,
+    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'SSO & OAuth providers'), h('div', { class: 'sub' }, 'Configured with environment variables on the hub (restart after changes), or through the GitHub App.'))),
       h('div', { class: 'card-b stack' }, provs.map(([k, l, envs]) => {
         const on = d.providers.includes(k);
         return h('div', { class: 'flex between wrap', style: { gap: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--line-soft)' } },

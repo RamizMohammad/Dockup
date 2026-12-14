@@ -174,7 +174,7 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 			return
 		}
 		// validate params against declaration
-		clean := map[string]string{}
+		clean, secrets := map[string]string{}, map[string]string{}
 		for _, d := range p.Params {
 			v, ok := params[d.Name]
 			if !ok {
@@ -193,12 +193,24 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 				}
 			}
 			clean[d.Name] = v
+			if d.Secret {
+				secrets[d.Name] = v
+			}
+		}
+		// secret values are sealed at rest; the plain map only says "****"
+		sealed := ""
+		if len(secrets) > 0 {
+			raw, _ := json.Marshal(secrets)
+			sealed = h.db.Seal(string(raw))
+			for k := range secrets {
+				clean[k] = "****"
+			}
 		}
 		// automatic triggers coalesce: one pending deploy is enough
 		if trigger != "manual" && action == "deploy" {
 			for _, x := range s.Builds {
 				if x.ProjectID == pid && x.Status == "queued" && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
-					c := *x
+					c := publicBuild(x)
 					out = &c
 					return
 				}
@@ -206,9 +218,9 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 		}
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
-			Trigger: trigger, By: by, Params: clean, ServerID: p.ServerID, Queued: time.Now(), Commit: commit}
+			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit}
 		s.Builds = append(s.Builds, b)
-		c := *b
+		c := publicBuild(b)
 		out = &c
 	})
 	if err == nil {
@@ -281,14 +293,34 @@ func (h *Hub) pump() {
 		h.logs.Close(id)
 	}
 	for _, it := range start {
-		h.startBuild(it)
+		// starting may call GitHub for a token: never hold up the caller
+		go h.startBuild(it)
 	}
 }
 
 func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
+	// a fresh map: b.Params is shared with the stored build, which must never
+	// receive the unsealed secret values
+	params := map[string]string{}
+	for k, v := range b.Params {
+		params[k] = v
+	}
+	if b.SecretEnc != "" {
+		raw, err := h.db.Open(b.SecretEnc)
+		if err != nil {
+			return runner.Job{}, errors.New("cannot decrypt the build's secret parameters (secret key changed?)")
+		}
+		var sec map[string]string
+		if err := json.Unmarshal([]byte(raw), &sec); err != nil {
+			return runner.Job{}, errors.New("corrupt secret parameters")
+		}
+		for k, v := range sec {
+			params[k] = v
+		}
+	}
 	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: runner.ComposeName(p.Name),
 		SourceKind: p.Source.Kind, Path: p.Source.Path, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
-		EnvFile: p.EnvFile, Params: b.Params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
+		EnvFile: p.EnvFile, Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
 		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: p.NoCache, Pull: p.Pull}
 	if j.Branch == "" {
 		j.Branch = "main"
@@ -312,7 +344,13 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 		}
 		j.EnvInline = v
 	}
-	if p.Source.CredentialID != "" {
+	if p.Source.Kind == "git" && p.Source.Installation != 0 {
+		tok, err := h.installationToken(p.Source.Installation, p.Source.Repo)
+		if err != nil {
+			return j, fmt.Errorf("GitHub App: %w", err)
+		}
+		j.GitToken = tok
+	} else if p.Source.CredentialID != "" {
 		var enc, kind string
 		h.db.Update(func(s *store.State) {
 			for _, c := range s.Credentials {
@@ -480,6 +518,7 @@ func (h *Hub) finish(id, commit, errStr string) {
 		b, p = *bp, *pp
 	})
 	if b.ID == "" {
+		h.logs.Close(id) // already finished elsewhere: do not leak a reopened log file
 		return
 	}
 	switch {
@@ -496,7 +535,9 @@ func (h *Hub) finish(id, commit, errStr string) {
 		if b.Status == "success" {
 			h.dropBuild(id)
 			if changed {
-				h.enqueue(p.ID, "deploy", "scm", "", b.Params, "")
+				// polls always run with the declared defaults, and b.Params only
+				// holds "****" for secret ones: let the deploy use the defaults too
+				h.enqueue(p.ID, "deploy", "scm", "", nil, "")
 			}
 		} else {
 			h.pruneFailedPolls(p.ID, id)

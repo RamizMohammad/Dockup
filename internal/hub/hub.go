@@ -46,6 +46,9 @@ type Hub struct {
 	logins    map[string]*loginBucket
 	oauthSt   map[string]oauthState
 	setupCode string
+	ghAPI     string // GitHub REST API base (tests point it at a fake)
+	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
+	ghStates  map[string]ghState
 	agentRun  map[string]map[string]bool // serverID -> build IDs the agent reports as running
 	httpSrv   *http.Server
 }
@@ -69,6 +72,9 @@ func New(cfg Config) (*Hub, error) {
 		logins:    map[string]*loginBucket{},
 		oauthSt:   map[string]oauthState{},
 		agentRun:  map[string]map[string]bool{},
+		ghAPI:     "https://api.github.com",
+		ghWeb:     "https://github.com",
+		ghStates:  map[string]ghState{},
 	}
 	h.logs.onStage = h.stageEvent
 	os.MkdirAll(cfg.DataDir+"/work", 0o750)
@@ -153,7 +159,7 @@ func (h *Hub) secureHeaders(n http.Handler) http.Handler {
 		hd.Set("Cross-Origin-Resource-Policy", "same-origin")
 		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+
-			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' "+h.ghWeb+"; frame-ancestors 'none'")
 		if h.secureCookie(r) {
 			hd.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}

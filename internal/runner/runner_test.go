@@ -190,3 +190,57 @@ func TestEnvHygieneAndStages(t *testing.T) {
 		t.Errorf("stages = %v", stages)
 	}
 }
+
+// A compose file in a sub-folder that loads `env_file: .env` (a file the
+// repository does not have) gets the project's env under that name.
+func TestDotEnvForGitCheckouts(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	bin, rec := t.TempDir(), filepath.Join(t.TempDir(), "calls.log")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = compose ] && [ \"$2\" = version ]; then exit 0; fi\n" +
+		"echo \"DIR=$(pwd) DOTENV=$(cat .env 2>/dev/null | tr '\\n' ' ')\" >> " + rec + "\n"
+	os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	repo := t.TempDir()
+	git(t, repo, "init", "-b", "qa")
+	os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+	os.WriteFile(filepath.Join(repo, "app", "docker-compose.yml"), []byte("services: {}\n"), 0o644)
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "one")
+	serverEnv := filepath.Join(t.TempDir(), "confess.env")
+	os.WriteFile(serverEnv, []byte("DB_URL=postgres://x\nMODE=server"), 0o600)
+
+	r := &Runner{WorkDir: t.TempDir()}
+	job := Job{BuildID: "b1", Action: "deploy", ProjectID: "p1", ComposeProject: "confess", SourceKind: "git", Repo: repo, Branch: "qa",
+		ComposeFile: "app/docker-compose.yml", EnvFile: serverEnv, EnvInline: "MODE=inline"}
+	if res := r.Run(context.Background(), job, func(string) {}); res.Err != "" {
+		t.Fatal(res.Err)
+	}
+	calls, _ := os.ReadFile(rec)
+	if !strings.Contains(string(calls), "DOTENV=DB_URL=postgres://x MODE=server MODE=inline") {
+		t.Fatalf("compose did not see the project env as .env: %s", calls)
+	}
+	checkout := filepath.Join(r.WorkDir, "checkouts", "p1", "app")
+	if _, err := os.Stat(filepath.Join(checkout, ".env")); !os.IsNotExist(err) {
+		t.Fatal("the decrypted .env must be removed after the run")
+	}
+
+	// a .env committed to the repository is never overwritten
+	os.WriteFile(filepath.Join(repo, "app", ".env"), []byte("FROM_REPO=1\n"), 0o644)
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "two")
+	os.Remove(rec)
+	if res := r.Run(context.Background(), job, func(string) {}); res.Err != "" {
+		t.Fatal(res.Err)
+	}
+	calls, _ = os.ReadFile(rec)
+	if !strings.Contains(string(calls), "DOTENV=FROM_REPO=1") || strings.Contains(string(calls), "postgres") {
+		t.Fatalf("committed .env was replaced: %s", calls)
+	}
+	if b, _ := os.ReadFile(filepath.Join(checkout, ".env")); string(b) != "FROM_REPO=1\n" {
+		t.Fatal("committed .env was deleted or changed")
+	}
+}

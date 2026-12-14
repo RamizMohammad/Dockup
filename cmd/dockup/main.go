@@ -39,7 +39,7 @@ hub environment:
   (otherwise the first admin is created in the browser with the one-time
    setup code printed to the log and written to <data>/setup-code)
   DOCKUP_SECRET_KEY           key for encrypting stored secrets
-  DOCKUP_GITHUB_CLIENT_ID / _SECRET
+  DOCKUP_GITHUB_CLIENT_ID / _SECRET   (or connect a GitHub App in System Settings)
   DOCKUP_GOOGLE_CLIENT_ID / _SECRET
   DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME
 
