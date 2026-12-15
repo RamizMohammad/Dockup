@@ -22,8 +22,12 @@ FROM docker:cli
 # released after the base image was built.
 RUN apk upgrade --no-cache && apk add --no-cache git openssh-client ca-certificates tzdata
 COPY --from=build /out/dockup /usr/local/bin/dockup
+# DOCKUP_HOST_ROOT: where the host filesystem is mounted read-only (- /:/host:ro).
+# Files Dockup only reads, such as server env files, are found through it from
+# any host path. Unused when nothing is mounted there.
 ENV DOCKUP_DATA=/var/lib/dockup \
-    DOCKUP_ADDR=:8100
+    DOCKUP_ADDR=:8100 \
+    DOCKUP_HOST_ROOT=/host
 VOLUME ["/var/lib/dockup"]
 EXPOSE 8100
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:8100/healthz >/dev/null || exit 1

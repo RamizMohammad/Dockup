@@ -80,11 +80,14 @@ type Credential struct {
 
 type Source struct {
 	Kind         string `json:"kind"` // path | git
-	Path         string `json:"path"` // dir containing compose file (path mode) or checkout dir override (git mode)
+	Path         string `json:"path"` // dir containing compose file (path mode)
 	Repo         string `json:"repo"`
 	Branch       string `json:"branch"`
 	CredentialID string `json:"credentialId"`
 	ComposeFile  string `json:"composeFile"` // relative to dir; default docker-compose.yml / compose.yaml auto-detected
+	// CheckoutDir is where a git source is cloned on its server. Empty means
+	// the default, <data dir>/checkouts/<project id>.
+	CheckoutDir string `json:"checkoutDir,omitempty"`
 	// Installation is the GitHub App installation that grants read access to
 	// Repo. Each build mints a short-lived, repository-scoped token from it.
 	Installation int64 `json:"installation,omitempty"`

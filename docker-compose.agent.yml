@@ -15,3 +15,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/dockup-agent:/var/lib/dockup-agent   # same path inside and out
       - /opt/stacks:/opt/stacks
+      # Read-only view of the host, so env files anywhere on the server are found
+      # (e.g. /opt/projects/conf/app.env). Dockup already controls Docker through the
+      # socket above, so this grants nothing new. Docker Desktop: set DOCKUP_HOST_FS=/Users
+      - ${DOCKUP_HOST_FS:-/}:/host${DOCKUP_HOST_FS:-}:ro

@@ -30,6 +30,7 @@ type Job struct {
 	ComposeProject string            `json:"composeProject"`
 	SourceKind     string            `json:"sourceKind"` // path | git
 	Path           string            `json:"path"`
+	CheckoutDir    string            `json:"checkoutDir"` // git: clone here instead of the default
 	Repo           string            `json:"repo"`
 	Branch         string            `json:"branch"`
 	Commit         string            `json:"commit"` // pin to commit (rollback)
@@ -60,6 +61,23 @@ type Runner struct {
 }
 
 var safe = regexp.MustCompile(`[^a-z0-9_-]+`)
+
+// OwnerFile, inside .git, records which project a checkout was cloned for.
+const OwnerFile = "dockup-project"
+
+// CheckoutDir is where a git job's repository is cloned: the project's chosen
+// folder, or <WorkDir>/checkouts/<project>.
+func (r *Runner) CheckoutDir(j Job) string {
+	if j.CheckoutDir != "" {
+		return filepath.Clean(j.CheckoutDir)
+	}
+	return filepath.Join(r.WorkDir, "checkouts", ComposeName(j.ProjectID))
+}
+
+func ownedBy(dir, projectID string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, ".git", OwnerFile))
+	return err == nil && strings.TrimSpace(string(b)) == projectID
+}
 
 func ComposeName(n string) string {
 	s := safe.ReplaceAllString(strings.ToLower(n), "-")
@@ -197,7 +215,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 			return "", err
 		}
 		defer cleanup()
-		dir = filepath.Join(r.WorkDir, "checkouts", ComposeName(j.ProjectID))
+		dir = r.CheckoutDir(j)
 		if j.CheckOnly {
 			m.begin("poll")
 			out, err := r.capture(ctx, "", append(env, gitEnv...), "git", "ls-remote", j.Repo, "refs/heads/"+j.Branch)
@@ -214,12 +232,23 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
 			return "", err
 		}
+		if j.CheckoutDir != "" {
+			m.log("==> checkout folder " + dir)
+		}
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 			m.log("==> cloning " + j.Repo + " (" + j.Branch + ")")
 			if err := r.stream(ctx, "", append(env, gitEnv...), m, "git", "clone", "--branch", j.Branch, j.Repo, dir); err != nil {
 				return "", fmt.Errorf("git clone: %w", err)
 			}
+			if err := os.WriteFile(filepath.Join(dir, ".git", OwnerFile), []byte(j.ProjectID+"\n"), 0o640); err != nil {
+				return "", err
+			}
 		} else {
+			// A chosen folder may hold someone's own clone: never reset it or
+			// re-point its origin unless Dockup cloned it for this project.
+			if j.CheckoutDir != "" && !ownedBy(dir, j.ProjectID) {
+				return "", fmt.Errorf("checkout folder %s already holds a git repository that Dockup did not clone for this project: choose an empty or new folder", dir)
+			}
 			m.log("==> updating checkout")
 			// follow repo URL changes made in the project settings
 			if cur, _ := r.capture(ctx, dir, env, "git", "remote", "get-url", "origin"); strings.TrimSpace(cur) != j.Repo {
@@ -251,6 +280,15 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 	// ---- locate compose file ----
 	m.begin("prepare")
 	if j.SourceKind == "path" {
+		if _, err := os.Stat(dir); err != nil {
+			if root := envx.Get("HOST_ROOT"); root != "" {
+				if _, herr := os.Stat(filepath.Join(root, dir)); herr == nil {
+					// compose turns relative bind mounts into absolute paths for the
+					// host daemon, so a stack must be at the same path inside and out
+					return commit, fmt.Errorf("%s exists on the host but is not mounted into the Dockup container: add - %s:%s to its volumes (same path on both sides)", dir, dir, dir)
+				}
+			}
+		}
 		if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
 			composeFile, dir = filepath.Base(dir), filepath.Dir(dir)
 		}
@@ -264,7 +302,17 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		}
 	}
 	if composeFile == "" {
-		return commit, fmt.Errorf("no compose file found in %s", dir)
+		where := "the repository root"
+		if j.SourceKind == "path" {
+			where = dir
+		}
+		if found := FindComposeFiles(dir); len(found) > 0 {
+			if len(found) > 5 {
+				found = found[:5]
+			}
+			return commit, fmt.Errorf("no compose file found in %s; found %s: set Compose file to one of these", where, strings.Join(found, ", "))
+		}
+		return commit, fmt.Errorf("no compose file found in %s (looked for compose.yaml, docker-compose.yml and variants)", where)
 	}
 	full := composeFile
 	if !filepath.IsAbs(full) {
@@ -277,15 +325,18 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 
 	// ---- env files ----
 	args := []string{"-p", j.ComposeProject, "-f", full}
+	envPath := ""
 	if j.EnvFile != "" {
 		ef := j.EnvFile
 		if !filepath.IsAbs(ef) {
 			ef = filepath.Join(cdir, ef)
 		}
-		if _, err := os.Stat(ef); err != nil {
-			return commit, fmt.Errorf("env file not found: %s", ef)
+		found, err := HostPath(ef)
+		if err != nil {
+			return commit, err
 		}
-		args = append(args, "--env-file", ef)
+		envPath = found
+		args = append(args, "--env-file", envPath)
 		m.log("==> env file applied")
 	}
 	if strings.TrimSpace(j.EnvInline) != "" {
@@ -304,7 +355,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 	// often also load `env_file: .env` into their containers, a file a git
 	// checkout never has, so give the project's env that name for this run.
 	if j.SourceKind == "git" && (j.EnvFile != "" || strings.TrimSpace(j.EnvInline) != "") {
-		wrote, err := r.writeDotEnv(ctx, dir, cdir, j, env, m)
+		wrote, err := r.writeDotEnv(ctx, dir, cdir, envPath, j.EnvInline, env, m)
 		if err != nil {
 			return commit, err
 		}
@@ -404,7 +455,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 // writeDotEnv writes the server env file followed by the inline variables (so
 // inline values win, as with the --env-file order) to <compose dir>/.env. A
 // .env committed to the repository is left untouched.
-func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir string, j Job, env []string, m *masker) (bool, error) {
+func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir, envPath, inline string, env []string, m *masker) (bool, error) {
 	p := filepath.Join(cdir, ".env")
 	if rel, err := filepath.Rel(repoDir, p); err == nil {
 		if out, _ := r.capture(ctx, repoDir, env, "git", "ls-files", "--", rel); strings.TrimSpace(out) != "" {
@@ -413,20 +464,16 @@ func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir string, j Job, e
 		}
 	}
 	var b strings.Builder
-	if j.EnvFile != "" {
-		ef := j.EnvFile
-		if !filepath.IsAbs(ef) {
-			ef = filepath.Join(cdir, ef)
-		}
-		raw, err := os.ReadFile(ef)
+	if envPath != "" {
+		raw, err := os.ReadFile(envPath)
 		if err != nil {
 			return false, fmt.Errorf("read env file: %w", err)
 		}
 		b.Write(raw)
 		b.WriteString("\n")
 	}
-	if strings.TrimSpace(j.EnvInline) != "" {
-		b.WriteString(j.EnvInline + "\n")
+	if strings.TrimSpace(inline) != "" {
+		b.WriteString(inline + "\n")
 	}
 	os.Remove(p) // never write through a leftover symlink
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -440,6 +487,37 @@ func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir string, j Job, e
 	}
 	m.log("==> project env written to .env beside the compose file (removed after this run)")
 	return true, nil
+}
+
+// HostPath finds a file Dockup only needs to read (such as a server env file).
+// In the Docker image the host's filesystem is mounted read-only at
+// DOCKUP_HOST_ROOT (default /host), so a host path that is not mounted into
+// the container at the same path is read through it instead.
+func HostPath(p string) (string, error) {
+	if _, err := os.Stat(p); err == nil {
+		return p, nil
+	}
+	if root := envx.Get("HOST_ROOT"); root != "" && filepath.IsAbs(p) && isDir(root) {
+		alt := filepath.Join(root, p)
+		if _, err := os.Stat(alt); err == nil {
+			return alt, nil
+		}
+		return "", fmt.Errorf("env file not found: %s (looked on the host too, through %s)", p, root)
+	}
+	if inContainer() {
+		return "", fmt.Errorf("env file not found: %s (Dockup runs in a container: mount the host filesystem with - /:/host:ro, see docker-compose.yml)", p)
+	}
+	return "", fmt.Errorf("env file not found: %s", p)
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+func inContainer() bool {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
 }
 
 func short(c string) string {

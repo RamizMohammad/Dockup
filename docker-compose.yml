@@ -40,6 +40,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DOCKUP_DATA_DIR:-/var/lib/dockup}:${DOCKUP_DATA_DIR:-/var/lib/dockup}
       - ${DOCKUP_STACKS_DIR:-/opt/stacks}:${DOCKUP_STACKS_DIR:-/opt/stacks}   # your compose projects (path mode)
+      # Read-only view of the host, so env files anywhere on the server are found
+      # (e.g. /opt/projects/conf/app.env). Dockup already controls Docker through the
+      # socket above, so this grants nothing new. Docker Desktop: set DOCKUP_HOST_FS=/Users
+      - ${DOCKUP_HOST_FS:-/}:/host${DOCKUP_HOST_FS:-}:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8100/healthz"]
       interval: 30s

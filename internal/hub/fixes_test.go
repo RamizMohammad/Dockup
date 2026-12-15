@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,5 +116,75 @@ func TestOAuthStateBounded(t *testing.T) {
 	}
 	if codes[429] == 0 || len(x.h.oauthSt) > 60 {
 		t.Fatalf("sign-in starts are not limited: %v, %d pending", codes, len(x.h.oauthSt))
+	}
+}
+
+func TestPreflightPathAndEnv(t *testing.T) {
+	x := newTH(t, Config{})
+	a := x.session("admin")
+	var local string
+	x.h.db.View(func(s *store.State) { local = s.Servers[0].ID })
+	stack := t.TempDir()
+	os.MkdirAll(filepath.Join(stack, "deploy"), 0o755)
+	os.WriteFile(filepath.Join(stack, "deploy", "docker-compose.prod.yml"), []byte("services: {}\n"), 0o644)
+	envf := filepath.Join(t.TempDir(), "app.env")
+	os.WriteFile(envf, []byte("A=1\n"), 0o644)
+	body := map[string]any{"name": "p", "serverId": local, "source": map[string]any{"kind": "path", "path": stack}, "envFile": envf}
+	rec := x.do("POST", "/api/projects/check", a, body)
+	var out struct{ Checks []check }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	got := map[string]check{}
+	for _, c := range out.Checks {
+		got[c.ID] = c
+	}
+	if c := got["compose"]; c.Status != "fail" || c.Field != "path" || len(c.Choices) != 1 || !strings.HasSuffix(c.Choices[0], "deploy/docker-compose.prod.yml") {
+		t.Fatalf("compose check: %+v", c)
+	}
+	// once pointed at the file, the env file is checked too
+	body["source"] = map[string]any{"kind": "path", "path": filepath.Join(stack, "deploy", "docker-compose.prod.yml")}
+	rec = x.do("POST", "/api/projects/check", a, body)
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	for _, c := range out.Checks {
+		got[c.ID] = c
+	}
+	if got["compose"].Status != "ok" || got["env"].Status != "ok" {
+		t.Fatalf("checks: %+v", out.Checks)
+	}
+	if rec := x.do("POST", "/api/projects/check", x.session("operator"), body); rec.Code != 403 {
+		t.Fatalf("operators must not probe the server's files: %d", rec.Code)
+	}
+}
+
+func TestCheckoutDirValidation(t *testing.T) {
+	for in, ok := range map[string]bool{"": true, " /srv/apps/blog/ ": true, "relative/dir": false, "/srv/../etc": false,
+		"/": false, "/etc": false, "/opt": false, "/srv/app/.git": false} {
+		d := in
+		if err := validCheckoutDir(&d); (err == nil) != ok {
+			t.Errorf("%q: err=%v", in, err)
+		}
+	}
+	x := newTH(t, Config{})
+	a := x.session("admin")
+	var local string
+	x.h.db.View(func(s *store.State) { local = s.Servers[0].ID })
+	mk := func(name, dir string) *httptest.ResponseRecorder {
+		return x.do("POST", "/api/projects", a, map[string]any{"name": name, "serverId": local,
+			"source": map[string]any{"kind": "git", "repo": "https://example.com/o/r.git", "branch": "main", "checkoutDir": dir}})
+	}
+	if rec := mk("a", "/srv/apps/a/"); rec.Code != 200 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	var saved string
+	x.h.db.View(func(s *store.State) { saved = s.Projects[0].Source.CheckoutDir })
+	if saved != "/srv/apps/a" {
+		t.Fatalf("stored %q", saved)
+	}
+	for _, d := range []string{"/srv/apps/a", "/srv/apps/a/sub", "/srv/apps"} {
+		if rec := mk("b", d); rec.Code != 400 || !strings.Contains(rec.Body.String(), "overlaps") {
+			t.Fatalf("%s: overlapping folder accepted: %d %s", d, rec.Code, rec.Body)
+		}
+	}
+	if rec := mk("b", ""); rec.Code != 200 {
+		t.Fatalf("default folder: %d %s", rec.Code, rec.Body)
 	}
 }

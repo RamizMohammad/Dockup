@@ -874,6 +874,7 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
       h('div', { class: 'stack' },
         h('div', { class: 'card pad' }, h('h2', {}, icon('box'), 'Configuration'), h('dl', { class: 'agent', style: { border: 0, padding: '10px 0 0', background: 'none' } },
           h('dl', {}, h('dt', {}, 'Source'), h('dd', {}, p.source.kind), h('dt', {}, 'Compose file'), h('dd', {}, p.source.composeFile || 'auto'),
+            p.source.kind === 'git' ? [h('dt', {}, 'Checkout'), h('dd', { class: 'mono' }, p.source.checkoutDir || 'default')] : null,
             h('dt', {}, 'Env'), h('dd', {}, [p.hasEnv ? 'encrypted inline' : null, p.envFile ? 'file' : null].filter(Boolean).join(' + ') || 'none'),
             h('dt', {}, 'Profiles'), h('dd', {}, p.profiles || '–'), h('dt', {}, 'Health check'), h('dd', {}, p.healthUrl ? 'yes (' + (p.healthSecs || 60) + 's)' : 'off'),
             h('dt', {}, 'Retention'), h('dd', {}, (p.keep || 50) + ' builds'), h('dt', {}, 'Notify'), h('dd', {}, (p.notifyUrls || []).length ? p.notifyOn : 'off')))),
@@ -1109,7 +1110,14 @@ async function pageBuild(id) {
           b.params && Object.keys(b.params).length ? h('span', {}, icon('sliders'), Object.entries(b.params).map(([k, v]) => k + '=' + v).join(' ')) : null),
         actions: acts }));
     clear(reasonEl);
-    if (b.status === 'failed' && b.reason) reasonEl.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'Failed: '), b.reason)));
+    if (b.status === 'failed' && b.reason) {
+      const hint = fixHint(b.reason);
+      reasonEl.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
+        hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
+        can('admin') && project ? h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '8px' } },
+          h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
+          h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit' }, icon('edit'), 'Configure')) : null)));
+    }
     if (b.status === 'queued') reasonEl.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, 'Waiting: another build of this project is running, or the server is offline (queued builds fail after 5 minutes offline).')));
     const st = b.stages || [];
     clear(stagesEl);
@@ -1148,11 +1156,53 @@ async function pageBuild(id) {
 }
 
 // =====================================================================
+//  guidance: pre-deploy checks and fix hints
+// =====================================================================
+// rich renders text with `code` spans.
+const rich = (t) => String(t || '').split('`').map((part, i) => (i % 2 ? h('code', {}, part) : part));
+const CHECK_ST = { ok: ['check', 'okc', 'OK'], warn: ['alert', 'warnc', 'Warning'], fail: ['x', 'badc', 'Problem'], info: ['info', 'mute', 'Note'] };
+function checkRow(c, apply) {
+  const [ic, cls] = CHECK_ST[c.status] || CHECK_ST.info;
+  return h('div', { class: 'flex', style: { alignItems: 'flex-start', gap: '10px', padding: '9px 0', borderBottom: '1px solid var(--line-soft)' } },
+    h('span', { class: cls, style: { marginTop: '2px' } }, icon(ic)),
+    h('div', { style: { flex: 1, minWidth: 0 } },
+      h('b', {}, c.title),
+      c.detail ? h('div', { class: 'hint m', style: { wordBreak: 'break-all' } }, c.detail) : null,
+      c.fix ? h('div', { style: { marginTop: '4px', fontSize: '12px' } }, h('span', { class: 'mute' }, 'Fix: '), rich(c.fix)) : null,
+      c.choices && c.choices.length && apply ? h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '6px' } },
+        c.choices.map((v) => h('button', { type: 'button', class: 'btn xs', title: 'Use this value', onclick: () => apply(c.field, v) }, icon('check'), h('span', { class: 'm' }, v)))) : null));
+}
+
+// Known failure reasons and what to do about them.
+const FIX_HINTS = [
+  [/no compose file found/i, 'Open Configure → Source & Compose and set **Compose file** to the path shown above (for example `app/docker-compose.yml`). Run the check to pick it from a list.'],
+  [/compose file not found/i, 'The Compose file path does not exist in this branch. Run the check to choose one of the compose files in the repository.'],
+  [/env file not found|read env file/i, 'Dockup cannot see the env file. If Dockup runs in Docker, mount the host read-only: add `- /:/host:ro` to its volumes and run `docker compose up -d`. Otherwise check the path.'],
+  [/not mounted into the Dockup container/i, 'Compose folders must be mounted at the same path inside Dockup. Add the volume line shown above, or move the stack under `/opt/stacks`, or use a git source.'],
+  [/env_file|\.env.*(not found|no such file)/i, 'The compose file loads an env file Dockup does not provide. Set **Server .env file** or add encrypted variables: for git projects they are written to `.env` beside the compose file.'],
+  [/Authentication failed|could not read Username|Repository not found|access denied|403|Permission denied \(publickey\)/i, 'Dockup could not read the repository. Use the GitHub App or select a credential with read access (Configure → Source & Compose).'],
+  [/GitHub App/i, 'Check that the GitHub App is installed on this repository: System Settings → GitHub App → Configure on GitHub.'],
+  [/Remote branch .* not found|couldn't find remote ref|branch not found/i, 'The branch does not exist. Run the check to pick an existing branch.'],
+  [/network .* (not found|declared as external)/i, 'The compose file uses an external network that does not exist on the server. Create it once: `docker network create <name>`.'],
+  [/container name .* already in use|Conflict\. The container name/i, 'Another container already has this name (often a copy deployed another way). Remove the `container_name:` lines, or stop the other container first.'],
+  [/port is already allocated|address already in use/i, 'A published port is taken by another container or service. Change the host port in the compose file, or stop what uses it.'],
+  [/bind source path does not exist|mounts denied/i, 'A volume in the compose file points at a host path that does not exist. Create it on the server, or fix the path (relative paths are relative to the compose file).'],
+  [/health check timed out/i, 'The app did not answer the health URL in time. If Dockup runs in Docker, `localhost` is Dockup itself: use the server IP or the published address.'],
+  [/offline|agent (disconnected|not reachable|lost)/i, 'The server’s agent is not connected. Start it on that machine (`systemctl start dockup-agent` or `docker start dockup-agent`) and redeploy.'],
+  [/cannot decrypt/i, 'The secret key changed since the secret was saved. Restore `secret.key` or the old `DOCKUP_SECRET_KEY`, or enter the secret again.'],
+];
+function fixHint(reason) {
+  for (const [re, text] of FIX_HINTS) if (re.test(reason || '')) return text;
+  return null;
+}
+const richBold = (t) => String(t).split('**').map((part, i) => (i % 2 ? h('b', {}, rich(part)) : rich(part)));
+
+// =====================================================================
 //  configure project
 // =====================================================================
 function projectInput(p) {
   return { name: p.name, desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
-    source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0 }, p.source || {}),
+    source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0, checkoutDir: '' }, p.source || {}),
     envFile: p.envFile || '', params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled };
@@ -1230,7 +1280,7 @@ async function pageEdit(id) {
       srcBody.append(h('div', { class: 'seg' },
         h('button', { type: 'button', class: viaApp ? 'on' : '', onclick: () => { ghMode = true; if (!f.source.installation && gh.installations[0]) f.source.installation = gh.installations[0].id; markDirty(); drawSrc(); } }, icon('git'), 'GitHub App'),
         h('button', { type: 'button', class: viaApp ? '' : 'on', onclick: () => { ghMode = false; f.source.installation = 0; markDirty(); drawSrc(); } }, icon('key'), 'URL and credential')));
-      if (viaApp) { srcBody.append(ghSource()); return; }
+      if (viaApp) { srcBody.append(ghSource(), checkoutField()); return; }
     }
     if (f.source.kind === 'git') {
       srcBody.append(h('div', { class: 'fgrid' },
@@ -1238,12 +1288,17 @@ async function pageEdit(id) {
           h('span', { class: 'hint' }, 'Do not put tokens in the URL: add a credential instead.')),
         h('label', { class: 'f' }, 'Branch', inp('source.branch', { mono: true, placeholder: 'main' })),
         h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' })),
-        h('label', { class: 'f full' }, 'Git credential', credSel(), creds.length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))));
+        h('label', { class: 'f full' }, 'Git credential', credSel(), creds.length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))),
+        checkoutField());
     } else {
       srcBody.append(h('label', { class: 'f' }, 'Compose directory or file on the server', inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
         h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, mount it at the same path inside the container.')));
     }
   };
+  // where the repository is cloned on the server; empty keeps Dockup's own folder
+  const checkoutField = () => h('label', { class: 'f' }, h('span', {}, 'Checkout folder ', h('span', { class: 'hint' }, '(optional)')),
+    inp('source.checkoutDir', { mono: true, placeholder: 'default: <data dir>/checkouts/<project>' }),
+    h('span', { class: 'hint' }, 'Absolute path on the target server where the repository is cloned. Leave empty for the default. It must be new or empty; with Docker, mount it at the same path inside the container.'));
   // GitHub App: pick an installation, then one of the repositories it can read
   let ghMode = !!(gh && gh.connected && gh.installations.length && isNew);
   if (ghMode && !f.source.installation) f.source.installation = gh.installations[0].id;
@@ -1395,12 +1450,38 @@ async function pageEdit(id) {
         try { await api('DELETE', '/api/projects/' + p.id); toast('Project deleted'); dirty = false; leaveGuard = null; go('#/projects'); } catch (e) { fail(e); }
       } }, icon('trash'), 'Delete project'))) : null;
 
-  const secs = [['general', 'General'], ['source', 'Source & Compose'], ['env', 'Environment & Secrets'], ['steps', 'Build Steps & Lifecycle'], ['triggers', 'Triggers & Scheduling'], ['alerts', 'Retention & Alerts']];
+  const secs = [['check', 'Pre-deploy check'], ['general', 'General'], ['source', 'Source & Compose'], ['env', 'Environment & Secrets'], ['steps', 'Build Steps & Lifecycle'], ['triggers', 'Triggers & Scheduling'], ['alerts', 'Retention & Alerts']];
   if (p) secs.push(['danger', 'Danger zone']);
   const navEl = h('nav', { class: 'cfg-nav' }, h('div', { class: 'nav-h' }, 'Config sections'), secs.map(([k, l]) => h('a', { href: '#', dataset: { sec: k }, onclick: (e) => { e.preventDefault(); $('#sec-' + k).scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
+  // --- pre-deploy check
+  const checkBody = h('div');
+  const checkBtn = h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check configuration');
+  const checkCard = h('section', { id: 'sec-check', class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'Pre-deploy check'),
+    h('div', { class: 'sub' }, 'Finds problems before you deploy: server, repository and branch, compose file, env file. Nothing is deployed.')), checkBtn), h('div', { class: 'card-b' }, checkBody));
+  checkBody.append(h('div', { class: 'hint' }, 'Run it after changing the source or env settings. It also works before saving.'));
+  const applyChoice = (field, v) => {
+    if (field === 'composeFile') f.source.composeFile = v;
+    else if (field === 'branch') f.source.branch = v;
+    else if (field === 'path') f.source.path = v;
+    markDirty(); drawSrc(); toast('Applied: ' + v + (isNew ? '' : '. Save to keep it.')); runCheck();
+  };
+  const runCheck = async () => {
+    checkBtn.disabled = true;
+    clear(checkBody).append(h('div', { class: 'hint' }, icon('loader', 'spin'), ' Checking… (contacting the repository can take a few seconds)'));
+    try {
+      const r = await api('POST', '/api/projects/check', Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()) }));
+      const bad = r.checks.filter((c) => c.status === 'fail').length, warn = r.checks.filter((c) => c.status === 'warn').length;
+      clear(checkBody).append(
+        h('div', { class: 'callout ' + (bad ? 'bad' : warn ? '' : 'info') }, icon(bad ? 'x' : warn ? 'alert' : 'check'),
+          h('div', {}, bad ? h('b', {}, bad + ' problem' + (bad > 1 ? 's' : '') + ' to fix before deploying.') : warn ? h('b', {}, 'Ready, with ' + warn + ' warning' + (warn > 1 ? 's' : '') + '.') : h('b', {}, 'Ready to deploy.'))),
+        r.checks.map((c) => checkRow(c, applyChoice)));
+    } catch (e) { clear(checkBody).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message))); }
+    finally { checkBtn.disabled = false; }
+  };
   const saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), isNew ? 'Create project' : 'Save changes');
   const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? 'New project' : 'Unsaved changes'),
-    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'), saveBtn));
+    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
+      h('button', { type: 'button', class: 'btn', onclick: () => { $('#sec-check').scrollIntoView({ behavior: 'smooth', block: 'start' }); runCheck(); } }, icon('shield'), 'Check'), saveBtn));
   const save = async () => {
     if (!f.name.trim()) { toast('Project name is required', 'bad'); $('#sec-general').scrollIntoView({ block: 'start' }); return; }
     const body = Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()) });
@@ -1415,7 +1496,8 @@ async function pageEdit(id) {
   const hdr = pageHeader([{ label: 'projects', href: '#/projects' }, p ? { label: p.name, href: '#/projects/' + p.id } : null, { label: isNew ? 'new' : 'configure' }].filter(Boolean),
     isNew ? 'New compose project' : 'Configure ' + p.name, { sub: 'Compose stack, target server, repository, variables, hooks and triggers.',
       actions: [p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : null] });
-  main.append(hdr, h('div', { class: 'cfg' }, navEl, h('div', {}, general, source, env, steps, trig, alerts, danger, savebar)));
+  main.append(hdr, h('div', { class: 'cfg' }, navEl, h('div', {}, checkCard, general, source, env, steps, trig, alerts, danger, savebar)));
+  if (/[?&]check=1/.test(location.hash)) runCheck(); // from a failed build's "Check configuration"
   // scroll spy
   const spy = () => {
     let cur = secs[0][0];
@@ -1434,7 +1516,7 @@ async function pageEdit(id) {
 // =====================================================================
 function installCommands(hub, tok) {
   return {
-    docker: `docker run -d --name dockup-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v /var/lib/dockup-agent:/var/lib/dockup-agent \\\n  -v /opt/stacks:/opt/stacks \\\n  -e DOCKUP_HUB="${hub}" \\\n  -e DOCKUP_TOKEN="${tok}" \\\n  -e DOCKUP_DATA=/var/lib/dockup-agent \\\n  ramizmohammad/dockup:latest agent`,
+    docker: `docker run -d --name dockup-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v /var/lib/dockup-agent:/var/lib/dockup-agent \\\n  -v /opt/stacks:/opt/stacks \\\n  -v /:/host:ro \\\n  -e DOCKUP_HUB="${hub}" \\\n  -e DOCKUP_TOKEN="${tok}" \\\n  -e DOCKUP_DATA=/var/lib/dockup-agent \\\n  ramizmohammad/dockup:latest agent`,
     apt: `sudo apt install ./dockup_${boot.version}_amd64.deb   # or _arm64\nsudo tee /etc/dockup/agent.env >/dev/null <<'EOF'\nDOCKUP_HUB=${hub}\nDOCKUP_TOKEN=${tok}\nEOF\nsudo systemctl disable --now dockup      # this machine is only an agent\nsudo systemctl enable --now dockup-agent`,
     binary: `DOCKUP_HUB="${hub}" DOCKUP_TOKEN="${tok}" \\\n  DOCKUP_DATA=/var/lib/dockup-agent ./dockup agent`,
   };
@@ -1699,7 +1781,10 @@ async function pageSettings() {
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('info'), 'Instance')),
       h('div', { class: 'card-b' }, h('div', { class: 'agent', style: { border: 0, padding: 0, background: 'none' } }, h('dl', { style: { maxWidth: '520px' } },
         h('dt', {}, 'Version'), h('dd', {}, d.version), h('dt', {}, 'Public URL'), h('dd', {}, d.publicUrl || '(from request)'),
-        h('dt', {}, 'Behind trusted proxy'), h('dd', {}, d.trustProxy ? 'yes' : 'no'), h('dt', {}, 'Transport'), h('dd', { class: boot.tls ? 'okc' : 'warnc' }, boot.tls ? 'HTTPS' : 'HTTP'))))));
+        h('dt', {}, 'Behind trusted proxy'), h('dd', {}, d.trustProxy ? 'yes' : 'no'),
+        h('dt', {}, 'Server file access'), h('dd', {}, !d.host || !d.host.container ? h('span', { class: 'okc' }, 'all paths (runs on the host)')
+          : d.host.mounted ? h('span', { class: 'okc' }, 'host filesystem, read-only (' + d.host.root + ')')
+          : h('span', { class: 'warnc' }, 'only folders mounted into the container: add ', h('code', {}, '- /:/host:ro'), ' to its volumes so env files anywhere are found')), h('dt', {}, 'Transport'), h('dd', { class: boot.tls ? 'okc' : 'warnc' }, boot.tls ? 'HTTPS' : 'HTTP'))))));
 }
 
 async function pageAudit() {

@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/RamizMohammad/dockup/internal/cron"
 	"github.com/RamizMohammad/dockup/internal/envx"
+	"github.com/RamizMohammad/dockup/internal/runner"
 	"github.com/RamizMohammad/dockup/internal/store"
 )
 
@@ -60,6 +62,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 
 	m.HandleFunc("GET /api/projects", h.auth("viewer", h.listProjects))
 	m.HandleFunc("POST /api/projects", h.auth("admin", h.saveProject))
+	m.HandleFunc("POST /api/projects/check", h.auth("admin", h.checkProject))
 	m.HandleFunc("GET /api/projects/{id}", h.auth("viewer", h.getProject))
 	m.HandleFunc("PUT /api/projects/{id}", h.auth("admin", h.saveProject))
 	m.HandleFunc("DELETE /api/projects/{id}", h.auth("admin", h.deleteProject))
@@ -643,6 +646,34 @@ type projectInput struct {
 	RegenWebhook bool          `json:"regenWebhook"`
 }
 
+// systemDirs may not be used as, or hold directly, a checkout folder.
+var systemDirs = map[string]bool{"/": true, "/bin": true, "/boot": true, "/dev": true, "/etc": true, "/lib": true,
+	"/lib64": true, "/proc": true, "/root": true, "/run": true, "/sbin": true, "/sys": true, "/usr": true, "/var": true,
+	"/home": true, "/opt": true, "/srv": true, "/tmp": true, "/mnt": true, "/media": true, "/Users": true}
+
+// validCheckoutDir cleans an optional git checkout folder; empty keeps the default.
+func validCheckoutDir(d *string) error {
+	v := strings.TrimSpace(*d)
+	if v == "" {
+		*d = ""
+		return nil
+	}
+	if !strings.HasPrefix(v, "/") || strings.Contains(v, "..") {
+		return errors.New("checkout folder must be an absolute path, without ..")
+	}
+	v = filepath.Clean(v)
+	if systemDirs[v] || strings.HasSuffix(v, "/.git") || strings.Contains(v, "/.git/") {
+		return fmt.Errorf("checkout folder %s is not allowed: use a folder of its own, such as /opt/stacks/<name>", v)
+	}
+	*d = v
+	return nil
+}
+
+// nested reports whether a and b are the same folder or one is inside the other.
+func nested(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+}
+
 func validate(in *projectInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 80 {
@@ -654,7 +685,7 @@ func validate(in *projectInput) error {
 		if !strings.HasPrefix(src.Path, "/") {
 			return errors.New("path must be an absolute path to the compose directory or file")
 		}
-		src.Installation = 0
+		src.Installation, src.CheckoutDir = 0, ""
 	case "git":
 		if !reRepo.MatchString(src.Repo) {
 			return errors.New("repo must be an https://, ssh:// or git@ URL")
@@ -667,6 +698,9 @@ func validate(in *projectInput) error {
 		}
 		if strings.Contains(src.ComposeFile, "..") || strings.HasPrefix(src.ComposeFile, "/") {
 			return errors.New("compose file must be a relative path inside the repo")
+		}
+		if err := validCheckoutDir(&src.CheckoutDir); err != nil {
+			return err
 		}
 	default:
 		return errors.New("source kind must be path or git")
@@ -754,6 +788,11 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		for _, o := range s.Projects {
 			if o != p && strings.EqualFold(o.Name, in.Name) {
 				err = errors.New("a project with that name exists")
+				return
+			}
+			if d := in.Source.CheckoutDir; d != "" && o != p && o.ServerID == in.ServerID && o.Source.Kind == "git" &&
+				o.Source.CheckoutDir != "" && nested(d, o.Source.CheckoutDir) {
+				err = fmt.Errorf("checkout folder overlaps the one of project %s (%s)", o.Name, o.Source.CheckoutDir)
 				return
 			}
 		}
@@ -1330,7 +1369,7 @@ func (h *Hub) getSettings(w http.ResponseWriter, r *http.Request, u *store.User)
 		cb[p] = h.baseURL(r) + "/auth/" + p + "/callback"
 	}
 	writeJSON(w, 200, map[string]any{"settings": st, "providers": provs, "publicUrl": h.cfg.PublicURL, "callbacks": cb,
-		"trustProxy": h.cfg.TrustProxy, "version": h.cfg.Version})
+		"trustProxy": h.cfg.TrustProxy, "version": h.cfg.Version, "host": runner.GetHostAccess()})
 }
 
 func (h *Hub) putSettings(w http.ResponseWriter, r *http.Request, u *store.User) {

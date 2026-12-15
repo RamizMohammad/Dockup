@@ -319,7 +319,7 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 		}
 	}
 	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: runner.ComposeName(p.Name),
-		SourceKind: p.Source.Kind, Path: p.Source.Path, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
+		SourceKind: p.Source.Kind, Path: p.Source.Path, CheckoutDir: p.Source.CheckoutDir, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
 		EnvFile: p.EnvFile, Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
 		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: p.NoCache, Pull: p.Pull}
 	if j.Branch == "" {

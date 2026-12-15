@@ -244,3 +244,103 @@ func TestDotEnvForGitCheckouts(t *testing.T) {
 		t.Fatal("committed .env was deleted or changed")
 	}
 }
+
+// Env files outside the container are read through the read-only host mount.
+func TestEnvFileThroughHostRoot(t *testing.T) {
+	host := t.TempDir()
+	os.MkdirAll(filepath.Join(host, "opt", "conf"), 0o755)
+	os.WriteFile(filepath.Join(host, "opt", "conf", ".env"), []byte("A=1\n"), 0o644)
+	t.Setenv("DOCKUP_HOST_ROOT", host)
+	got, err := HostPath("/opt/conf/.env")
+	if err != nil || got != filepath.Join(host, "opt", "conf", ".env") {
+		t.Fatalf("host path: %q %v", got, err)
+	}
+	if _, err := HostPath("/opt/conf/missing.env"); err == nil || !strings.Contains(err.Error(), "looked on the host too") {
+		t.Fatalf("missing file: %v", err)
+	}
+	// a path that exists as is wins over the host mount
+	local := filepath.Join(t.TempDir(), "x.env")
+	os.WriteFile(local, []byte("B=2\n"), 0o644)
+	if got, _ := HostPath(local); got != local {
+		t.Fatalf("local path not preferred: %s", got)
+	}
+}
+
+func TestInspectRepoAndComposeHints(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "-b", "qa")
+	os.MkdirAll(filepath.Join(repo, "confess_server"), 0o755)
+	os.WriteFile(filepath.Join(repo, "confess_server", "docker-compose.yml"), []byte("services: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "confess_server", "app.py"), []byte("x"), 0o644)
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "one")
+	git(t, repo, "branch", "master")
+	r := &Runner{WorkDir: t.TempDir()}
+	info, err := r.InspectRepo(context.Background(), Job{Repo: repo, Branch: "qa"})
+	if err != nil || !info.BranchFound || !info.Listed {
+		t.Fatalf("inspect: %+v %v", info, err)
+	}
+	if strings.Join(info.ComposeFiles, ",") != "confess_server/docker-compose.yml" || strings.Join(info.Branches, ",") != "master,qa" {
+		t.Fatalf("inspect: %+v", info)
+	}
+	if info, _ := r.InspectRepo(context.Background(), Job{Repo: repo, Branch: "nope"}); info == nil || info.BranchFound {
+		t.Fatal("missing branch reported as found")
+	}
+	// a failed deploy names the compose files it did find
+	fakeDocker(t)
+	res := r.Run(context.Background(), Job{BuildID: "b", Action: "deploy", ProjectID: "p", ComposeProject: "p", SourceKind: "git", Repo: repo, Branch: "qa"}, func(string) {})
+	if !strings.Contains(res.Err, "found confess_server/docker-compose.yml: set Compose file") {
+		t.Fatalf("no hint: %s", res.Err)
+	}
+}
+
+func TestCustomCheckoutDir(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	fakeDocker(t)
+	repo := t.TempDir()
+	git(t, repo, "init", "-b", "main")
+	os.WriteFile(filepath.Join(repo, "compose.yaml"), []byte("services: {}\n"), 0o644)
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "one")
+
+	r := &Runner{WorkDir: t.TempDir()}
+	dir := filepath.Join(t.TempDir(), "apps", "demo")
+	job := Job{BuildID: "b1", Action: "deploy", ProjectID: "p1", ComposeProject: "demo", SourceKind: "git", Repo: repo, Branch: "main", CheckoutDir: dir}
+	var lines []string
+	logf := func(s string) { lines = append(lines, s) }
+	if res := r.Run(context.Background(), job, logf); res.Err != "" {
+		t.Fatalf("deploy: %s\n%s", res.Err, strings.Join(lines, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "compose.yaml")); err != nil {
+		t.Fatalf("not cloned into the chosen folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(r.WorkDir, "checkouts")); err == nil {
+		t.Fatal("default checkout folder used as well")
+	}
+	// a redeploy updates the checkout it made
+	if res := r.Run(context.Background(), job, logf); res.Err != "" {
+		t.Fatalf("redeploy: %s", res.Err)
+	}
+	// another project never takes over that clone
+	other := job
+	other.ProjectID = "p2"
+	if res := r.Run(context.Background(), other, logf); !strings.Contains(res.Err, "did not clone for this project") {
+		t.Fatalf("foreign checkout used: %q", res.Err)
+	}
+	// nor a clone someone made by hand
+	own := t.TempDir()
+	git(t, own, "init", "-b", "main")
+	os.WriteFile(filepath.Join(own, "work.txt"), []byte("mine"), 0o644)
+	other.CheckoutDir = own
+	if res := r.Run(context.Background(), other, logf); !strings.Contains(res.Err, "did not clone for this project") {
+		t.Fatalf("hand-made clone used: %q", res.Err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(own, "work.txt")); string(b) != "mine" {
+		t.Fatal("hand-made clone was touched")
+	}
+}
