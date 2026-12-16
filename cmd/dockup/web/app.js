@@ -71,6 +71,10 @@ const ICONS = {
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+  telegram: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/>',
+  hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+  send: '<path d="M14.5 9.5 4 14l3 2 1.5 5 3-3.5L17 21l4-17-17 7.5 3 1.5"/>',
   mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
 };
 
@@ -1223,7 +1227,8 @@ function projectConfig(p) {
         row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
-      card('alert', 'Notifications & retention', [row('Notify', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
+      card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
+        row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
       card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
         : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env')));
@@ -1679,12 +1684,59 @@ const richBold = (t) => String(t).split('**').map((part, i) => (i % 2 ? h('b', {
 // =====================================================================
 //  configure project
 // =====================================================================
+const ALERT_KINDS = {
+  telegram: { t: 'Telegram', ic: 'telegram', d: 'Bot token and one or more chat IDs' },
+  discord: { t: 'Discord', ic: 'chat', d: 'One or more channel webhooks' },
+  slack: { t: 'Slack', ic: 'hash', d: 'Incoming webhooks or a bot token' },
+  email: { t: 'Email', ic: 'mail', d: 'App password or your own SMTP host' },
+};
+const ALERT_EVENTS = [['success', 'Succeeded'], ['failed', 'Failed'], ['health', 'Health check failed'], ['recovered', 'Back to green'], ['cancelled', 'Cancelled']];
+const MAIL_PROVIDERS = [
+  ['gmail', 'Gmail', 'smtp.gmail.com : 587 · STARTTLS', 'Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords.'],
+  ['outlook', 'Outlook.com / Hotmail', 'smtp-mail.outlook.com : 587 · STARTTLS', 'Create an app password in your Microsoft account security settings (needs two-step verification).'],
+  ['office365', 'Microsoft 365 (work)', 'smtp.office365.com : 587 · STARTTLS', 'SMTP sign-in has to be allowed for the mailbox by your admin.'],
+  ['yahoo', 'Yahoo Mail', 'smtp.mail.yahoo.com : 465 · TLS', 'Generate an app password in your Yahoo account security settings.'],
+  ['zoho', 'Zoho Mail', 'smtp.zoho.com : 465 · TLS', 'Create an application-specific password in Zoho account security.'],
+  ['icloud', 'iCloud Mail', 'smtp.mail.me.com : 587 · STARTTLS', 'Create an app-specific password at appleid.apple.com.'],
+];
+// What each section of the project editor controls, and when to use it.
+const SEC_ABOUT = {
+  prep: ['Whether a server with Docker and access to your repository are ready, before you fill anything in.',
+    'Read it once at the start. If no server is ready you can still set the project up; the first deploy waits for one.'],
+  general: ['The project name, an optional folder that groups it in the side panel, a description, and the server whose Docker runs the stack.',
+    'Always. The compose project name comes from the first name, so renaming later does not touch running containers.'],
+  source: ['Where the compose file comes from: a git repository cloned on each deploy, or a folder that already sits on the server.',
+    'Git for deploy on push, history and rollback. A server path for a folder you manage by hand.'],
+  env: ['Values and files the stack needs at deploy time: a .env on the server, encrypted variables, files copied beside the compose file, compose profiles and parameters asked for on each run.',
+    'When the compose file uses ${VARS}, env_file, profiles or mounts that are not in the repository. Skip it if the stack runs as is.'],
+  steps: ['Commands that run before and after a deploy, image pull and cache options, and the health check that decides whether a deploy succeeded.',
+    'Hooks for migrations or cleanup. A health URL so a broken release counts as failed, can trigger an alert and can be rolled back.'],
+  triggers: ['What starts a deploy besides the Deploy button: the project webhook, a cron schedule, and git polling.',
+    'The webhook to deploy on every push, a schedule for nightly rebuilds, polling when the git host cannot reach this hub.'],
+  alerts: ['How many builds and logs to keep, and where Dockup sends a message when a build finishes: Telegram, Discord, Slack, email or any JSON webhook.',
+    'When others need to hear about deploys, or you want failures to reach you without watching the dashboard.'],
+  check: ['A read-back of your setup and an automated check of the server, repository, branch, compose file, env file and required files. Nothing is deployed.',
+    'Before the first deploy, and after you change the source, the env file or required files.'],
+  danger: ['Pausing automation and deleting the project.',
+    'Disable to ignore webhooks and schedules for a while. Delete only when the stack is gone; containers keep running.'],
+};
+const secAbout = (sid) => SEC_ABOUT[sid] ? h('div', { class: 'ed-about' }, h('span', { class: 'ed-about-ic' }, icon('info')),
+  h('div', { class: 'ed-about-t' }, h('div', {}, h('b', {}, 'What it controls'), h('span', {}, SEC_ABOUT[sid][0])), h('div', {}, h('b', {}, 'When to use it'), h('span', {}, SEC_ABOUT[sid][1])))) : null;
+function alertInputOf(a) {
+  const x = Object.assign({}, a, { events: (a.events || []).slice(), chatIds: (a.chatIds || []).slice(), channels: (a.channels || []).slice(),
+    email: a.email ? Object.assign({}, a.email, { to: (a.email.to || []).slice() }) : null, secret: null });
+  if (x.kind === 'telegram' && !x.chatIds.length) x.chatIds.push('');
+  if (x.kind === 'slack' && !x.channels.length) x.channels.push('');
+  if (x.email && !x.email.to.length) x.email.to.push('');
+  return x;
+}
 function projectInput(p) {
   return { name: p.name || '', desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
     source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0, checkoutDir: '' }, p.source || {}),
     envFile: p.envFile || '', files: (p.files || []).map((x) => Object.assign({}, x)), params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
-    notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled };
+    notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
+    alerts: (p.alerts || []).map(alertInputOf) };
 }
 function parseEnv(text) {
   const out = [];
@@ -1981,15 +2033,152 @@ async function pageEdit(id) {
     chk('pollScm', 'Poll git: only build if the branch changed', 'With a schedule on a git project, checks the remote head first and deploys only when it moved.'));
 
   // --- retention & alerts
-  const notifyTa = h('textarea', { class: 'inp', rows: '3', placeholder: 'https://hooks.slack.com/services/…\nhttps://discord.com/api/webhooks/…', spellcheck: 'false' });
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const notifyTa = h('textarea', { class: 'inp', rows: '3', placeholder: 'https://example.com/hooks/deploys', spellcheck: 'false' });
   notifyTa.value = f.notifyUrls.join('\n');
   notifyTa.addEventListener('input', () => { f.notifyUrls = notifyTa.value.split('\n').map((s) => s.trim()).filter(Boolean); markDirty(); });
   const notifySel = h('select', { class: 'inp', onchange: () => { f.notifyOn = notifySel.value; markDirty(); } },
     [['always', 'Every build'], ['failure', 'Failures only'], ['change', 'When the status changes']].map(([v, l]) => h('option', { value: v, selected: f.notifyOn === v }, l)));
-  const alerts = section('alerts', 'Retention & Alerts', 'History size and notifications.',
-    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' })),
-      h('label', { class: 'f' }, 'Notify on', notifySel),
-      h('label', { class: 'f full' }, h('span', {}, 'Notification webhooks ', h('span', { class: 'hint' }, '(Slack, Discord or any JSON endpoint, one per line)')), notifyTa)));
+  const alertSlot = h('div', { class: 'al-list' });
+  const newAlert = (kind) => alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered'],
+    email: kind === 'email' ? { mode: 'app', provider: 'gmail', host: '', port: 0, security: 'starttls', username: '', from: '', to: [] } : null });
+  const freshKeys = (a) => ({ botToken: '', webhooks: a.kind === 'discord' || a.kind === 'slack' ? [''] : [], password: '' });
+  // a list of inputs with add / remove (chat IDs, webhooks, recipients)
+  const multi = (arr, ph, o) => {
+    o = o || {};
+    const box = h('div', { class: 'al-multi' });
+    const draw = () => {
+      clear(box);
+      arr.forEach((v, i) => {
+        const el = h('input', { class: 'inp' + (o.mono ? ' mono' : ''), type: o.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', value: v, placeholder: ph,
+          oninput: (e) => { arr[i] = e.target.value; markDirty(); } });
+        box.append(h('div', { class: 'al-mrow' }, el, arr.length > 1 ? h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { arr.splice(i, 1); markDirty(); draw(); } }, icon('x')) : null));
+      });
+      if (arr.length < (o.max || 10)) box.append(h('button', { type: 'button', class: 'btn xs ghost al-more', onclick: () => { arr.push(''); markDirty(); draw(); box.querySelectorAll('input')[arr.length - 1].focus(); } }, icon('plus'), arr.length ? (o.more || 'Add another') : (o.first || 'Add')));
+    };
+    draw();
+    return box;
+  };
+  const secretInp = (obj, key, ph) => {
+    const el = h('input', { class: 'inp mono', type: 'password', autocomplete: 'new-password', spellcheck: 'false', value: obj[key] || '', placeholder: ph, oninput: (e) => { obj[key] = e.target.value; markDirty(); } });
+    const eye = h('button', { type: 'button', class: 'icon-btn', title: 'Show / hide', onclick: () => { el.type = el.type === 'password' ? 'text' : 'password'; clear(eye).append(icon(el.type === 'password' ? 'eye' : 'eyeoff')); } }, icon('eye'));
+    return h('div', { class: 'al-mrow' }, el, eye);
+  };
+  const fl = (label, input, hint, cls) => h('label', { class: 'f' + (cls ? ' ' + cls : '') }, label, input, hint ? h('span', { class: 'hint' }, hint) : null);
+  const fd = (label, input, hint, cls) => h('div', { class: 'f' + (cls ? ' ' + cls : '') }, h('span', {}, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+  // saved keys stay on the hub: show what is saved, or the fields for new ones
+  const keysBox = (a, build) => {
+    const box = h('div', { class: 'al-keys' });
+    const draw = () => {
+      clear(box);
+      if (!a.secret) {
+        box.append(h('div', { class: 'al-saved' }, icon('lock'), h('span', { class: 'grow' }, h('b', {}, 'Keys saved'), ' · ' + (a.hint || 'encrypted on the hub')),
+          h('button', { type: 'button', class: 'btn xs', onclick: () => { a.secret = freshKeys(a); markDirty(); draw(); } }, icon('edit'), 'Replace')));
+        return;
+      }
+      box.append(build(a.secret));
+      if (a.hint) box.append(h('div', {}, h('button', { type: 'button', class: 'btn xs ghost', onclick: () => { a.secret = null; markDirty(); draw(); } }, icon('left'), 'Keep the saved keys')));
+    };
+    draw();
+    return box;
+  };
+  const alertBody = (a) => {
+    if (a.kind === 'telegram') return h('div', { class: 'fgrid' },
+      fd(req('Bot token'), keysBox(a, (sec) => secretInp(sec, 'botToken', '123456789:AAH…')), 'From @BotFather → /newbot. Add the bot to the group or channel first.', 'full'),
+      fd(req('Chat IDs'), multi(a.chatIds, '-1001234567890 or @channelname', { mono: true, max: 20, more: 'Add chat' }),
+        'A user, group or channel ID. For a forum topic: chat_id:topic_id. Send the bot a message, then open getUpdates to read the ID.', 'full'));
+    if (a.kind === 'discord') return h('div', { class: 'fgrid' },
+      fd(req('Webhook URLs'), keysBox(a, (sec) => multi(sec.webhooks, 'https://discord.com/api/webhooks/…', { mono: true, secret: true, more: 'Add webhook' })),
+        'Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. One per channel.', 'full'));
+    if (a.kind === 'slack') return h('div', { class: 'fgrid' },
+      fd('Incoming webhooks and bot token', keysBox(a, (sec) => h('div', { class: 'stack', style: { gap: '10px' } },
+        fd('Incoming webhook URLs', multi(sec.webhooks, 'https://hooks.slack.com/services/…', { mono: true, secret: true, more: 'Add webhook', first: 'Add webhook' }), 'Each webhook posts to the channel it was made for.'),
+        fd(h('span', {}, 'Bot token ', h('span', { class: 'hint' }, '(optional)')), secretInp(sec, 'botToken', 'xoxb-…'), 'With chat:write scope; posts to the channels below.'))),
+        'Use webhooks, a bot token, or both.', 'full'),
+      fd(h('span', {}, 'Channels for the bot ', h('span', { class: 'hint' }, '(bot token only)')), multi(a.channels, '#deploys or C0123456789', { mono: true, more: 'Add channel', first: 'Add channel' }),
+        'Invite the bot to each channel first.', 'full'));
+    // email
+    const e = a.email;
+    const mode = h('div', { class: 'seg' },
+      h('button', { type: 'button', class: e.mode === 'app' ? 'on' : '', onclick: () => { e.mode = 'app'; markDirty(); drawAlerts(); } }, icon('key'), 'App password'),
+      h('button', { type: 'button', class: e.mode === 'smtp' ? 'on' : '', onclick: () => { e.mode = 'smtp'; if (!e.port) e.port = 587; markDirty(); drawAlerts(); } }, icon('server'), 'SMTP host'));
+    const txt = (k, ph, attrs) => h('input', Object.assign({ class: 'inp' + (attrs && attrs.mono === false ? '' : ' mono'), value: e[k] || '', placeholder: ph, spellcheck: 'false', oninput: (ev) => { e[k] = attrs && attrs.type === 'number' ? (parseInt(ev.target.value, 10) || 0) : ev.target.value.trim(); markDirty(); } }, attrs && attrs.type ? { type: attrs.type, min: '1', max: '65535' } : {}));
+    const pw = (hint) => fd(e.mode === 'app' ? req('App password') : 'Password', keysBox(a, (sec) => secretInp(sec, 'password', e.mode === 'app' ? 'xxxx xxxx xxxx xxxx' : 'SMTP password')), hint);
+    const to = fd(req('Send to'), multi(e.to, 'team@example.com', { more: 'Add recipient', max: 20 }), 'One address per line.', 'full');
+    if (e.mode === 'app') {
+      const prov = MAIL_PROVIDERS.find((x) => x[0] === e.provider) || MAIL_PROVIDERS[0];
+      const sel = h('select', { class: 'inp', onchange: () => { e.provider = sel.value; markDirty(); drawAlerts(); } }, MAIL_PROVIDERS.map((x) => h('option', { value: x[0], selected: x[0] === prov[0] }, x[1])));
+      return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+        fl('Provider', sel, prov[2]),
+        fl(req('Email address'), txt('username', 'you@gmail.com', { mono: false }), 'You sign in with it, and alerts come from it.'),
+        pw(prov[3]),
+        fl(h('span', {}, 'From ', h('span', { class: 'hint' }, '(optional)')), txt('from', 'same as the email address', { mono: false }), 'Only if your provider lets you send as an alias.'),
+        to));
+    }
+    const sec = h('select', { class: 'inp', onchange: () => { e.security = sec.value; e.port = { starttls: 587, tls: 465, none: 25 }[sec.value]; markDirty(); drawAlerts(); } },
+      [['starttls', 'STARTTLS (usually 587)'], ['tls', 'TLS / SSL (usually 465)'], ['none', 'None (no sign-in)']].map(([v, l]) => h('option', { value: v, selected: e.security === v }, l)));
+    return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+      fl(req('SMTP host'), txt('host', 'smtp.example.com')),
+      fl('Port', txt('port', '587', { type: 'number' })),
+      fl('Security', sec),
+      fl(h('span', {}, 'Username ', h('span', { class: 'hint' }, '(empty: no sign-in)')), txt('username', 'alerts@example.com')),
+      pw('Needed when a username is set.'),
+      fl(req('From address'), txt('from', 'dockup@example.com', { mono: false })),
+      to));
+  };
+  const alertCard = (a, i) => {
+    const K = ALERT_KINDS[a.kind] || { t: a.kind, ic: 'alert' };
+    const status = h('div', { class: 'al-status' });
+    const testBtn = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      testBtn.disabled = true;
+      clear(status).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending a test…'));
+      try {
+        await api('POST', '/api/projects/alerts/test', { projectId: p ? p.id : '', name: f.name, alert: a });
+        clear(status).append(h('span', { class: 'okc' }, icon('check'), ' Test sent. Check ' + K.t + '.'));
+        toast('Test alert sent');
+      } catch (e) { clear(status).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); }
+      finally { testBtn.disabled = false; }
+    } }, icon('send'), 'Send test');
+    const card = h('div', { class: 'al-card' + (a.enabled ? '' : ' off') });
+    const en = h('input', { type: 'checkbox', checked: a.enabled, onchange: (ev) => { a.enabled = ev.target.checked; card.classList.toggle('off', !a.enabled); markDirty(); } });
+    const evs = h('div', { class: 'al-events' }, ALERT_EVENTS.map(([k, l]) => h('label', { class: 'al-ev' },
+      h('input', { type: 'checkbox', checked: a.events.includes(k), onchange: (ev) => { a.events = ev.target.checked ? a.events.concat(k) : a.events.filter((x) => x !== k); markDirty(); } }), h('span', {}, l))));
+    const name = h('input', { class: 'inp', value: a.name || '', maxlength: '60', placeholder: K.t + ' alert', oninput: (ev) => { a.name = ev.target.value; markDirty(); } });
+    card.append(
+      h('div', { class: 'al-head' }, h('span', { class: 'al-ic k-' + a.kind }, icon(K.ic)),
+        h('div', { class: 'al-head-t' }, h('b', {}, a.name || K.t), h('span', {}, a.secret ? (a.hint ? 'New keys, saved when you save' : 'Not saved yet') : a.hint || 'Keys saved')),
+        h('label', { class: 'al-on', title: 'Send alerts from this channel' }, en, h('span', {}, 'Active')),
+        testBtn,
+        h('button', { type: 'button', class: 'icon-btn', title: 'Remove channel', onclick: () => { f.alerts.splice(i, 1); markDirty(); drawAlerts(); } }, icon('trash'))),
+      h('div', { class: 'al-body' }, alertBody(a),
+        h('div', { class: 'fgrid' }, fl(h('span', {}, 'Label ', h('span', { class: 'hint' }, '(optional)')), name, 'Shown in this list and in errors.'),
+          fd('Send on', evs, 'Health check failed needs a health URL under Build Steps.')),
+        status));
+    return card;
+  };
+  const drawAlerts = () => {
+    clear(alertSlot);
+    f.alerts.forEach((a, i) => alertSlot.append(alertCard(a, i)));
+    if (!f.alerts.length) alertSlot.append(h('div', { class: 'al-empty' }, icon('alert'), h('span', {}, 'No alert channels yet. Builds still show on the dashboard; pick a service above to hear about them elsewhere.')));
+  };
+  drawAlerts();
+  const addTiles = h('div', { class: 'al-add' }, Object.entries(ALERT_KINDS).map(([k, K]) => h('button', { type: 'button', class: 'al-tile', onclick: () => {
+    f.alerts.push(Object.assign(newAlert(k), { secret: freshKeys({ kind: k }) })); markDirty(); drawAlerts();
+    const last = alertSlot.lastElementChild; if (last) { last.classList.add('al-new'); last.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); const i0 = last.querySelector('input'); if (i0) i0.focus({ preventScroll: true }); }
+  } }, h('span', { class: 'al-ic k-' + k }, icon(K.ic)), h('span', { class: 'al-tile-t' }, h('b', {}, K.t), h('span', {}, K.d)), h('span', { class: 'al-plus' }, icon('plus')))));
+  const generic = h('details', { class: 'al-card al-generic', open: f.notifyUrls.length ? true : null },
+    h('summary', { class: 'al-head' }, h('span', { class: 'al-ic k-webhook' }, icon('webhook')),
+      h('div', { class: 'al-head-t' }, h('b', {}, 'Generic JSON webhooks'), h('span', {}, f.notifyUrls.length ? plural(f.notifyUrls.length, 'webhook') : 'For any other service that takes a JSON POST')), icon('down')),
+    h('div', { class: 'al-body' }, h('div', { class: 'fgrid' },
+      fl(h('span', {}, 'Webhook URLs ', h('span', { class: 'hint' }, '(one per line)')), notifyTa, 'Gets text, content, project, build, status, action, commit, url and reason.', 'full'),
+      fl('Notify on', notifySel))));
+  const alerts = section('alerts', 'Retention & Alerts', 'History size and where build alerts go.',
+    h('div', { class: 'fgrid' }, fl('Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' }), 'Older builds and their logs are removed. Empty keeps 50.')),
+    h('div', {}, h('div', { class: 'ed-subh' }, 'Alert channels'),
+      h('div', { class: 'hint al-lead' }, 'Pick a service, enter only its keys, choose the events and press Send test. Keys are stored encrypted on the hub and never shown again.'),
+      addTiles),
+    alertSlot,
+    generic);
 
   // --- danger
   const danger = p ? section('danger', 'Danger zone', 'Disable automation or delete the project.',
@@ -2001,7 +2190,6 @@ async function pageEdit(id) {
       } }, icon('trash'), 'Delete project'))) : null;
 
   const srvName = () => (servers.find((x) => x.id === f.serverId) || {}).name || 'no server';
-  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   // what each section holds, in one line, for its folded card
   const SUMMARY = {
     general: () => (f.name.trim() || 'Not named yet') + ' · on ' + srvName() + (f.folder ? ' · in ' + f.folder : ''),
@@ -2012,7 +2200,7 @@ async function pageEdit(id) {
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
     steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : ''),
-    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + (f.notifyUrls.length ? plural(f.notifyUrls.length, 'webhook') + ', ' + ({ always: 'every build', failure: 'failures only', change: 'status changes' }[f.notifyOn] || f.notifyOn) : 'no notifications'),
+    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',
     danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
   };
@@ -2022,7 +2210,7 @@ async function pageEdit(id) {
     env: () => f.envFile || f.files.length || f.params.length || f.profiles || envRows || (p && p.hasEnv) ? 'done' : 'opt',
     steps: () => f.healthUrl || f.preCmd || f.postCmd ? 'done' : 'opt',
     triggers: () => f.cron ? 'done' : 'opt',
-    alerts: () => f.notifyUrls.length ? 'done' : 'opt',
+    alerts: () => f.notifyUrls.length || f.alerts.length ? 'done' : 'opt',
     check: () => checkState,
   };
   const STATE_TXT = { done: 'done', req: 'required', opt: 'optional', bad: 'problems', warn: 'warnings', none: 'not run' };
@@ -2118,7 +2306,7 @@ async function pageEdit(id) {
     const el = h('section', { id: 'sec-' + d.sid, class: 'card ed-card' + (d.sid === 'danger' ? ' ed-danger' : '') + (d.sid === 'prep' ? ' ed-prep' : '') },
       h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, d.title), d.sub ? h('span', { class: 'ed-sub' }, d.sub) : null),
         stateChip, SEC_GUIDE[d.sid] ? guideLink(SEC_GUIDE[d.sid]) : null),
-      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, d.content), foot));
+      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, secAbout(d.sid), d.content), foot));
     cards[d.sid] = { el, num, stateChip, i };
   });
   updNav = () => {
@@ -3395,7 +3583,7 @@ const GUIDE = [
       ['**Stop / Down**', 'Stop keeps the containers; Down removes them (volumes are kept).'],
     ]),
     dList([
-      '**Notifications**: Retention & Alerts → paste Slack, Discord or any JSON webhook URLs, and choose every build, failures only, or status changes.',
+      '**Notifications**: Retention & Alerts → add a Telegram, Discord, Slack or email channel, enter its keys, pick the events and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
       '**History**: keep 50 builds per project by default; older logs are removed.',

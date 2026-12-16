@@ -208,26 +208,61 @@ type Project struct {
 	Folder     string    `json:"folder"`
 	ServerID   string    `json:"serverId"`
 	Source     Source    `json:"source"`
-	EnvFile    string    `json:"envFile"`         // path to an .env on the target server
-	EnvEnc     string    `json:"envEnc"`          // sealed inline env (KEY=VAL lines)
-	Files      []File    `json:"files,omitempty"` // server files copied beside the compose file
-	Params     []Param   `json:"params"`          // build parameters, exported as env at deploy
-	Profiles   string    `json:"profiles"`        // compose --profile list, comma separated
-	PreCmd     string    `json:"preCmd"`          // shell, runs before deploy
-	PostCmd    string    `json:"postCmd"`         // shell, runs after successful deploy
-	HealthURL  string    `json:"healthUrl"`       // polled after deploy
-	HealthSecs int       `json:"healthSecs"`      // timeout
-	Cron       string    `json:"cron"`            // schedule (5 field), empty = none
-	PollSCM    bool      `json:"pollScm"`         // with Cron: only build if git HEAD changed
-	Webhook    string    `json:"webhook"`         // secret token for /hooks/<id>
-	NotifyURLs []string  `json:"notifyUrls"`      // slack/discord/generic webhooks
-	NotifyOn   string    `json:"notifyOn"`        // always | failure | change
-	Keep       int       `json:"keep"`            // builds to retain (0 = 50)
+	EnvFile    string    `json:"envFile"`          // path to an .env on the target server
+	EnvEnc     string    `json:"envEnc"`           // sealed inline env (KEY=VAL lines)
+	Files      []File    `json:"files,omitempty"`  // server files copied beside the compose file
+	Params     []Param   `json:"params"`           // build parameters, exported as env at deploy
+	Profiles   string    `json:"profiles"`         // compose --profile list, comma separated
+	PreCmd     string    `json:"preCmd"`           // shell, runs before deploy
+	PostCmd    string    `json:"postCmd"`          // shell, runs after successful deploy
+	HealthURL  string    `json:"healthUrl"`        // polled after deploy
+	HealthSecs int       `json:"healthSecs"`       // timeout
+	Cron       string    `json:"cron"`             // schedule (5 field), empty = none
+	PollSCM    bool      `json:"pollScm"`          // with Cron: only build if git HEAD changed
+	Webhook    string    `json:"webhook"`          // secret token for /hooks/<id>
+	NotifyURLs []string  `json:"notifyUrls"`       // slack/discord/generic webhooks
+	NotifyOn   string    `json:"notifyOn"`         // always | failure | change
+	Alerts     []Alert   `json:"alerts,omitempty"` // Telegram, Discord, Slack and email channels
+	Keep       int       `json:"keep"`             // builds to retain (0 = 50)
 	NoCache    bool      `json:"noCache"`
 	Pull       bool      `json:"pull"`
 	Disabled   bool      `json:"disabled"`
 	LastCommit string    `json:"lastCommit"`
 	Created    time.Time `json:"created"`
+}
+
+// Alert is one notification channel of a project. Keys, webhook URLs and
+// passwords live sealed in SecretEnc (JSON of AlertSecret) and never reach the UI.
+type Alert struct {
+	ID        string      `json:"id"`
+	Kind      string      `json:"kind"` // telegram | discord | slack | email
+	Name      string      `json:"name,omitempty"`
+	Enabled   bool        `json:"enabled"`
+	Events    []string    `json:"events"`             // success | failed | health | recovered | cancelled
+	ChatIDs   []string    `json:"chatIds,omitempty"`  // telegram
+	Channels  []string    `json:"channels,omitempty"` // slack, with a bot token
+	Email     *AlertEmail `json:"email,omitempty"`
+	SecretEnc string      `json:"secretEnc,omitempty"`
+	Hint      string      `json:"hint,omitempty"` // non-secret summary of the saved keys
+}
+
+// AlertEmail is the non-secret part of an email channel.
+type AlertEmail struct {
+	Mode     string   `json:"mode"`     // app (provider preset + app password) | smtp
+	Provider string   `json:"provider"` // gmail | outlook | yahoo | zoho | icloud (app mode)
+	Host     string   `json:"host"`
+	Port     int      `json:"port"`
+	Security string   `json:"security"` // starttls | tls | none
+	Username string   `json:"username"`
+	From     string   `json:"from"`
+	To       []string `json:"to"`
+}
+
+// AlertSecret is sealed into Alert.SecretEnc.
+type AlertSecret struct {
+	BotToken string   `json:"botToken,omitempty"` // telegram, slack bot
+	Webhooks []string `json:"webhooks,omitempty"` // discord, slack
+	Password string   `json:"password,omitempty"` // email
 }
 
 // StackName is the project's docker compose project name. Projects saved
