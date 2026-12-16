@@ -191,6 +191,27 @@ func (h *Hub) validateGitHubSource(src *store.Source) error {
 	if !ok {
 		return errors.New("with the GitHub App the repository must be an " + h.ghWeb + "/owner/name URL")
 	}
+	// the installation must belong to the repository's owner, otherwise the
+	// minted token is for another account's repository of the same name
+	if src.Installation <= 0 {
+		return errors.New("invalid GitHub App installation")
+	}
+	a := h.ghApp()
+	jwt, err := a.jwt()
+	if err != nil {
+		return err
+	}
+	var inst struct {
+		Account struct {
+			Login string `json:"login"`
+		} `json:"account"`
+	}
+	if err := h.ghDo("GET", fmt.Sprintf("/app/installations/%d", src.Installation), "Bearer "+jwt, nil, &inst); err != nil {
+		return fmt.Errorf("cannot check the GitHub App installation: %w", err)
+	}
+	if !strings.EqualFold(inst.Account.Login, owner) {
+		return fmt.Errorf("the selected GitHub App installation belongs to %s, but the repository belongs to %s: pick the installation on %s", inst.Account.Login, owner, owner)
+	}
 	src.Repo = h.ghWeb + "/" + owner + "/" + name + ".git"
 	src.CredentialID = "" // access comes from the installation
 	return nil
@@ -534,6 +555,16 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 	a := h.ghApp()
 	if a == nil {
 		fail(w, 404, "no GitHub App is connected")
+		return
+	}
+	// unsigned requests are turned away before any of the body is read
+	sigHdr := r.Header.Get("X-Hub-Signature-256")
+	if a.webhookSecret == "" || !strings.HasPrefix(sigHdr, "sha256=") || len(sigHdr) != len("sha256=")+64 {
+		fail(w, 401, "invalid signature")
+		return
+	}
+	if r.ContentLength > 25<<20 {
+		fail(w, 413, "payload too large")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))

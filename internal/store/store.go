@@ -21,16 +21,106 @@ import (
 )
 
 type User struct {
-	ID        string    `json:"id"`
-	Login     string    `json:"login"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	Provider  string    `json:"provider"` // local | github | google | oidc ("" = invited, not yet bound)
-	ExtID     string    `json:"extId,omitempty"`
-	Role      string    `json:"role"` // admin | operator | viewer
-	PassHash  string    `json:"passHash,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	LastLogin time.Time `json:"lastLogin"`
+	ID        string `json:"id"`
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Provider  string `json:"provider"` // local | github | google | oidc ("" = invited, not yet bound)
+	ExtID     string `json:"extId,omitempty"`
+	InviteVia string `json:"inviteVia,omitempty"` // invite only: the provider that may claim it ("" = any)
+	Role      string `json:"role"`                // admin | operator | viewer
+	PassHash  string `json:"passHash,omitempty"`
+	// Methods lists the ways this account may sign in: "password" and
+	// provider ids. nil keeps the old rule: only the way it was created with.
+	Methods []string `json:"methods,omitempty"`
+	// Links holds identities beyond Provider/ExtID: provider id -> subject.
+	Links     map[string]string `json:"links,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+	LastLogin time.Time         `json:"lastLogin"`
+}
+
+// Allows reports whether the account may sign in with method m ("password"
+// or a provider id).
+func (u *User) Allows(m string) bool {
+	if u.Methods != nil {
+		for _, x := range u.Methods {
+			if x == m {
+				return true
+			}
+		}
+		return false
+	}
+	switch u.Provider {
+	case "local":
+		return m == "password"
+	case "": // an invite: any provider, or the one it was limited to
+		return m != "password" && (u.InviteVia == "" || u.InviteVia == m)
+	}
+	return m == u.Provider
+}
+
+// Identity is the subject linked for provider prov ("" when not linked).
+func (u *User) Identity(prov string) string {
+	if prov == "" || prov == "local" {
+		return ""
+	}
+	if u.Provider == prov {
+		return u.ExtID
+	}
+	return u.Links[prov]
+}
+
+// Link records the provider identity sub on the account.
+func (u *User) Link(prov, sub string) {
+	if u.Provider == "" || u.Provider == prov {
+		u.Provider, u.ExtID = prov, sub
+		return
+	}
+	if u.Links == nil {
+		u.Links = map[string]string{}
+	}
+	u.Links[prov] = sub
+}
+
+// Unlink forgets the identity for prov; the next sign-in with that provider
+// links again (if the method is allowed).
+func (u *User) Unlink(prov string) {
+	if u.Provider == prov {
+		u.ExtID = ""
+		return
+	}
+	delete(u.Links, prov)
+	if len(u.Links) == 0 {
+		u.Links = nil
+	}
+}
+
+// Linked lists the providers with an identity on this account.
+func (u *User) Linked() []string {
+	out := []string{}
+	if u.Provider != "" && u.Provider != "local" && u.ExtID != "" {
+		out = append(out, u.Provider)
+	}
+	for k, v := range u.Links {
+		if v != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// CanSignIn reports whether some allowed method works right now: a password
+// is set, or a provider identity is linked.
+func (u *User) CanSignIn() bool {
+	if u.Allows("password") && u.PassHash != "" {
+		return true
+	}
+	for _, p := range u.Linked() {
+		if u.Allows(p) {
+			return true
+		}
+	}
+	return false
 }
 
 type Session struct {
@@ -42,6 +132,7 @@ type Session struct {
 	IP      string    `json:"ip"`
 	Agent   string    `json:"agent"`
 	Expires time.Time `json:"expires"`
+	Method  string    `json:"method,omitempty"` // how it signed in: "password" or a provider id
 }
 
 type APIToken struct {
@@ -93,6 +184,14 @@ type Source struct {
 	Installation int64 `json:"installation,omitempty"`
 }
 
+// File is a file on the target server, such as a service-account .json or a
+// TLS .pem, that Dockup copies beside the compose file before each deploy so
+// the stack can use it from a relative path.
+type File struct {
+	Src  string `json:"src"`  // absolute path on the server
+	Dest string `json:"dest"` // relative to the compose file's folder
+}
+
 type Param struct {
 	Name    string `json:"name"`
 	Default string `json:"default"`
@@ -104,29 +203,40 @@ type Param struct {
 type Project struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
+	Stack      string    `json:"stack,omitempty"` // docker compose project name (-p); fixed at creation so a rename never orphans containers
 	Desc       string    `json:"desc"`
 	Folder     string    `json:"folder"`
 	ServerID   string    `json:"serverId"`
 	Source     Source    `json:"source"`
-	EnvFile    string    `json:"envFile"`    // path to an .env on the target server
-	EnvEnc     string    `json:"envEnc"`     // sealed inline env (KEY=VAL lines)
-	Params     []Param   `json:"params"`     // build parameters, exported as env at deploy
-	Profiles   string    `json:"profiles"`   // compose --profile list, comma separated
-	PreCmd     string    `json:"preCmd"`     // shell, runs before deploy
-	PostCmd    string    `json:"postCmd"`    // shell, runs after successful deploy
-	HealthURL  string    `json:"healthUrl"`  // polled after deploy
-	HealthSecs int       `json:"healthSecs"` // timeout
-	Cron       string    `json:"cron"`       // schedule (5 field), empty = none
-	PollSCM    bool      `json:"pollScm"`    // with Cron: only build if git HEAD changed
-	Webhook    string    `json:"webhook"`    // secret token for /hooks/<id>
-	NotifyURLs []string  `json:"notifyUrls"` // slack/discord/generic webhooks
-	NotifyOn   string    `json:"notifyOn"`   // always | failure | change
-	Keep       int       `json:"keep"`       // builds to retain (0 = 50)
+	EnvFile    string    `json:"envFile"`         // path to an .env on the target server
+	EnvEnc     string    `json:"envEnc"`          // sealed inline env (KEY=VAL lines)
+	Files      []File    `json:"files,omitempty"` // server files copied beside the compose file
+	Params     []Param   `json:"params"`          // build parameters, exported as env at deploy
+	Profiles   string    `json:"profiles"`        // compose --profile list, comma separated
+	PreCmd     string    `json:"preCmd"`          // shell, runs before deploy
+	PostCmd    string    `json:"postCmd"`         // shell, runs after successful deploy
+	HealthURL  string    `json:"healthUrl"`       // polled after deploy
+	HealthSecs int       `json:"healthSecs"`      // timeout
+	Cron       string    `json:"cron"`            // schedule (5 field), empty = none
+	PollSCM    bool      `json:"pollScm"`         // with Cron: only build if git HEAD changed
+	Webhook    string    `json:"webhook"`         // secret token for /hooks/<id>
+	NotifyURLs []string  `json:"notifyUrls"`      // slack/discord/generic webhooks
+	NotifyOn   string    `json:"notifyOn"`        // always | failure | change
+	Keep       int       `json:"keep"`            // builds to retain (0 = 50)
 	NoCache    bool      `json:"noCache"`
 	Pull       bool      `json:"pull"`
 	Disabled   bool      `json:"disabled"`
 	LastCommit string    `json:"lastCommit"`
 	Created    time.Time `json:"created"`
+}
+
+// StackName is the project's docker compose project name. Projects saved
+// before Stack existed used their (then) name, so that stays the fallback.
+func (p *Project) StackName(compose func(string) string) string {
+	if p.Stack != "" {
+		return p.Stack
+	}
+	return compose(p.Name)
 }
 
 type Build struct {

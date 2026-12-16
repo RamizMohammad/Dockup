@@ -105,7 +105,7 @@ func (h *Hub) secureCookie(r *http.Request) bool {
 	return strings.HasPrefix(h.baseURL(r), "https://")
 }
 
-func (h *Hub) newSession(w http.ResponseWriter, r *http.Request, userID string) {
+func (h *Hub) newSession(w http.ResponseWriter, r *http.Request, userID, method string) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	tok := base64.RawURLEncoding.EncodeToString(raw)
@@ -117,7 +117,7 @@ func (h *Hub) newSession(w http.ResponseWriter, r *http.Request, userID string) 
 	}
 	h.db.Update(func(s *store.State) {
 		s.Sessions = append(s.Sessions, &store.Session{ID: store.NewID(), Token: store.Hash(tok), UserID: userID,
-			Created: now, Seen: now, IP: h.clientIP(r), Agent: ua, Expires: exp})
+			Created: now, Seen: now, IP: h.clientIP(r), Agent: ua, Expires: exp, Method: method})
 		for _, u := range s.Users {
 			if u.ID == userID {
 				u.LastLogin = now
@@ -171,7 +171,9 @@ func (h *Hub) authenticate(r *http.Request) *principal {
 		for _, se := range s.Sessions {
 			if subtle.ConstantTimeCompare([]byte(se.Token), []byte(hash)) == 1 && se.Expires.After(now) {
 				for _, u := range s.Users {
-					if u.ID == se.UserID {
+					// a session from a sign-in method that has since been
+					// turned off for the account no longer counts
+					if u.ID == se.UserID && (se.Method == "" || u.Allows(se.Method)) {
 						out = &principal{user: *u, sessionID: se.ID, viaCookie: true}
 						se.Seen = now
 					}
@@ -209,6 +211,19 @@ func (h *Hub) auth(min string, fn authed) http.HandlerFunc {
 			return
 		}
 		fn(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, p.sessionID)), &p.user)
+	}
+}
+
+// sameOrigin guards the sign-in endpoints like h.auth guards everything else:
+// a cross-site form cannot send the X-Dockup header, so another page cannot
+// sign a visitor in to an attacker's account (login CSRF) or sign them out.
+func sameOrigin(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Dockup") == "" && r.Header.Get("X-DH") == "" {
+			fail(w, 403, "missing X-Dockup header")
+			return
+		}
+		fn(w, r)
 	}
 }
 
@@ -283,7 +298,7 @@ func (h *Hub) handleSetup(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	os.Remove(filepath.Join(h.cfg.DataDir, "setup-code"))
 	h.audit(r, b.Login, "setup", "first admin created")
-	h.newSession(w, r, id)
+	h.newSession(w, r, id, "password")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -312,7 +327,7 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var uid, hash string
 	h.db.View(func(s *store.State) {
 		for _, u := range s.Users {
-			if u.Provider == "local" && strings.EqualFold(u.Login, b.Login) {
+			if u.Allows("password") && u.PassHash != "" && strings.EqualFold(u.Login, b.Login) {
 				uid, hash = u.ID, u.PassHash
 			}
 		}
@@ -329,7 +344,7 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.clearHits(acctIP)
-	h.newSession(w, r, uid)
+	h.newSession(w, r, uid, "password")
 	h.audit(r, b.Login, "login", "local")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -378,6 +393,7 @@ func (h *Hub) instanceName(r *http.Request) string {
 func (h *Hub) me(w http.ResponseWriter, r *http.Request, u *store.User) {
 	m := publicUser(u)
 	m["lastLogin"] = u.LastLogin
+	m["signIn"] = h.signInMethods(u)
 	writeJSON(w, 200, m)
 }
 
@@ -387,8 +403,8 @@ func (h *Hub) changePassword(w http.ResponseWriter, r *http.Request, u *store.Us
 		fail(w, 400, "new password must be at least 10 characters")
 		return
 	}
-	if u.Provider != "local" {
-		fail(w, 400, "password sign-in is not enabled for this account (it uses "+u.Provider+")")
+	if !u.Allows("password") || u.PassHash == "" {
+		fail(w, 400, "password sign-in is not enabled for this account; an admin can turn it on")
 		return
 	}
 	if h.hit("pw|"+u.ID, 10, 15*time.Minute) {

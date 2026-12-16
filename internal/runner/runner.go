@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -39,6 +41,7 @@ type Job struct {
 	SSHKey         string            `json:"sshKey"`
 	EnvFile        string            `json:"envFile"`
 	EnvInline      string            `json:"envInline"`
+	Files          []File            `json:"files"`
 	Params         map[string]string `json:"params"`
 	SecretParams   []string          `json:"secretParams"` // names whose values are masked
 	Profiles       []string          `json:"profiles"`
@@ -49,6 +52,13 @@ type Job struct {
 	NoCache        bool              `json:"noCache"`
 	Pull           bool              `json:"pull"`
 	CheckOnly      bool              `json:"checkOnly"` // SCM poll: just report remote HEAD
+}
+
+// File is copied from Src on the server to Dest, relative to the compose
+// file's folder, before the stack starts.
+type File struct {
+	Src  string `json:"src"`
+	Dest string `json:"dest"`
 }
 
 type Result struct {
@@ -95,9 +105,19 @@ type masker struct {
 }
 
 func (m *masker) add(v string) {
-	if len(v) >= 4 {
-		m.secrets = append(m.secrets, v)
+	if len(v) < 4 {
+		return
 	}
+	// also hide the forms a secret commonly takes in output: URL-encoded (in
+	// a printed connection string) and base64 (in a printed auth header)
+	for _, x := range []string{v, url.QueryEscape(v), url.PathEscape(v),
+		base64.StdEncoding.EncodeToString([]byte(v)), base64.RawStdEncoding.EncodeToString([]byte(v)), base64.URLEncoding.EncodeToString([]byte(v))} {
+		if !slices.Contains(m.secrets, x) {
+			m.secrets = append(m.secrets, x)
+		}
+	}
+	// longest first, so a secret is never half-replaced by a shorter one inside it
+	slices.SortFunc(m.secrets, func(a, b string) int { return len(b) - len(a) })
 }
 
 func (m *masker) log(s string) {
@@ -210,6 +230,9 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 
 	// ---- git checkout ----
 	if j.SourceKind == "git" {
+		if envx.PlaintextURL(j.Repo) && !envx.AllowInsecure() {
+			return "", errors.New("refusing to fetch code over plain http:// or git://: change the repository URL to https:// or ssh (or set DOCKUP_ALLOW_INSECURE=1 on a closed network)")
+		}
 		gitEnv, cleanup, err := r.gitEnv(j, m)
 		if err != nil {
 			return "", err
@@ -263,7 +286,8 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		}
 		target := "origin/" + j.Branch
 		if j.Commit != "" {
-			target = j.Commit
+			// ^{commit} makes git read it as a commit, never as a branch or tag name
+			target = j.Commit + "^{commit}"
 		}
 		if err := r.stream(ctx, dir, env, m, "git", "reset", "--hard", target); err != nil {
 			return "", fmt.Errorf("git reset: %w", err)
@@ -362,6 +386,9 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		if wrote { // only ever remove the file Dockup wrote, never the repository's own
 			defer os.Remove(filepath.Join(cdir, ".env"))
 		}
+	}
+	if err := r.placeFiles(j, cdir, m); err != nil {
+		return commit, err
 	}
 	for _, p := range j.Profiles {
 		if p = strings.TrimSpace(p); p != "" {
@@ -493,7 +520,11 @@ func (r *Runner) writeDotEnv(ctx context.Context, repoDir, cdir, envPath, inline
 // In the Docker image the host's filesystem is mounted read-only at
 // DOCKUP_HOST_ROOT (default /host), so a host path that is not mounted into
 // the container at the same path is read through it instead.
-func HostPath(p string) (string, error) {
+func HostPath(p string) (string, error) { return hostFile(p, "env file") }
+
+// hostFile finds a server file, through the host mount when Dockup runs in
+// a container; what names it in errors.
+func hostFile(p, what string) (string, error) {
 	if _, err := os.Stat(p); err == nil {
 		return p, nil
 	}
@@ -502,12 +533,90 @@ func HostPath(p string) (string, error) {
 		if _, err := os.Stat(alt); err == nil {
 			return alt, nil
 		}
-		return "", fmt.Errorf("env file not found: %s (looked on the host too, through %s)", p, root)
+		return "", fmt.Errorf("%s not found: %s (looked on the host too, through %s)", what, p, root)
 	}
 	if inContainer() {
-		return "", fmt.Errorf("env file not found: %s (Dockup runs in a container: mount the host filesystem with - /:/host:ro, see docker-compose.yml)", p)
+		return "", fmt.Errorf("%s not found: %s (Dockup runs in a container: mount the host filesystem with - /:/host:ro, see docker-compose.yml)", what, p)
 	}
-	return "", fmt.Errorf("env file not found: %s", p)
+	return "", fmt.Errorf("%s not found: %s", what, p)
+}
+
+// FindFile finds a required file on the server, as HostPath does env files.
+func FindFile(p string) (string, error) { return hostFile(p, "required file") }
+
+// placeFiles copies the project's required files beside the compose file.
+// The files stay after the run, because containers bind-mount them. A list
+// of what was placed is kept so that a file dropped from the settings is
+// removed, and so that a file Dockup did not place is never overwritten.
+func (r *Runner) placeFiles(j Job, cdir string, m *masker) error {
+	list := filepath.Join(r.WorkDir, "files", ComposeName(j.ProjectID)+".list")
+	prev := map[string]bool{}
+	if b, err := os.ReadFile(list); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				prev[l] = true
+			}
+		}
+	}
+	if len(j.Files) == 0 && len(prev) == 0 {
+		return nil
+	}
+	placed := map[string]bool{}
+	for _, f := range j.Files {
+		dst := filepath.Join(cdir, f.Dest)
+		if rel, err := filepath.Rel(cdir, dst); err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(f.Dest) {
+			return fmt.Errorf("required file %s: the destination must be a path inside the compose folder", f.Dest)
+		}
+		if _, err := os.Lstat(dst); err == nil && !prev[dst] {
+			return fmt.Errorf("required file %s: %s already exists and was not placed by Dockup; choose another destination", f.Dest, dst)
+		}
+		src, err := FindFile(f.Src)
+		if err != nil {
+			return err
+		}
+		fi, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("required file %s is not a regular file", f.Src)
+		}
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return fmt.Errorf("read required file %s: %w", f.Src, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		tmp := dst + ".dockup-tmp"
+		if err := os.WriteFile(tmp, b, fi.Mode().Perm()); err != nil {
+			return err
+		}
+		os.Chmod(tmp, fi.Mode().Perm()) // WriteFile's mode is masked by umask
+		if err := os.Rename(tmp, dst); err != nil {
+			os.Remove(tmp)
+			return err
+		}
+		placed[dst] = true
+		m.log("==> placed " + f.Dest)
+	}
+	for p := range prev {
+		if !placed[p] {
+			if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() {
+				os.Remove(p)
+				m.log("==> removed " + p + " (no longer a required file)")
+			}
+		}
+	}
+	var out []string
+	for p := range placed {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(list, []byte(strings.Join(out, "\n")+"\n"), 0o600)
 }
 
 func isDir(p string) bool {

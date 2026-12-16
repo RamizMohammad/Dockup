@@ -28,6 +28,20 @@ Point it at a compose path on a server, or at a git repo (+ `.env` path), and it
 
 One build per project runs at a time; others queue. Repeated webhook/schedule triggers coalesce into one pending deploy.
 
+## What's new in v3.7
+
+- **New look: Pulse cards.** Headline cards are coloured by status (green healthy, pink failing now, yellow needs
+  attention, indigo info); tables, logs and forms stay calm. Fonts are still self-hosted (Wix Madefor Display added).
+- **A failed deploy leads with the way back:** if the failure is still the latest outcome, its page offers
+  "Roll back to #N", the last commit that deployed successfully.
+- **Stable stack names:** a project's Compose project name is fixed when it is created, so renaming it never orphans
+  running containers, and two projects whose names map to the same Compose name on one server are refused.
+- **Safer rollbacks:** a pinned deploy or rollback must be the full hash of a commit this project already deployed
+  successfully, so an operator cannot ship an arbitrary branch.
+- **Tighter sign-in:** invites can be limited to one SSO provider, and sign-in endpoints are protected against login CSRF.
+- **No plaintext transports:** `http://` and `git://` repositories and an agent reaching its hub over `http://`
+  (other than localhost or a Tailscale address) are refused unless `DOCKUP_ALLOW_INSECURE=1` is set.
+
 ## What's new in 0.3.0
 
 - **New name and identity: Dockup** (formerly DeployHub). The mark is a "D" with an up-arrow cut out: *D + up*.
@@ -164,6 +178,7 @@ First admin, one of:
 - open the UI and use the **one-time setup code** (printed in the hub log and stored in `<data>/setup-code`), or
 - `DOCKUP_ADMIN_USER` + `DOCKUP_ADMIN_PASSWORD`, or
 - `DOCKUP_ADMIN_EMAIL=you@example.com` to invite an SSO admin (binds on first sign-in with that verified email).
+  Add `DOCKUP_ADMIN_PROVIDER=github|google|oidc` so only that provider can claim it; invites made in the UI can be limited the same way.
 
 Who may sign in afterwards:
 1. An admin **invites an email** (Users page). That person's verified provider email binds on first login.
@@ -175,6 +190,7 @@ Unverified provider emails are never trusted for binding.
 
 - **Path mode**: absolute directory (or file) on the target server, e.g. `/opt/stacks/blog`. `.env` path is optional (absolute or relative to the compose file).
 - **Git mode**: repo URL + branch (+ optional compose file path). Private repos: use the GitHub App, or add a credential (tokens are only ever sent to `https://` URLs). The checkout lives in the server's data dir (`<data dir>/checkouts/<project>`) unless you set **Checkout folder** to an absolute path of your own, e.g. `/srv/apps/blog`. That folder must be new or empty (Dockup will not take over a clone it did not make), must not overlap another project's folder on the same server, and, when Dockup runs in Docker, must be mounted at the same path inside the container.
+- **Required files**: server files a stack needs that are not in the repository (a service-account `.json`, a TLS `.pem`, a license key). Give the absolute path on the server and the path your compose file uses for it, relative to the compose file (default: the file name). Dockup copies the file there before every deploy and keeps it for the containers, so an existing mount such as `- ./conf/firebase.json:/code/conf/firebase.json:ro` works unchanged with the destination `conf/firebase.json`; no variable is needed. Dockup never overwrites a file it did not place, and removes copies you drop from the settings.
 - **Inline env**: key/values stored encrypted, passed as an extra `--env-file`.
 - **Webhook**: the project's *Webhook & API* tab shows the URL and secret. GitHub/Gitea: content type JSON, secret = shown secret (HMAC verified). GitLab: secret token. Only pushes to the project's branch trigger.
 - **API**: `curl -X POST -H "Authorization: Bearer dk_..." -H 'Content-Type: application/json' -d '{"action":"deploy"}' https://hub/api/projects/<id>/builds`
@@ -188,6 +204,12 @@ Unverified provider emails are never trusted for binding.
 - Sessions are HttpOnly + SameSite=Lax cookies; mutating requests need an `X-Dockup` header (CSRF); login is rate limited per IP, and an account locks per source address (with a higher ceiling across all addresses), so nobody can lock the admin out from elsewhere; passwords use PBKDF2-SHA256 (210k iterations, 10+ characters).
 - Builds run with a cleaned environment: `DOCKUP_*` variables (secret key, OAuth secrets, agent token) are never passed to compose, hooks or git.
 - Only admins see hook commands, env file paths, notification URLs and webhook secrets.
+- Code is only fetched over `https://` or SSH, and agents only talk to their hub over HTTPS (or localhost / Tailscale): jobs carry git tokens, SSH keys and env files. `DOCKUP_ALLOW_INSECURE=1` lifts this on a closed network.
+- Rollbacks and pinned deploys only accept commits the project already deployed successfully.
+- Sign-in, sign-out and first-run setup need the `X-Dockup` header too, so another site cannot sign you in to its own account or sign you out.
+- The hub logs a warning at start-up when `DOCKUP_URL` is unset or plain `http://`.
+- A GitHub App project must use the installation on the repository's own account; unsigned GitHub deliveries are refused before the body is read.
+- Build logs also mask URL-encoded and base64 forms of secret values.
 - Pre/post commands and compose files run with full privileges by design, so only admins can edit projects.
 
 ## Layout

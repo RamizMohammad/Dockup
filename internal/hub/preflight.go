@@ -162,6 +162,9 @@ func (h *Hub) checkProject(w http.ResponseWriter, r *http.Request, u *store.User
 		}
 	}
 
+	// ---- required files ----
+	checkFiles(&in, &sv, host, add)
+
 	// ---- health check ----
 	if hu := strings.ToLower(in.HealthURL); sv.Local && host.Container && (strings.Contains(hu, "://localhost") || strings.Contains(hu, "://127.0.0.1")) {
 		add(check{ID: "health", Status: "warn", Title: "Health check uses localhost",
@@ -347,6 +350,41 @@ func checkCheckout(in *projectInput, sv *store.Server, host runner.HostAccess, a
 			add(check{ID: "checkout", Status: "ok", Title: "Checkout folder is empty and ready", Detail: d})
 		}
 	}
+}
+
+// checkFiles checks that the required files exist and can be read.
+func checkFiles(in *projectInput, sv *store.Server, host runner.HostAccess, add func(check)) {
+	if len(in.Files) == 0 {
+		return
+	}
+	if !sv.Local {
+		add(check{ID: "files", Status: "info", Title: fmt.Sprintf("%d required file(s) are read on %s when the deploy runs", len(in.Files), sv.Name)})
+		return
+	}
+	var bad []string
+	for _, f := range in.Files {
+		got, err := runner.FindFile(f.Src)
+		if err != nil {
+			bad = append(bad, f.Src+": not found")
+			continue
+		}
+		if fi, err := os.Stat(got); err != nil || !fi.Mode().IsRegular() {
+			bad = append(bad, f.Src+": not a file")
+		} else if _, err := os.ReadFile(got); err != nil {
+			bad = append(bad, f.Src+": cannot be read")
+		}
+	}
+	if len(bad) == 0 {
+		add(check{ID: "files", Status: "ok", Title: fmt.Sprintf("%d required file(s) found", len(in.Files)),
+			Detail: "Copied beside the compose file before each deploy."})
+		return
+	}
+	c := check{ID: "files", Status: "fail", Title: "Required files are missing or unreadable", Detail: strings.Join(bad, "; "),
+		Fix: "Check the paths on the server and that Dockup can read them (`sudo chmod 644 <file>`, or 640 with Dockup's group)."}
+	if host.Container && !host.Mounted {
+		c.Fix = hostMountFix
+	}
+	add(c)
 }
 
 func isDirOrFile(p string) bool {

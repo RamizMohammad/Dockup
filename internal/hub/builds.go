@@ -318,9 +318,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 			params[k] = v
 		}
 	}
-	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: runner.ComposeName(p.Name),
+	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: p.StackName(runner.ComposeName),
 		SourceKind: p.Source.Kind, Path: p.Source.Path, CheckoutDir: p.Source.CheckoutDir, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
-		EnvFile: p.EnvFile, Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
+		EnvFile: p.EnvFile, Files: jobFiles(p.Files), Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
 		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: p.NoCache, Pull: p.Pull}
 	if j.Branch == "" {
 		j.Branch = "main"
@@ -705,4 +705,12 @@ func (h *Hub) cronLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func jobFiles(fs []store.File) []runner.File {
+	var out []runner.File
+	for _, f := range fs {
+		out = append(out, runner.File{Src: f.Src, Dest: f.Dest})
+	}
+	return out
 }

@@ -32,6 +32,7 @@ type OAuthProvider struct {
 type oauthState struct {
 	provider, verifier string
 	exp                time.Time
+	linkUser           string // set when a signed-in user links this provider to their account
 }
 
 // OAuthFromEnv builds providers from DOCKUP_* environment variables.
@@ -135,6 +136,21 @@ func (h *Hub) oauthLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many sign-in attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
+	// ?link=1 from Account: link this provider to the signed-in account
+	// instead of signing in. Only a browser session can start it.
+	linkUser := ""
+	if r.URL.Query().Get("link") == "1" {
+		pr := h.authenticate(r)
+		if pr == nil || !pr.viaCookie {
+			h.loginError(w, r, "sign in first, then link "+p.Label+" from your account page")
+			return
+		}
+		if !pr.user.Allows(p.ID) {
+			http.Redirect(w, r, "/#/account?link_error="+url.QueryEscape(p.Label+" sign-in is not enabled for your account. Ask an admin to turn it on."), http.StatusFound)
+			return
+		}
+		linkUser = pr.user.ID
+	}
 	state, verifier := rnd(24), rnd(48)
 	h.mu.Lock()
 	now := time.Now()
@@ -150,7 +166,7 @@ func (h *Hub) oauthLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many sign-ins in progress, try again in a few minutes", http.StatusServiceUnavailable)
 		return
 	}
-	h.oauthSt[state] = oauthState{provider: p.ID, verifier: verifier, exp: now.Add(10 * time.Minute)}
+	h.oauthSt[state] = oauthState{provider: p.ID, verifier: verifier, exp: now.Add(10 * time.Minute), linkUser: linkUser}
 	h.mu.Unlock()
 	chal := sha256.Sum256([]byte(verifier))
 	q := url.Values{
@@ -191,15 +207,65 @@ func (h *Hub) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		h.loginError(w, r, "sign-in failed: "+err.Error())
 		return
 	}
+	if st.linkUser != "" {
+		h.linkIdentity(w, r, p, prof, st.linkUser)
+		return
+	}
 	u, why := h.resolveOAuthUser(p.ID, prof)
 	if u == nil {
 		h.audit(r, prof.Email, "login.denied", p.ID)
 		h.loginError(w, r, why)
 		return
 	}
-	h.newSession(w, r, u.ID)
+	h.newSession(w, r, u.ID, p.ID)
 	h.audit(r, u.Login, "login", p.ID)
 	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// linkIdentity finishes "Link GitHub/Google/…" from the account page: the
+// browser that started it must still be signed in as the same user, the
+// method must be allowed for the account, and the provider identity must not
+// belong to anyone else.
+func (h *Hub) linkIdentity(w http.ResponseWriter, r *http.Request, p *OAuthProvider, prof *oauthProfile, uid string) {
+	back := func(q string) { http.Redirect(w, r, "/#/account?"+q, http.StatusFound) }
+	pr := h.authenticate(r)
+	if pr == nil || !pr.viaCookie || pr.user.ID != uid {
+		back("link_error=" + url.QueryEscape("your session changed while linking; sign in and try again"))
+		return
+	}
+	if prof.Sub == "" {
+		back("link_error=" + url.QueryEscape(p.Label+" did not return an account id"))
+		return
+	}
+	var why, login string
+	h.db.Update(func(s *store.State) {
+		var me *store.User
+		for _, u := range s.Users {
+			if u.ID != uid && u.Identity(p.ID) == prof.Sub {
+				why = "that " + p.Label + " account is already linked to another Dockup user"
+				return
+			}
+			if u.ID == uid {
+				me = u
+			}
+		}
+		switch {
+		case me == nil:
+			why = "account not found"
+		case !me.Allows(p.ID):
+			why = p.Label + " sign-in is not enabled for your account"
+		default:
+			me.Link(p.ID, prof.Sub)
+			login = me.Login
+		}
+	})
+	if why != "" {
+		h.audit(r, pr.user.Login, "user.link.denied", p.ID)
+		back("link_error=" + url.QueryEscape(why))
+		return
+	}
+	h.audit(r, login, "user.link", p.ID)
+	back("linked=" + url.QueryEscape(p.ID))
 }
 
 func (h *Hub) loginError(w http.ResponseWriter, r *http.Request, msg string) {
@@ -323,8 +389,10 @@ func emailAllowed(list []string, email string) bool {
 }
 
 // resolveOAuthUser binds or creates the account according to policy:
-//  1. existing identity -> sign in
-//  2. admin pre-invited this verified email -> bind and sign in
+//  1. existing identity -> sign in, if the account still allows this method
+//  2. an account that allows this provider but has no identity for it yet,
+//     with this verified email (an invite, or an admin turning the method on
+//     for an existing user) -> link and sign in
 //  3. signup enabled and email on the allow-list -> default role
 //
 // There is deliberately no "first OAuth user becomes admin" rule: the first
@@ -333,9 +401,20 @@ func emailAllowed(list []string, email string) bool {
 func (h *Hub) resolveOAuthUser(prov string, p *oauthProfile) (*store.User, string) {
 	var out *store.User
 	why := "this account is not allowed. Ask an admin to invite " + p.Email
+	label := prov
+	if pp := h.provider(prov); pp != nil {
+		label = pp.Label
+	}
 	h.db.Update(func(s *store.State) {
+		if p.Sub == "" {
+			return
+		}
 		for _, u := range s.Users {
-			if u.Provider == prov && u.ExtID == p.Sub {
+			if u.Identity(prov) == p.Sub {
+				if !u.Allows(prov) {
+					why = "signing in with " + label + " is turned off for this account. Ask an admin, or use another way to sign in"
+					return
+				}
 				c := *u
 				out = &c
 				return
@@ -343,8 +422,11 @@ func (h *Hub) resolveOAuthUser(prov string, p *oauthProfile) (*store.User, strin
 		}
 		if p.Email != "" && p.Verified {
 			for _, u := range s.Users {
-				if u.Provider == "" && strings.EqualFold(u.Email, p.Email) {
-					u.Provider, u.ExtID = prov, p.Sub
+				// only a method the admin allowed for this account, and never
+				// over an identity that is already linked
+				if strings.EqualFold(u.Email, p.Email) && u.Allows(prov) && u.Identity(prov) == "" {
+					u.Link(prov, p.Sub)
+					u.InviteVia = ""
 					if u.Name == "" {
 						u.Name = p.Name
 					}

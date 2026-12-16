@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/RamizMohammad/dockup/internal/agent"
@@ -36,6 +37,7 @@ hub environment:
   DOCKUP_TRUST_PROXY=1        trust X-Forwarded-* from a reverse proxy
   DOCKUP_ADMIN_USER / DOCKUP_ADMIN_PASSWORD   bootstrap first admin
   DOCKUP_ADMIN_EMAIL          invite this email as admin (binds on first OAuth sign-in)
+  DOCKUP_ADMIN_PROVIDER       only let this provider claim it: github | google | oidc
   (otherwise the first admin is created in the browser with the one-time
    setup code printed to the log and written to <data>/setup-code)
   DOCKUP_SECRET_KEY           key for encrypting stored secrets
@@ -49,6 +51,10 @@ agent environment:
   DOCKUP_HUB=https://deploy.example.com
   DOCKUP_TOKEN=dks_...        from Servers page
   DOCKUP_DATA=/var/lib/dockup-agent
+
+both:
+  DOCKUP_ALLOW_INSECURE=1     allow plain http:// / git:// repositories and an
+                              agent reaching its hub over http:// (closed networks only)
 `, version)
 }
 
@@ -69,16 +75,17 @@ func main() {
 			log.Fatal(err)
 		}
 		h, err := hub.New(hub.Config{
-			Addr:       envx.Or("ADDR", ":8080"),
-			DataDir:    envx.Or("DATA", "./data"),
-			PublicURL:  envx.Get("URL"),
-			Version:    version,
-			AdminUser:  envx.Get("ADMIN_USER"),
-			AdminPass:  envx.Get("ADMIN_PASSWORD"),
-			AdminEmail: envx.Get("ADMIN_EMAIL"),
-			OAuth:      hub.OAuthFromEnv(),
-			TrustProxy: envx.Get("TRUST_PROXY") == "1",
-			WebFS:      sub,
+			Addr:          envx.Or("ADDR", ":8080"),
+			DataDir:       envx.Or("DATA", "./data"),
+			PublicURL:     envx.Get("URL"),
+			Version:       version,
+			AdminUser:     envx.Get("ADMIN_USER"),
+			AdminPass:     envx.Get("ADMIN_PASSWORD"),
+			AdminEmail:    envx.Get("ADMIN_EMAIL"),
+			AdminProvider: envx.Get("ADMIN_PROVIDER"),
+			OAuth:         hub.OAuthFromEnv(),
+			TrustProxy:    envx.Get("TRUST_PROXY") == "1",
+			WebFS:         sub,
 		})
 		if err != nil {
 			log.Fatal(err)
@@ -91,8 +98,14 @@ func main() {
 		if hubURL == "" || tok == "" {
 			log.Fatal("DOCKUP_HUB and DOCKUP_TOKEN are required")
 		}
-		if !strings.HasPrefix(hubURL, "http") {
-			log.Fatal("DOCKUP_HUB must start with http:// or https://")
+		u, err := url.Parse(hubURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			log.Fatal("DOCKUP_HUB must be an http:// or https:// URL")
+		}
+		// jobs carry git tokens, SSH keys and decrypted env files
+		if u.Scheme == "http" && !loopback(u.Hostname()) && !envx.AllowInsecure() {
+			log.Fatal("DOCKUP_HUB uses plain http://: the agent token and every job's secrets would cross the network unencrypted. " +
+				"Put the hub behind HTTPS, or set DOCKUP_ALLOW_INSECURE=1 on a closed network.")
 		}
 		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: envx.Or("DATA", "./agent-data"), Version: version}
 		a.Run(ctx)
@@ -100,4 +113,19 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+// loopback reports whether host is this machine or a Tailscale address, where
+// plain http:// never crosses the network unencrypted.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	// 100.64.0.0/10 is where Tailscale puts its (WireGuard-encrypted) nodes
+	_, tailnet, _ := net.ParseCIDR("100.64.0.0/10")
+	return ip.IsLoopback() || tailnet.Contains(ip)
 }

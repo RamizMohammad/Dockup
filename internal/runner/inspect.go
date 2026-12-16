@@ -76,6 +76,9 @@ type RepoInfo struct {
 func (r *Runner) InspectRepo(ctx context.Context, j Job) (*RepoInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
+	if envx.PlaintextURL(j.Repo) && !envx.AllowInsecure() {
+		return nil, errors.New("the repository URL uses plain http:// or git://: use https:// or ssh")
+	}
 	m := &masker{out: func(string) {}}
 	m.add(j.GitToken)
 	gitEnv, cleanup, err := r.gitEnv(j, m)

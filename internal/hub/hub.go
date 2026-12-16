@@ -19,17 +19,18 @@ import (
 )
 
 type Config struct {
-	Addr        string
-	DataDir     string
-	PublicURL   string // e.g. https://deploy.example.com (used for OAuth callbacks & agent commands)
-	Version     string
-	AdminUser   string
-	AdminPass   string
-	AdminEmail  string // invite this email as admin (OAuth) on first start
-	OAuth       map[string]*OAuthProvider
-	TrustProxy  bool
-	WebFS       fs.FS
-	SessionDays int
+	Addr          string
+	DataDir       string
+	PublicURL     string // e.g. https://deploy.example.com (used for OAuth callbacks & agent commands)
+	Version       string
+	AdminUser     string
+	AdminPass     string
+	AdminEmail    string // invite this email as admin (OAuth) on first start
+	AdminProvider string // optional: only this provider (github | google | oidc) may claim that invite
+	OAuth         map[string]*OAuthProvider
+	TrustProxy    bool
+	WebFS         fs.FS
+	SessionDays   int
 }
 
 type Hub struct {
@@ -105,7 +106,7 @@ func (h *Hub) bootstrap() {
 		if len(s.Users) == 0 && h.cfg.AdminEmail != "" {
 			// invited admin: binds on first OAuth sign-in with this verified email
 			s.Users = append(s.Users, &store.User{ID: store.NewID(), Login: strings.Split(h.cfg.AdminEmail, "@")[0],
-				Email: h.cfg.AdminEmail, Role: "admin", CreatedAt: time.Now()})
+				Email: h.cfg.AdminEmail, InviteVia: h.cfg.AdminProvider, Role: "admin", CreatedAt: time.Now()})
 		}
 		// builds left "running"/"queued" by a crash are failed on boot
 		for _, b := range s.Builds {
@@ -131,6 +132,9 @@ func (h *Hub) Run(ctx context.Context) error {
 	errc := make(chan error, 1)
 	go func() { errc <- h.httpSrv.ListenAndServe() }()
 	log.Printf("dockup %s listening on %s (data: %s)", h.cfg.Version, h.cfg.Addr, h.cfg.DataDir)
+	for _, w := range h.startupWarnings() {
+		log.Printf("WARNING: %s", w)
+	}
 	select {
 	case <-ctx.Done():
 		sc, c := context.WithTimeout(context.Background(), 5*time.Second)
@@ -223,4 +227,17 @@ func (h *Hub) audit(r *http.Request, user, action, target string) {
 			s.Audit = s.Audit[len(s.Audit)-5000:]
 		}
 	})
+}
+
+// startupWarnings lists configuration that works but is unsafe to expose.
+func (h *Hub) startupWarnings() []string {
+	var out []string
+	switch u := strings.ToLower(h.cfg.PublicURL); {
+	case u == "":
+		out = append(out, "DOCKUP_URL is not set: links, OAuth callbacks, agent install commands and the cookie's Secure flag "+
+			"follow whatever Host header a request carries. Set DOCKUP_URL=https://your.domain before exposing the hub.")
+	case strings.HasPrefix(u, "http://"):
+		out = append(out, "DOCKUP_URL is plain http://: passwords, session cookies and agent secrets cross the network unencrypted. Put the hub behind HTTPS.")
+	}
+	return out
 }

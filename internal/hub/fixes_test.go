@@ -188,3 +188,22 @@ func TestCheckoutDirValidation(t *testing.T) {
 		t.Fatalf("default folder: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestRequiredFilesValidation(t *testing.T) {
+	ok := []store.File{{Src: " /etc/app/sa.json ", Dest: ""}, {Src: "/etc/app/key.pem", Dest: "./certs//key.pem"}}
+	if err := validFiles(ok); err != nil {
+		t.Fatal(err)
+	}
+	if ok[0].Src != "/etc/app/sa.json" || ok[0].Dest != "sa.json" || ok[1].Dest != "certs/key.pem" {
+		t.Fatalf("cleaned: %+v", ok)
+	}
+	for _, f := range []store.File{{Src: "rel/key.pem"}, {Src: "/etc/../key.pem"}, {Src: "/k", Dest: "/abs"},
+		{Src: "/k", Dest: "../up"}, {Src: "/k", Dest: ".git/x"}, {Src: "/k", Dest: ".env"}, {Src: "/etc/"}} {
+		if err := validFiles([]store.File{f}); err == nil {
+			t.Errorf("%+v accepted", f)
+		}
+	}
+	if err := validFiles([]store.File{{Src: "/a/k.pem"}, {Src: "/b/k.pem"}}); err == nil {
+		t.Error("two files to one destination accepted")
+	}
+}

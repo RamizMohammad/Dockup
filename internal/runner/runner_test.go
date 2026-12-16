@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"encoding/base64"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -342,5 +344,85 @@ func TestCustomCheckoutDir(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(own, "work.txt")); string(b) != "mine" {
 		t.Fatal("hand-made clone was touched")
+	}
+}
+
+func TestRequiredFilesPlaced(t *testing.T) {
+	fakeDocker(t)
+	stack := t.TempDir()
+	os.WriteFile(filepath.Join(stack, "compose.yaml"), []byte("services: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(stack, "taken.pem"), []byte("theirs"), 0o644)
+	keys := t.TempDir()
+	sa, pem := filepath.Join(keys, "sa.json"), filepath.Join(keys, "key.pem")
+	os.WriteFile(sa, []byte(`{"k":1}`), 0o640)
+	os.WriteFile(pem, []byte("PEM"), 0o600)
+
+	r := &Runner{WorkDir: t.TempDir()}
+	job := Job{BuildID: "b1", Action: "deploy", ProjectID: "p1", ComposeProject: "demo", SourceKind: "path", Path: stack,
+		Files: []File{{Src: sa, Dest: "secrets/sa.json"}, {Src: pem, Dest: "key.pem"}}}
+	var lines []string
+	logf := func(s string) { lines = append(lines, s) }
+	if res := r.Run(context.Background(), job, logf); res.Err != "" {
+		t.Fatalf("deploy: %s\n%s", res.Err, strings.Join(lines, "\n"))
+	}
+	if b, _ := os.ReadFile(filepath.Join(stack, "secrets", "sa.json")); string(b) != `{"k":1}` {
+		t.Fatalf("sa.json not placed: %q", b)
+	}
+	if fi, err := os.Stat(filepath.Join(stack, "key.pem")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key.pem mode: %v %v", fi, err)
+	}
+	// redeploy overwrites its own copies with the server's current content
+	os.WriteFile(sa, []byte(`{"k":2}`), 0o640)
+	if res := r.Run(context.Background(), job, logf); res.Err != "" {
+		t.Fatalf("redeploy: %s", res.Err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(stack, "secrets", "sa.json")); string(b) != `{"k":2}` {
+		t.Fatalf("sa.json not refreshed: %q", b)
+	}
+	// a file Dockup did not place is never overwritten
+	bad := job
+	bad.Files = append(bad.Files, File{Src: pem, Dest: "taken.pem"})
+	if res := r.Run(context.Background(), bad, logf); !strings.Contains(res.Err, "not placed by Dockup") {
+		t.Fatalf("overwrote a foreign file: %q", res.Err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(stack, "taken.pem")); string(b) != "theirs" {
+		t.Fatal("foreign file changed")
+	}
+	// dropping a file from the settings removes the copy
+	job.Files = job.Files[:1]
+	if res := r.Run(context.Background(), job, logf); res.Err != "" {
+		t.Fatalf("deploy: %s", res.Err)
+	}
+	if _, err := os.Stat(filepath.Join(stack, "key.pem")); err == nil {
+		t.Fatal("dropped file kept")
+	}
+	// a missing source fails the deploy with its path
+	job.Files = []File{{Src: filepath.Join(keys, "nope.json"), Dest: "nope.json"}}
+	if res := r.Run(context.Background(), job, logf); !strings.Contains(res.Err, "required file not found") {
+		t.Fatalf("missing file: %q", res.Err)
+	}
+}
+
+func TestPlaintextRepoRefused(t *testing.T) {
+	r := &Runner{WorkDir: t.TempDir()}
+	for _, repo := range []string{"http://example.com/r.git", "git://example.com/r.git"} {
+		res := r.Run(context.Background(), Job{BuildID: "b", Action: "deploy", ProjectID: "p", ComposeProject: "p", SourceKind: "git", Repo: repo, Branch: "main"}, func(string) {})
+		if !strings.Contains(res.Err, "plain http") {
+			t.Fatalf("%s: %q", repo, res.Err)
+		}
+	}
+}
+
+func TestMaskerHidesEncodedForms(t *testing.T) {
+	var got []string
+	m := &masker{out: func(s string) { got = append(got, s) }}
+	sec := "p@ss w/rd+42"
+	m.add(sec)
+	b64 := base64.StdEncoding.EncodeToString([]byte(sec))
+	m.log("plain=" + sec + " url=" + url.QueryEscape(sec) + " path=" + url.PathEscape(sec) + " b64=" + b64)
+	for _, x := range []string{sec, url.QueryEscape(sec), url.PathEscape(sec), b64} {
+		if strings.Contains(got[0], x) {
+			t.Fatalf("%q leaked in %q", x, got[0])
+		}
 	}
 }

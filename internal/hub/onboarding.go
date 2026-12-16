@@ -126,7 +126,7 @@ func (h *Hub) createSample(w http.ResponseWriter, r *http.Request, u *store.User
 				return
 			}
 		}
-		p := &store.Project{ID: store.NewID(), Name: sampleName, Folder: "Samples", Created: time.Now(), Webhook: store.NewSecret(16),
+		p := &store.Project{ID: store.NewID(), Name: sampleName, Stack: runner.ComposeName(sampleName), Folder: "Samples", Created: time.Now(), Webhook: store.NewSecret(16),
 			Desc:     "A tiny demo stack (traefik/whoami) created by the first-run guide. It publishes no ports. Safe to remove.",
 			ServerID: local.ID, Source: store.Source{Kind: "path", Path: dir}, NotifyOn: "always", Pull: true}
 		s.Projects = append(s.Projects, p)

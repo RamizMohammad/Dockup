@@ -30,16 +30,16 @@ import (
 var (
 	reRepo   = regexp.MustCompile(`^(https?://|ssh://|git://|git@)[^\s]+$`)
 	reBranch = regexp.MustCompile(`^[A-Za-z0-9._/@+-]+$`)
-	reCommit = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+	reCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	reParam  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/boot", h.handleBoot)
-	m.HandleFunc("POST /api/setup", h.handleSetup)
-	m.HandleFunc("POST /api/login", h.handleLogin)
-	m.HandleFunc("POST /api/logout", h.handleLogout)
+	m.HandleFunc("POST /api/setup", sameOrigin(h.handleSetup))
+	m.HandleFunc("POST /api/login", sameOrigin(h.handleLogin))
+	m.HandleFunc("POST /api/logout", sameOrigin(h.handleLogout))
 	m.HandleFunc("GET /auth/{provider}/login", h.oauthLogin)
 	m.HandleFunc("GET /auth/{provider}/callback", h.oauthCallback)
 
@@ -565,6 +565,10 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.Source.Repo = redactURL(p.Source.Repo)
 	v.Project.PreCmd, v.Project.PostCmd, v.Project.EnvFile = redacted(p.PreCmd), redacted(p.PostCmd), redacted(p.EnvFile)
 	v.Project.NotifyURLs = nil
+	v.Project.Files = append([]store.File{}, p.Files...)
+	for i := range v.Project.Files {
+		v.Project.Files[i].Src = redacted(p.Files[i].Src)
+	}
 	for i := range v.Project.Params {
 		if v.Project.Params[i].Secret {
 			v.Project.Params[i].Default = ""
@@ -628,6 +632,7 @@ type projectInput struct {
 	ServerID     string        `json:"serverId"`
 	Source       store.Source  `json:"source"`
 	EnvFile      string        `json:"envFile"`
+	Files        []store.File  `json:"files"`
 	Env          *string       `json:"env"`
 	Params       []store.Param `json:"params"`
 	Profiles     string        `json:"profiles"`
@@ -669,6 +674,46 @@ func validCheckoutDir(d *string) error {
 	return nil
 }
 
+const maxFiles = 50
+
+// validFiles cleans the required files: an absolute server path each, copied
+// to a distinct path inside the compose folder (its file name by default).
+func validFiles(fs []store.File) error {
+	if len(fs) > maxFiles {
+		return fmt.Errorf("at most %d required files", maxFiles)
+	}
+	seen := map[string]bool{}
+	for i := range fs {
+		f := &fs[i]
+		f.Src, f.Dest = strings.TrimSpace(f.Src), strings.TrimSpace(f.Dest)
+		if !strings.HasPrefix(f.Src, "/") || strings.Contains(f.Src, "..") || strings.HasSuffix(f.Src, "/") {
+			return fmt.Errorf("required file %q: the server path must be an absolute path to a file", f.Src)
+		}
+		f.Src = filepath.Clean(f.Src)
+		if f.Dest == "" {
+			f.Dest = filepath.Base(f.Src)
+		}
+		d := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(f.Dest, "./")))
+		if strings.HasPrefix(f.Dest, "/") || d == "." || d == ".." || strings.HasPrefix(d, "../") || strings.Contains(f.Dest, "..") {
+			return fmt.Errorf("required file %q: the destination must be a relative path inside the compose folder, such as secrets/key.pem", f.Dest)
+		}
+		for _, part := range strings.Split(d, "/") {
+			if part == ".git" {
+				return fmt.Errorf("required file %q: the destination may not be inside .git", f.Dest)
+			}
+		}
+		if d == ".env" {
+			return errors.New("required file .env: Dockup writes .env itself; use the Server .env file setting instead")
+		}
+		if seen[d] {
+			return fmt.Errorf("two required files go to %s", d)
+		}
+		seen[d] = true
+		f.Dest = d
+	}
+	return nil
+}
+
 // nested reports whether a and b are the same folder or one is inside the other.
 func nested(a, b string) bool {
 	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
@@ -690,6 +735,9 @@ func validate(in *projectInput) error {
 		if !reRepo.MatchString(src.Repo) {
 			return errors.New("repo must be an https://, ssh:// or git@ URL")
 		}
+		if envx.PlaintextURL(src.Repo) && !envx.AllowInsecure() {
+			return errors.New("repo must use https:// or ssh: code fetched over plain http:// or git:// can be altered on the way (set DOCKUP_ALLOW_INSECURE=1 only on a closed network)")
+		}
 		if src.Branch == "" {
 			src.Branch = "main"
 		}
@@ -704,6 +752,9 @@ func validate(in *projectInput) error {
 		}
 	default:
 		return errors.New("source kind must be path or git")
+	}
+	if err := validFiles(in.Files); err != nil {
+		return err
 	}
 	if in.Cron != "" {
 		if _, err := cron.Parse(in.Cron); err != nil {
@@ -783,11 +834,28 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 			}
 		} else {
 			p = &store.Project{ID: store.NewID(), Created: time.Now(), Webhook: store.NewSecret(16)}
-			s.Projects = append(s.Projects, p)
+		}
+		// The compose project name (-p) is fixed when the project is created:
+		// renaming later must not orphan the running containers.
+		stack := p.Stack
+		if stack == "" {
+			stack = p.StackName(runner.ComposeName)
+			if id == "" {
+				stack = runner.ComposeName(in.Name)
+			}
 		}
 		for _, o := range s.Projects {
-			if o != p && strings.EqualFold(o.Name, in.Name) {
+			if o == p {
+				continue
+			}
+			if strings.EqualFold(o.Name, in.Name) {
 				err = errors.New("a project with that name exists")
+				return
+			}
+			// two projects with one compose name on one server would share
+			// containers: a deploy of one (--remove-orphans) removes the other's
+			if o.ServerID == in.ServerID && o.StackName(runner.ComposeName) == stack {
+				err = fmt.Errorf("project %s on this server already uses the compose name %q: choose a more distinct name", o.Name, stack)
 				return
 			}
 			if d := in.Source.CheckoutDir; d != "" && o != p && o.ServerID == in.ServerID && o.Source.Kind == "git" &&
@@ -796,7 +864,12 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 				return
 			}
 		}
+		if id == "" {
+			s.Projects = append(s.Projects, p)
+		}
+		p.Stack = stack
 		p.Name, p.Desc, p.Folder, p.ServerID, p.Source, p.EnvFile = in.Name, in.Desc, strings.TrimSpace(in.Folder), in.ServerID, in.Source, in.EnvFile
+		p.Files = in.Files
 		p.Params, p.Profiles, p.PreCmd, p.PostCmd = in.Params, in.Profiles, in.PreCmd, in.PostCmd
 		p.HealthURL, p.HealthSecs, p.Cron, p.PollSCM = in.HealthURL, in.HealthSecs, in.Cron, in.PollSCM
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
@@ -870,8 +943,15 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 		fail(w, 400, "unknown action")
 		return
 	}
+	b.Commit = strings.ToLower(strings.TrimSpace(b.Commit))
 	if b.Commit != "" && !reCommit.MatchString(b.Commit) {
-		fail(w, 400, "invalid commit")
+		fail(w, 400, "commit must be a full commit hash")
+		return
+	}
+	// A pinned deploy may only go back to code this project already ran
+	// successfully: otherwise an operator could ship any commit of any branch.
+	if b.Commit != "" && !h.deployedBefore(r.PathValue("id"), b.Commit) {
+		fail(w, 400, "you can only roll back to a commit this project deployed successfully before")
 		return
 	}
 	if b.Action == "rollback" && b.Commit == "" {
@@ -885,6 +965,20 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 	}
 	h.audit(r, u.Login, "build."+b.Action, r.PathValue("id"))
 	writeJSON(w, 200, bd)
+}
+
+// deployedBefore reports whether commit is the result of an earlier
+// successful deploy (or rollback) of the project.
+func (h *Hub) deployedBefore(pid, commit string) bool {
+	ok := false
+	h.db.View(func(s *store.State) {
+		for _, b := range s.Builds {
+			if b.ProjectID == pid && b.Status == "success" && (b.Action == "deploy" || b.Action == "rollback") && strings.EqualFold(b.Commit, commit) {
+				ok = true
+			}
+		}
+	})
+	return ok
 }
 
 func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -1085,6 +1179,10 @@ func (h *Hub) webhook(w http.ResponseWriter, r *http.Request) {
 			secret, branch, kind = p.Webhook, p.Source.Branch, p.Source.Kind
 		}
 	})
+	if secret == "" { // unknown project: answer before reading any of the body
+		fail(w, 401, "invalid webhook secret")
+		return
+	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 	okAuth := false
 	if secret != "" {
@@ -1139,7 +1237,9 @@ func (h *Hub) listUsers(w http.ResponseWriter, r *http.Request, u *store.User) {
 			m := publicUser(x)
 			m["created"] = x.CreatedAt
 			m["lastLogin"] = x.LastLogin
-			m["invited"] = x.Provider == ""
+			m["invited"] = !x.CanSignIn() && x.LastLogin.IsZero()
+			m["inviteVia"] = x.InviteVia
+			m["signIn"] = h.signInMethods(x)
 			out = append(out, m)
 		}
 	})
@@ -1147,7 +1247,10 @@ func (h *Hub) listUsers(w http.ResponseWriter, r *http.Request, u *store.User) {
 }
 
 func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) {
-	var b struct{ Login, Name, Email, Role, Password string }
+	var b struct {
+		Login, Name, Email, Role, Password, Provider string
+		Methods                                      []string
+	}
 	if readJSON(r, &b) != nil || roleRank[b.Role] == 0 {
 		fail(w, 400, "role must be admin, operator or viewer")
 		return
@@ -1161,6 +1264,35 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	nu := &store.User{ID: store.NewID(), Login: b.Login, Name: b.Name, Email: b.Email, Role: b.Role, CreatedAt: time.Now()}
 	switch {
+	case b.Methods != nil:
+		ms, err := h.cleanMethods(b.Methods)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		pw, sso := false, false
+		for _, m := range ms {
+			if m == "password" {
+				pw = true
+			} else {
+				sso = true
+			}
+		}
+		if pw && (len(b.Password) < 10 || len(b.Login) < 2) {
+			fail(w, 400, "password sign-in needs a username (2+) and a password (10+)")
+			return
+		}
+		if sso && b.Email == "" {
+			fail(w, 400, "sign-in with a provider needs the person's email: it links on their first sign-in")
+			return
+		}
+		if nu.Login == "" {
+			nu.Login = strings.Split(b.Email, "@")[0]
+		}
+		nu.Methods = ms
+		if pw {
+			nu.Provider, nu.PassHash = "local", hashPassword(b.Password)
+		}
 	case b.Password != "":
 		if len(b.Password) < 10 || len(b.Login) < 2 {
 			fail(w, 400, "login (2+) and password (10+) required")
@@ -1170,6 +1302,13 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	case b.Email != "":
 		if nu.Login == "" {
 			nu.Login = strings.Split(b.Email, "@")[0]
+		}
+		if b.Provider != "" {
+			if h.provider(b.Provider) == nil {
+				fail(w, 400, "unknown sign-in provider "+b.Provider)
+				return
+			}
+			nu.InviteVia = b.Provider
 		}
 	default:
 		fail(w, 400, "give a password (local user) or an email (OAuth invite)")
@@ -1194,53 +1333,174 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 }
 
 func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) {
-	var b struct{ Name, Role, Password string }
+	var b struct {
+		Name, Role, Password string
+		Methods              *[]string
+		Unlink               string
+	}
 	if readJSON(r, &b) != nil || (b.Role != "" && roleRank[b.Role] == 0) {
 		fail(w, 400, "bad request")
 		return
 	}
-	id := r.PathValue("id")
-	var err error
-	h.db.Update(func(s *store.State) {
-		admins := activeAdmins(s)
-		for _, x := range s.Users {
-			if x.ID != id {
-				continue
-			}
-			if b.Role != "" && isActiveAdmin(x) && b.Role != "admin" && admins <= 1 {
-				err = errors.New("cannot demote the last admin who can sign in")
-				return
-			}
-			if b.Name != "" {
-				x.Name = b.Name
-			}
-			if b.Role != "" {
-				x.Role = b.Role
-			}
-			if b.Password != "" {
-				if len(b.Password) < 10 || x.Provider != "local" {
-					err = errors.New("password (10+) can only be set on local users")
-					return
-				}
-				x.PassHash = hashPassword(b.Password)
-				so := s.Sessions[:0] // a reset password signs the user out everywhere
-				for _, se := range s.Sessions {
-					if se.UserID != x.ID {
-						so = append(so, se)
-					}
-				}
-				s.Sessions = so
-			}
+	var methods []string
+	if b.Methods != nil {
+		ms, err := h.cleanMethods(*b.Methods)
+		if err != nil {
+			fail(w, 400, err.Error())
 			return
 		}
-		err = errors.New("not found")
+		methods = ms
+	}
+	if b.Password != "" && len(b.Password) < 10 {
+		fail(w, 400, "password must be at least 10 characters")
+		return
+	}
+	var pwHash string
+	if b.Password != "" {
+		pwHash = hashPassword(b.Password) // slow: outside the store lock
+	}
+	id := r.PathValue("id")
+	var err error
+	what := []string{}
+	h.db.Update(func(s *store.State) {
+		var x *store.User
+		for _, y := range s.Users {
+			if y.ID == id {
+				x = y
+			}
+		}
+		if x == nil {
+			err = errors.New("not found")
+			return
+		}
+		// apply to a copy, check it, then commit
+		c := *x
+		c.Methods = append([]string(nil), x.Methods...)
+		if x.Methods == nil {
+			c.Methods = nil
+		}
+		if x.Links != nil {
+			c.Links = map[string]string{}
+			for k, v := range x.Links {
+				c.Links[k] = v
+			}
+		}
+		if b.Name != "" {
+			c.Name = b.Name
+		}
+		if b.Role != "" && b.Role != c.Role {
+			c.Role = b.Role
+			what = append(what, "role "+b.Role)
+		}
+		if b.Methods != nil {
+			c.Methods = methods
+			c.InviteVia = ""
+			what = append(what, "sign-in "+strings.Join(methods, "+"))
+		}
+		if b.Unlink != "" {
+			if c.Identity(b.Unlink) == "" {
+				err = errors.New(b.Unlink + " is not linked to this account")
+				return
+			}
+			c.Unlink(b.Unlink)
+			what = append(what, "unlink "+b.Unlink)
+		}
+		if pwHash != "" {
+			if !c.Allows("password") {
+				err = errors.New("turn on password sign-in for this account first")
+				return
+			}
+			c.PassHash = pwHash
+			if c.Provider == "" {
+				c.Provider = "local"
+			}
+			what = append(what, "password")
+		}
+		if b.Methods != nil && c.Allows("password") && c.PassHash == "" {
+			err = errors.New("set a password to turn on password sign-in")
+			return
+		}
+		// never leave the hub without an admin who can sign in
+		if isActiveAdmin(x) && !isActiveAdmin(&c) && activeAdmins(s) <= 1 {
+			err = errors.New("this would leave no admin who can sign in")
+			return
+		}
+		*x = c
+		// sessions of methods that were turned off, and every session after a
+		// password reset, end now
+		so := s.Sessions[:0]
+		for _, se := range s.Sessions {
+			drop := se.UserID == x.ID && ((se.Method != "" && !x.Allows(se.Method)) ||
+				(b.Unlink != "" && se.Method == b.Unlink) ||
+				(pwHash != "" && !(x.ID == u.ID && se.ID == sessionID(r))))
+			if !drop {
+				so = append(so, se)
+			}
+		}
+		s.Sessions = so
 	})
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	h.audit(r, u.Login, "user.update", id)
+	h.audit(r, u.Login, "user.update", id+" "+strings.Join(what, ", "))
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// cleanMethods validates a list of sign-in methods: "password" or a
+// configured provider, at least one, no repeats.
+func (h *Hub) cleanMethods(in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, m := range in {
+		m = strings.TrimSpace(m)
+		if m == "" || seen[m] {
+			continue
+		}
+		if m != "password" && h.provider(m) == nil {
+			return nil, errors.New("unknown sign-in method " + m)
+		}
+		seen[m] = true
+		out = append(out, m)
+	}
+	if len(out) == 0 {
+		return nil, errors.New("keep at least one way to sign in")
+	}
+	return out, nil
+}
+
+// signInMethods describes every way u could sign in: allowed or not, and
+// whether it is ready (password set, identity linked).
+func (h *Hub) signInMethods(u *store.User) []map[string]any {
+	ids := []string{"password"}
+	for _, p := range h.providers() {
+		ids = append(ids, p.ID)
+	}
+	have := map[string]bool{}
+	for _, id := range ids {
+		have[id] = true
+	}
+	for _, m := range append(append([]string{}, u.Methods...), u.Linked()...) {
+		if !have[m] {
+			ids, have[m] = append(ids, m), true
+		}
+	}
+	out := []map[string]any{}
+	for _, id := range ids {
+		label, configured := "Password", true
+		if id != "password" {
+			label, configured = id, false
+			if p := h.provider(id); p != nil {
+				label, configured = p.Label, true
+			}
+		}
+		ready := u.Identity(id) != ""
+		if id == "password" {
+			ready = u.PassHash != ""
+		}
+		out = append(out, map[string]any{"id": id, "label": label, "allowed": u.Allows(id), "ready": ready, "configured": configured})
+	}
+	return out
 }
 
 func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -1299,7 +1559,7 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 // pending invite (no provider bound yet) cannot, so it does not count when
 // guarding against removing the last admin.
 func isActiveAdmin(u *store.User) bool {
-	return u.Role == "admin" && u.Provider != ""
+	return u.Role == "admin" && u.CanSignIn()
 }
 
 func activeAdmins(s *store.State) int {

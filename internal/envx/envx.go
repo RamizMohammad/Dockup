@@ -75,3 +75,15 @@ func Reserved(name string) bool {
 	}
 	return false
 }
+
+// AllowInsecure reports whether DOCKUP_ALLOW_INSECURE=1 is set: it permits
+// plain http:// and git:// repositories, and an agent talking to its hub over
+// http://. Anyone on the network path can change unencrypted code or read the
+// secrets sent with a job, so this is only for closed networks.
+func AllowInsecure() bool { return Get("ALLOW_INSECURE") == "1" }
+
+// PlaintextURL reports whether u uses an unencrypted transport (http:// or git://).
+func PlaintextURL(u string) bool {
+	l := strings.ToLower(strings.TrimSpace(u))
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "git://")
+}

@@ -42,7 +42,7 @@ func (x *th) session(role string) string {
 	tok := store.NewSecret(16)
 	id := store.NewID()
 	x.h.db.Update(func(s *store.State) {
-		s.Users = append(s.Users, &store.User{ID: id, Login: role + id[:4], Role: role, Provider: "local"})
+		s.Users = append(s.Users, &store.User{ID: id, Login: role + id[:4], Role: role, Provider: "local", PassHash: "fixture"})
 		s.Sessions = append(s.Sessions, &store.Session{ID: store.NewID(), Token: store.Hash(tok), UserID: id, Expires: time.Now().Add(time.Hour)})
 	})
 	return tok

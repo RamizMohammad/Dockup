@@ -89,6 +89,10 @@ func (f *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/app/installations":
 			w.Write([]byte(`[{"id":7,"account":{"login":"acme","type":"Organization"},"repository_selection":"selected","html_url":"https://github.com/organizations/acme/settings/installations/7"}]`))
+		case r.URL.Path == "/app/installations/7":
+			w.Write([]byte(`{"id":7,"account":{"login":"acme","type":"Organization"}}`))
+		case r.URL.Path == "/app/installations/8":
+			w.Write([]byte(`{"id":8,"account":{"login":"someone-else","type":"User"}}`))
 		case r.URL.Path == "/app/installations/7/access_tokens":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
@@ -208,6 +212,12 @@ func TestGitHubProjectBuildAndPushHook(t *testing.T) {
 		"source": map[string]any{"kind": "git", "repo": "https://gitlab.com/acme/shop.git", "installation": 7}})
 	if rec.Code != 400 {
 		t.Fatalf("gitlab repo with app: %d", rec.Code)
+	}
+	// an installation on another account is refused
+	rec = x.do("POST", "/api/projects", a, map[string]any{"name": "shop", "serverId": local,
+		"source": map[string]any{"kind": "git", "repo": "https://github.com/acme/shop", "branch": "main", "installation": 8}})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "someone-else") {
+		t.Fatalf("installation of another account accepted: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = x.do("POST", "/api/projects", a, map[string]any{"name": "shop", "serverId": local,
 		"source": map[string]any{"kind": "git", "repo": "https://github.com/acme/shop", "branch": "main", "installation": 7, "credentialId": "x"}})

@@ -66,6 +66,9 @@ const ICONS = {
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
   box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
   mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
 };
 
@@ -99,7 +102,8 @@ function h(tag, attrs, ...kids) {
     if (v === null || v === undefined || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    // custom properties (--x) need setProperty: plain assignment ignores them
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
     else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected' || k === 'indeterminate') el[k] = v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else el.setAttribute(k, v === true ? '' : v);
@@ -112,6 +116,17 @@ function h(tag, attrs, ...kids) {
   kids.forEach(add);
   return el;
 }
+// kpi is a headline card. tone carries status, never decoration:
+// ok = healthy, bad = broken now, warn = needs attention, info = neutral fact.
+function kpi(o) {
+  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : ''), title: o.title || null },
+    h('div', { class: 'top-r' }, h('span', { class: 'ic' }, icon(o.ic || 'info')), o.chip ? h('span', { class: 'chip' }, o.chip) : null),
+    h('div', { class: 'k' }, o.label),
+    o.value !== undefined ? h('div', { class: 'v' }, h('b', {}, o.value), o.sub ? h('span', {}, o.sub) : null) : null,
+    o.body || null,
+    o.foot ? h('div', { class: 'foot' }, o.foot) : null);
+}
+const rateTone = (r, good, ok) => (r === null ? null : r >= good ? 'ok' : r >= ok ? 'warn' : 'bad');
 const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 const $ = (sel, root) => (root || document).querySelector(sel);
 
@@ -396,28 +411,80 @@ function setupForm() {
 // =====================================================================
 const NAV = [
   { h: 'Views' },
-  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard' },
-  { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects },
-  { id: 'builds', href: '#/builds', icon: 'terminal', label: 'Builds & Logs', live: () => summary && summary.stats.running > 0 },
-  { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers), ok: true },
+  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard', live: () => summary && summary.stats.running > 0,
+    subs: () => [{ id: 'overview', href: '#/', label: 'Overview', icon: 'grid' },
+      { id: 'activity', href: '#/activity', label: 'Activity', icon: 'activity', live: () => summary && summary.stats.running > 0,
+        n: () => (summary && summary.stats.queued) || null }] },
+  { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects,
+    subs: () => [{ href: '#/projects', label: 'All projects', icon: 'list' }]
+      .concat((summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map((p) => ({
+        href: '#/projects/' + p.id, prefix: true, label: p.name,
+        dot: p.running ? 'run pulse' : p.last ? (p.last.status === 'success' ? 'ok' : p.last.status === 'failed' ? 'bad' : '') : '' })))
+      .concat(can('admin') ? [{ href: '#/projects/new', label: 'New project', icon: 'plus' }] : []) },
+  { id: 'builds', href: '#/builds', icon: 'terminal', label: 'Builds & Logs',
+    subs: () => [{ href: '#/builds', label: 'All builds', icon: 'list' },
+      { href: '#/builds?status=running', label: 'Running', dot: 'run', n: () => (summary && summary.stats.running) || null },
+      { href: '#/builds?status=failed', label: 'Failed', dot: 'bad' }] },
+  { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers), ok: true,
+    subs: () => [{ href: '#/servers', label: 'All servers', icon: 'list' }].concat(can('admin') ? [{ href: '#/servers?add=1', label: 'Add server', icon: 'plus' }] : []) },
   { h: 'Administration', role: 'admin' },
   { id: 'credentials', href: '#/credentials', icon: 'key', label: 'Credentials', role: 'admin' },
   { id: 'users', href: '#/users', icon: 'users', label: 'Users & Roles', role: 'admin' },
-  { id: 'settings', href: '#/settings', icon: 'sliders', label: 'System Settings', role: 'admin' },
+  { id: 'settings', href: '#/settings', icon: 'sliders', label: 'System Settings', role: 'admin',
+    subs: () => [{ href: '#/settings?sec=github-app', label: 'GitHub App', icon: 'git' }, { href: '#/settings?sec=sso', label: 'Sign-in providers', icon: 'shield' },
+      { href: '#/settings?sec=signup', label: 'Auto sign-up', icon: 'users' }, { href: '#/settings?sec=instance', label: 'Instance', icon: 'info' }] },
   { id: 'audit', href: '#/audit', icon: 'list', label: 'Audit Log', role: 'admin' },
+  { h: 'Help' },
+  { id: 'guide', href: '#/guide', icon: 'book', label: 'Guide & tutorial',
+    subs: () => GUIDE.map((g) => ({ href: '#/guide/' + g.id, label: (g.n ? g.n + '. ' : '') + g.title, icon: g.n ? null : g.icon })) },
 ];
 
 let shellEls = null;
 function shell(active) {
   const nav = h('div');
   let cur = null;
+  const here = location.hash || '#/';
+  const openNow = new Set();
+  const badge = (x) => {
+    const count = x.n ? x.n() : null;
+    return x.live && x.live() ? h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))
+      : count !== null && count !== undefined ? h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count) : null;
+  };
   for (const n of NAV) {
     if (n.role && !can(n.role)) continue;
     if (n.h) { nav.append(h('div', { class: 'nav-h' }, n.h)); cur = h('nav', { class: 'nav' }); nav.append(cur); continue; }
-    const count = n.n ? n.n() : null;
-    cur.append(h('a', { href: n.href, class: active === n.id ? 'on' : '' }, icon(n.icon), h('span', {}, n.label),
-      n.live && n.live() ? h('span', { class: 'n' }, h('span', { class: 'dot run pulse' })) :
-        count !== null && count !== undefined ? h('span', { class: 'n' + (n.ok ? ' ok' : '') }, count) : null));
+    const mod = n.id === active || (n.id === 'dashboard' && active === 'activity');
+    const subs = n.subs ? n.subs() : [];
+    if (!subs.length) { cur.append(h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n))); continue; }
+    // a module opens by itself while you are in it; the chevron opens or
+    // closes any module by hand, and that choice is kept between pages
+    const open = navOpen.has(n.id) ? navOpen.get(n.id) : mod;
+    // the most specific matching link wins (a project over "All projects")
+    let best = null;
+    for (const x of subs) {
+      const hit = here === x.href || (x.prefix && here.startsWith(x.href + '/')) || (x.prefix && here === x.href);
+      if (hit && (!best || x.href.length > best.href.length)) best = x;
+    }
+    if (!best && mod) best = subs.find((x) => x.href === n.href && !x.href.includes('?')) || null;
+    // opened since the last render (you just entered the module): start
+    // closed and open on the next frame, so it unfolds instead of popping in
+    const fresh = open && !navWasOpen.has(n.id);
+    if (open) openNow.add(n.id);
+    const group = h('div', { class: 'nav-group' + (open && !fresh ? ' open' : '') + (mod ? ' cur' : '') });
+    if (fresh) requestAnimationFrame(() => requestAnimationFrame(() => group.classList.add('open')));
+    const chev = h('button', { type: 'button', class: 'nav-chev', 'aria-label': (open ? 'Collapse ' : 'Expand ') + n.label, 'aria-expanded': open ? 'true' : 'false',
+      onclick: (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const now = !group.classList.contains('open');
+        navOpen.set(n.id, now); group.classList.toggle('open', now);
+        if (now) navWasOpen.add(n.id); else navWasOpen.delete(n.id);
+        chev.setAttribute('aria-expanded', now ? 'true' : 'false');
+      } }, icon('down'));
+    group.append(h('div', { class: 'nav-row' }, h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n)), chev),
+      h('div', { class: 'nav-sub' }, h('div', { class: 'nav-sub-in' }, subs.map((x) => h('a', { href: x.href, class: x === best ? 'on' : '', title: x.label, dataset: { nav: x.href } },
+        x.dot !== undefined ? h('span', { class: 'dot sm ' + x.dot }) : x.icon ? icon(x.icon) : h('span', { class: 'dot sm' }),
+        h('span', { class: 'ellip' }, x.label), badge(x))))));
+    cur.append(group);
   }
   const cap = h('div', { class: 'capacity' });
   if (summary) {
@@ -443,14 +510,51 @@ function shell(active) {
       h('div', { class: 'vsep' }), h('div', { class: 'instance' }, h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
     h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
     h('div', { class: 'right' },
-      h('a', { class: 'pill', href: '#/builds', title: 'Running and queued builds' }, h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'),
+      h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' }, h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'),
+      h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
       themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
-  const main = h('main', { class: 'main' });
+  navWasOpen = openNow;
+  // the selected item zooms in once, when the selection changes
+  const onHref = (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on') || {}).href || null;
+  if (onHref && onHref !== lastOnHref) (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on')).classList.add('pop');
+  lastOnHref = onHref;
+  // page content rises in on navigation only, not on the live refreshes
+  const main = h('main', { class: 'main' + (active !== (shellEls && shellEls.active) || here !== lastHere ? ' enter' : '') });
+  lastHere = here;
+  setTimeout(() => main.classList.remove('enter'), 900);
   const app = clear($('#app'));
-  app.append(top, h('div', { class: 'frame' }, h('aside', { class: 'side' }, nav, cap), main));
+  const side = h('aside', { class: 'side' }, nav, cap);
+  app.append(top, h('div', { class: 'frame' }, side, main));
+  // a click on a nav link rebuilds the shell: carry its ripple over to the
+  // new link so the effect plays through instead of vanishing mid-way
+  if (lastRipple && Date.now() - lastRipple.t < 550) {
+    const el = side.querySelector('[data-nav="' + CSS.escape(lastRipple.href) + '"]');
+    if (el) ripple(el, lastRipple.x, lastRipple.y, Date.now() - lastRipple.t);
+  }
   shellEls = { main, active };
   return main;
 }
+
+// ---------- motion: ripple on press ----------
+const navOpen = new Map();
+let navWasOpen = new Set(), lastOnHref = null, lastHere = null;
+let lastRipple = null;
+function ripple(el, x, y, elapsed) {
+  const r = el.getBoundingClientRect();
+  const size = Math.max(r.width, r.height) * 2.2;
+  const dot = h('span', { class: 'ripple', style: { width: size + 'px', height: size + 'px', left: (x - r.left - size / 2) + 'px', top: (y - r.top - size / 2) + 'px',
+    animationDelay: elapsed ? -elapsed + 'ms' : '0ms' } });
+  el.append(dot);
+  setTimeout(() => dot.remove(), 600 - (elapsed || 0));
+}
+const RIPPLE_ON = '.nav a, .nav-sub a, .btn, .pc-chip, .seg button, .tabs a, .icon-btn, .search-btn, .sv-cell, .sv-build, .row-item, .nav-chev, .bg-head, .bg-more, .ed-step, .cr-new, .um-role';
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const el = e.target.closest(RIPPLE_ON);
+  if (!el || el.disabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  ripple(el, e.clientX, e.clientY);
+  lastRipple = el.dataset.nav ? { href: el.dataset.nav, x: e.clientX, y: e.clientY, t: Date.now() } : null;
+}, true);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function refreshSummary() {
@@ -483,7 +587,7 @@ function openPalette() {
   let items = [], sel = 0;
   const all = () => {
     const out = [];
-    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Activity', '#/activity', 'activity'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
     if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit Log', '#/audit', 'list']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
@@ -494,6 +598,7 @@ function openPalette() {
     for (const b of (summary ? summary.recent : [])) out.push({ g: 'Recent builds', label: (b.project || '?') + ' #' + b.number + ' (' + b.status + ')', icon: 'terminal', run: () => go('#/builds/' + b.id) });
     for (const s of (summary ? summary.servers : [])) out.push({ g: 'Servers', label: s.name, sub: s.online ? 'online' : 'offline', icon: 'server', run: () => go('#/servers') });
     for (const [l, href, ic] of nav) out.push({ g: 'Go to', label: l, icon: ic, run: () => go(href) });
+    for (const x of GUIDE) out.push({ g: 'Guide', label: x.title, sub: 'guide', icon: 'book', run: () => go('#/guide/' + x.id) });
     return out;
   };
   const source = all();
@@ -527,6 +632,7 @@ function openPalette() {
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && boot.user) { e.preventDefault(); openPalette(); }
   if (e.key === '/' && boot.user && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('.overlay')) { e.preventDefault(); openPalette(); }
+  if (e.key === '?' && boot.user && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('.overlay')) { e.preventDefault(); go('#/guide'); }
 });
 
 // =====================================================================
@@ -614,120 +720,112 @@ function emptyState(ic, title, text, action) {
   return h('div', { class: 'empty' }, icon(ic), h('b', {}, title), h('div', {}, text), action ? h('div', { class: 'mt12' }, action) : null);
 }
 
-function projectTable(projects, opts) {
+function projectsEmpty() {
+  return h('div', { class: 'card' }, emptyState('box', 'No projects yet', 'A project is one Docker Compose stack on one server, from a path or a git repository.',
+    can('admin') ? h('div', { class: 'flex', style: { justifyContent: 'center' } }, h('a', { class: 'btn primary', href: '#/welcome/project' }, icon('play'), 'Guided setup'),
+      h('a', { class: 'btn', href: '#/projects/new' }, icon('plus'), 'New project'), h('a', { class: 'btn ghost', href: '#/guide' }, icon('book'), 'Read the guide'))
+      : h('a', { class: 'btn', href: '#/guide' }, icon('book'), 'Read the guide')));
+}
+
+function projectCards(projects, opts) {
   opts = opts || {};
   const filter = (opts.filter || '').toLowerCase();
-  const list = projects.filter((p) => !filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter));
-  if (!projects.length) {
-    return h('div', { class: 'tbl-wrap' }, emptyState('box', 'No projects yet', 'A project is one Docker Compose stack on one server, from a path or a git repository.',
-      can('admin') ? h('div', { class: 'flex', style: { justifyContent: 'center' } }, h('a', { class: 'btn primary', href: '#/welcome/project' }, icon('play'), 'Guided setup'),
-        h('a', { class: 'btn', href: '#/projects/new' }, icon('plus'), 'New project')) : null));
+  if (!projects.length) return projectsEmpty();
+  // one continuous grid, so a folder with a single stack never leaves a
+  // half-empty row; folders become filter chips instead of row breaks
+  const folders = [...new Set(projects.map((p) => p.folder || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  const folder = opts.folder && folders.includes(opts.folder.v) ? opts.folder.v : null;
+  const list = projects.filter((p) => (folder === null || (p.folder || '') === folder) &&
+    (!filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter)))
+    .sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
+  const out = h('div', { class: 'pc-wrap' });
+  if (folders.length > 1 || folders[0] !== '') {
+    const chip = (v, label, n) => h('button', { type: 'button', class: 'pc-chip' + (folder === v ? ' on' : ''),
+      onclick: () => { if (opts.folder) opts.folder.v = v; if (opts.redraw) opts.redraw(); } }, v !== null ? icon('folder') : null, label, h('span', {}, n));
+    out.append(h('div', { class: 'pc-chips' }, chip(null, 'All', projects.length),
+      folders.map((f) => chip(f, f || 'Ungrouped', projects.filter((p) => (p.folder || '') === f).length))));
   }
-  const groups = new Map();
-  list.forEach((p) => { const k = p.folder || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); });
-  const keys = [...groups.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
-  const tb = h('tbody');
-  const showFolders = keys.length > 1 || (keys.length === 1 && keys[0] !== '');
-  const collapsed = opts.collapsed || new Set();
-  for (const k of keys) {
-    const ps = groups.get(k).sort((a, b) => a.name.localeCompare(b.name));
-    if (showFolders) {
-      tb.append(h('tr', { class: 'folder', onclick: () => { collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); if (opts.redraw) opts.redraw(); } },
-        h('td', { colspan: '8' }, icon(collapsed.has(k) ? 'right' : 'folder'), k || 'Ungrouped', h('span', { class: 'c' }, '(' + ps.length + (ps.length === 1 ? ' stack)' : ' stacks)')))));
-      if (collapsed.has(k)) continue;
-    }
-    for (const p of ps) {
-      const run = p.running, last = p.last;
-      const lastCell = run ? h('a', { class: 'runc m', href: '#/builds/' + run.id, style: { fontWeight: 600 } }, '#' + run.number, ' ', icon('loader', 'spin'), run.status === 'queued' ? ' queued' : '')
-        : last ? h('span', {}, h('a', { class: stc(last.status) + ' m', href: '#/builds/' + last.id, style: { fontWeight: 600 } }, '#' + last.number), h('span', { class: 'faint m', style: { marginLeft: '6px', fontSize: '10.5px' } }, ago(last.finished))) : h('span', { class: 'faint m' }, 'never');
-      const d = run ? buildDur(run) : last ? buildDur(last) : null;
-      const durCell = h('span', { class: 'm ' + (run ? 'runc' : last && last.status === 'failed' ? 'badc' : 'mute') }, d === null ? '–' : dur(d) + (run ? '…' : last && last.status === 'failed' ? ' (failed)' : ''));
-      let act;
-      if (run) act = h('a', { class: 'btn xs primary', href: '#/builds/' + run.id }, 'Live log');
-      else if (can('operator') && !p.disabled) {
-        act = h('div', { class: 'split' }, h('button', { class: 'btn xs', type: 'button', onclick: () => deployFlow(p) }, last && last.status === 'failed' ? 'Re-run' : 'Deploy'),
-          h('button', { class: 'btn xs', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
-      } else act = h('button', { class: 'btn xs ghost', type: 'button', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
-      tb.append(h('tr', { class: run ? 'running' : '' },
-        h('td', { class: 'c' }, healthPill(p.history)),
-        h('td', {}, h('div', { class: 'flex gap4' }, h('a', { class: 'cell-title', href: '#/projects/' + p.id }, p.name),
-          p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : null, run ? h('span', { class: 'badge run' }, run.status) : null),
-          h('span', { class: 'cell-sub', title: p.source }, p.source)),
-        h('td', {}, h('span', { class: 'tag' }, p.server || '?')),
-        h('td', { class: 'nowrap' }, lastCell), h('td', { class: 'nowrap' }, durCell), h('td', {}, histBars(p.history, !!run)),
-        h('td', { class: 'c' }, h('span', { class: 'm faint', style: { fontSize: '10.5px' } }, p.trigger)),
-        h('td', { class: 'num' }, act)));
-      if (run && run.status === 'running') tb.append(h('tr', {}, h('td', { colspan: '8', style: { padding: 0, border: 0 } }, h('div', { class: 'progress' }, h('i')))));
-    }
-  }
-  if (!list.length) tb.append(h('tr', {}, h('td', { colspan: '8' }, h('div', { class: 'empty' }, 'No projects match “' + opts.filter + '”'))));
-  return h('div', { class: 'tbl-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', { class: 'c', title: 'Health: passed of the last 5 builds' }, 'H'), h('th', {}, 'Name'), h('th', {}, 'Server'), h('th', {}, 'Last build'),
-      h('th', {}, 'Duration'), h('th', {}, 'History (12)'), h('th', { class: 'c' }, 'Trigger'), h('th', { class: 'num' }, 'Action'))), tb));
+  out.append(list.length ? h('div', { class: 'pc-grid' }, list.map(projectCard))
+    : h('div', { class: 'card' }, h('div', { class: 'empty' }, 'No projects match “' + opts.filter + '”')));
+  return out;
 }
 
-function agentCard(s) {
-  const busy = s.running && s.running.length;
-  return h('div', { class: 'agent' + (s.online ? '' : ' off') },
-    h('div', { class: 't' }, h('b', {}, h('span', { class: 'dot ' + (s.online ? 'ok' : 'bad') }), s.name),
-      h('span', { class: 'badge ' + (s.online ? 'ok' : 'bad') }, s.local ? 'hub · local' : s.online ? 'online' : 'offline')),
-    h('dl', {}, h('dt', {}, 'Host'), h('dd', { title: s.hostname }, s.hostname || '–'), h('dt', {}, s.online ? 'Docker' : 'Last seen'),
-      h('dd', { class: s.online ? '' : 'badc' }, s.online ? (s.docker ? 'v' + s.docker : 'not found') : ago(s.lastSeen))),
-    h('div', { class: 'f' }, h('span', {}, s.projects + (s.projects === 1 ? ' stack' : ' stacks')),
-      busy ? h('span', { class: 'runc ellip', title: s.running.join(', ') }, h('span', { class: 'dot sm run pulse' }), ' ', s.running[0]) : h('span', {}, s.online ? 'idle' : isZero(s.lastSeen) ? 'never connected' : 'heartbeat lost')));
+function projectCard(p) {
+  const run = p.running, last = p.last;
+  const state = p.disabled ? 'off' : run ? 'run' : !last ? 'none' : last.status === 'success' ? 'ok' : last.status === 'failed' ? 'bad' : 'none';
+  const d = run ? buildDur(run) : last ? buildDur(last) : null;
+  const status = run ? h('a', { class: 'runc', href: '#/builds/' + run.id }, icon('loader', 'spin'), ' #' + run.number + ' ' + run.status + (d !== null && run.status === 'running' ? ' · ' + dur(d) : ''))
+    : last ? h('a', { class: stc(last.status), href: '#/builds/' + last.id }, '#' + last.number + ' ' + (last.status === 'success' ? 'passed' : last.status) + (last.action && last.action !== 'deploy' ? ' · ' + last.action : ''))
+      : h('span', { class: 'faint' }, 'Never deployed');
+  let act;
+  if (run) act = h('a', { class: 'btn sm primary', href: '#/builds/' + run.id }, icon('terminal'), 'Live log');
+  else if (can('operator') && !p.disabled) {
+    act = h('div', { class: 'split' }, h('button', { class: 'btn sm' + (state === 'bad' ? '' : ''), type: 'button', onclick: () => deployFlow(p) }, icon(last && last.status === 'failed' ? 'refresh' : 'rocket'), last && last.status === 'failed' ? 'Re-run' : 'Deploy'),
+      h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
+  } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
+  return h('div', { class: 'pc pc-' + state },
+    h('div', { class: 'pc-top' },
+      h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
+      p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
+      h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
+    h('div', { class: 'pc-src', title: p.source }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, p.source)),
+    p.folder ? h('span', { class: 'pc-fold' }, p.folder) : null,
+    h('div', { class: 'pc-hist', title: 'Last 12 builds, oldest first' }, histBars(p.history, !!run)),
+    h('div', { class: 'pc-foot' },
+      h('div', { class: 'pc-status' }, status, h('span', { class: 'faint' }, run ? (TRIGGER[run.trigger] || run.trigger) : last ? ago(last.finished) + (d !== null ? ' · ' + dur(d) : '') : (p.trigger || ''))),
+      act),
+    run && run.status === 'running' ? h('div', { class: 'progress pc-prog' }, h('i')) : null);
 }
 
-function feedItem(b) {
+function recentRow(b) {
   const d = buildDur(b);
-  const sub = b.status === 'failed' && b.reason ? b.reason : (b.commit ? 'Commit ' + short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + b.server;
-  return h('a', { class: 'feed-item', href: '#/builds/' + b.id },
-    h('div', { class: 't' }, h('span', { class: stc(b.status) + ' ellip' }, (b.project || '?') + ' #' + b.number + (b.action !== 'deploy' ? ' · ' + b.action : '')),
-      h('span', { class: stc(b.status), style: { fontWeight: 400, fontSize: '10.5px' } }, b.status === 'success' ? 'passed' : b.status, d !== null ? ' (' + dur(d) + ')' : '')),
-    h('div', { class: 's' }, sub + ' · ' + ago(b.queued)));
+  const sub = b.status === 'failed' && b.reason ? b.reason : (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + b.server;
+  return h('a', { class: 'row-item', href: '#/builds/' + b.id, title: sub },
+    h('span', { class: 'dot ' + ({ success: 'ok', failed: 'bad', running: 'run pulse', queued: 'warn' }[b.status] || '') }),
+    h('div', { class: 'ri-main' }, h('div', { class: 'ri-t' }, h('b', {}, (b.project || '?')), h('span', { class: 'm faint' }, '#' + b.number),
+      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null),
+      h('div', { class: 'ri-s' + (b.status === 'failed' ? ' badc' : '') }, sub)),
+    h('div', { class: 'ri-r' }, h('b', { class: stc(b.status) }, b.status === 'success' ? 'passed' : b.status), h('span', {}, (d !== null ? dur(d) + ' · ' : '') + ago(b.queued))));
 }
-
 // =====================================================================
 //  pages: dashboard & projects
 // =====================================================================
 async function pageDashboard() {
   const main = shell('dashboard');
-  const collapsed = new Set();
+  const folder = { v: null };
   let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }), agentsSlot = h('div', { class: 'grid g4' }), tableSlot = h('div'), sideSlot = h('div', { class: 'stack' });
-  const agentsHead = h('a', { href: '#/servers' });
-  const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '190px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
+  const statsSlot = h('div', { class: 'grid g4' }), tableSlot = h('div');
+  const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div');
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
-    actions: can('admin') ? [h('a', { class: 'btn go', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+    actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, statsSlot,
-  h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('server'), 'Deployment agents'), agentsHead), agentsSlot),
-  h('div', { class: 'cols' },
-    h('div', {}, h('div', { class: 'section-h' }, h('div', { class: 'flex' }, h('h2', {}, 'Projects & stacks'), h('span', { class: 'faint m', style: { fontSize: '11px' } }, '(grouped by folder)')), filterInp), tableSlot),
-    sideSlot));
-  const drawTable = () => { clear(tableSlot).append(projectTable(summary.projects, { filter, collapsed, redraw: drawTable })); };
+  h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
+    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), tableSlot));
+  const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
   const draw = () => {
     const d = summary, st = d.stats;
     const fin = d.week.reduce((a, x) => a + x.success + x.failed, 0), okc = d.week.reduce((a, x) => a + x.success, 0);
     const rate = fin ? (okc / fin * 100) : null;
     const maxDay = Math.max(1, ...d.week.map((x) => x.success + x.failed));
     const folders = new Set(d.projects.map((p) => p.folder).filter(Boolean)).size;
+    const offline = d.servers.filter((x) => !x.online).map((x) => x.name);
+    const active = d.projects.filter((p) => !p.disabled).length;
     clear(statsSlot).append(
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Active projects'), h('div', { class: 'v' }, h('b', {}, d.projects.filter((p) => !p.disabled).length),
-        h('span', {}, folders ? 'in ' + folders + ' folder' + (folders > 1 ? 's' : '') : d.projects.length + ' total'))),
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Executors online'), h('div', { class: 'v' }, h('b', { class: st.online < st.servers ? 'warnc' : 'okc' }, st.online),
-        h('span', {}, '/ ' + st.servers + ' server' + (st.servers > 1 ? 's' : '')))),
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Deployments today'), h('div', { class: 'v' }, h('b', {}, st.today),
-        h('span', { class: st.running ? 'runc m' : 'm' }, st.running ? st.running + ' executing' : st.queued ? st.queued + ' queued' : 'idle'))),
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, h('span', {}, 'Pass rate (7d)'), h('b', { class: rate === null ? 'faint' : rate >= 90 ? 'okc' : rate >= 70 ? 'warnc' : 'badc' }, rate === null ? '–' : rate.toFixed(1) + '%')),
-        h('div', { class: 'spark' }, d.week.map((x, i) => {
+      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
+        sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
+        foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + st.servers + ' server' + (st.servers > 1 ? 's' : '') : 'Create your first project' }),
+      kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
+        foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
+      kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
+        chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
+      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
+        body: h('div', { class: 'spark' }, d.week.map((x, i) => {
           const n = x.success + x.failed;
           const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
             title: dd.toLocaleDateString(undefined, { weekday: 'short' }) + ': ' + x.success + ' passed, ' + x.failed + ' failed' });
-        }))));
-    agentsHead.textContent = 'View all servers (' + d.servers.length + ') →';
-    clear(agentsSlot).append(d.servers.slice(0, 8).map(agentCard));
-    clear(sideSlot).append(queueCard(d), recentCard(d));
+        })) }));
     drawTable();
   };
   await refreshSummary();
@@ -759,34 +857,55 @@ function refreshNav() {
   shellEls.main = main;
   window.scrollTo(0, scroll);
 }
+// The Activity cards share one shape: a header with a count, a list of rows
+// and a footer link, so they line up whatever they hold. An empty list gets a
+// centred empty state of the same height.
+function dashCard(title, ic, count, countTone, rows, empty, foot) {
+  return h('div', { class: 'card dash-card' },
+    h('div', { class: 'dash-h' }, h('h2', {}, icon(ic), title), count !== null ? h('span', { class: 'badge ' + countTone }, count) : null),
+    rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, icon(empty[0]), h('b', {}, empty[1]), h('span', {}, empty[2])),
+    foot ? h('div', { class: 'dash-f' }, foot) : null);
+}
 function queueCard(d) {
   const q = [];
   for (const p of d.projects) if (p.running) q.push(Object.assign({ project: p.name, server: p.server }, p.running));
   q.sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1));
-  return h('div', { class: 'card pad' }, h('div', { class: 'section-h' }, h('h2', {}, h('span', { class: 'dot ' + (q.length ? 'warn' : 'ok') }), 'Build queue'),
-    h('span', { class: 'badge ' + (q.length ? 'warn' : 'mute') }, q.length ? q.length + ' active' : 'empty')),
-  q.length ? h('div', { class: 'feed' }, q.map((b) => h('div', { class: 'feed-item' },
-    h('div', { class: 't' }, h('a', { href: '#/builds/' + b.id, class: 'ellip' }, b.project + ' #' + b.number), h('span', { class: stc(b.status) }, b.status)),
-    h('div', { class: 's' }, b.status === 'queued' ? 'Waiting for ' + (b.server || 'server') + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0)),
-    can('operator') ? h('div', { class: 'flex between', style: { marginTop: '3px' } }, h('span', { class: 's' }, (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' · ' + b.by : '')),
-      h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel')) : null)))
-    : h('div', { class: 'faint', style: { fontSize: '12px' } }, 'Nothing running. Deploys, webhooks and schedules show up here.'));
+  const rows = q.map((b) => h('div', { class: 'row-item' },
+    h('span', { class: 'dot ' + (b.status === 'running' ? 'run pulse' : 'warn') }),
+    h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number)),
+      h('div', { class: 'ri-s' }, b.status === 'queued' ? 'Waiting for ' + (b.server || 'server') + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
+    can('operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
+  return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
+    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/builds' }, 'Builds & logs →'));
 }
-function recentCard(d) {
-  return h('div', { class: 'card pad' }, h('div', { class: 'section-h' }, h('h2', {}, h('span', { class: 'dot ok pulse' }), 'Recent deployments'), h('a', { href: '#/builds' }, 'All builds →')),
-    d.recent.length ? h('div', { class: 'feed' }, d.recent.slice(0, 8).map(feedItem)) : h('div', { class: 'faint', style: { fontSize: '12px' } }, 'No builds yet.'));
+function recentCard(d, limit) {
+  const recent = d.recent.slice(0, limit || 6);
+  const bad = recent.filter((b) => b.status === 'failed').length;
+  return dashCard('Recent deployments', 'history', recent.length ? (bad ? bad + ' failed' : 'all passed') : null, bad ? 'bad' : 'ok',
+    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], h('a', { href: '#/builds' }, 'All builds →'));
+}
+
+// Activity: what is running right now and what just shipped, live.
+async function pageActivity() {
+  const main = shell('activity');
+  const slot = h('div', { class: 'grid g2 dash-row' });
+  main.append(pageHeader([{ label: 'activity' }], 'Activity', { sub: 'What is running now and what just shipped. Updates live.',
+    actions: [h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs')] }), slot);
+  const draw = () => { if (summary) clear(slot).append(queueCard(summary), recentCard(summary, 12)); };
+  await refreshSummary(); refreshNav(); draw();
+  every(3000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
 
 async function pageProjects() {
   const main = shell('projects');
   let filter = '';
-  const collapsed = new Set();
+  const folder = { v: null };
   const slot = h('div');
-  const filterInp = h('input', { class: 'inp', placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
+  const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server.',
-    actions: can('admin') ? [h('a', { class: 'btn go', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+    actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   h('div', { class: 'filters' }, filterInp), slot);
-  const draw = () => { if (summary) clear(slot).append(projectTable(summary.projects, { filter, collapsed, redraw: draw })); };
+  const draw = () => { if (summary) clear(slot).append(projectCards(summary.projects, { filter, folder, redraw: draw })); };
   await refreshSummary(); draw();
   every(5000, async () => { await refreshSummary(); draw(); });
 }
@@ -830,14 +949,16 @@ async function pageProject(id, tab) {
     p.desc ? h('div', { class: 'desc' }, p.desc) : null),
     actions: actions }));
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
-  const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build history', 'history', builds.filter((b) => b.action !== 'poll').length]];
+  const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
+    ['config', 'Configuration', 'box']];
   if (can('admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null))));
   const real = builds.filter((b) => b.action !== 'poll');
   if (tab === 'overview') main.append(projectOverview(p, real, lastOk, lastBad, finished));
-  else if (tab === 'stages') main.append(stageMatrix(real));
-  else if (tab === 'history') main.append(historyTable(real, p));
+  else if (tab === 'stages') main.append(stageView(real, { limit: 30 }));
+  else if (tab === 'history') main.append(buildControl(p, real));
+  else if (tab === 'config') main.append(projectConfig(p));
   else if (tab === 'webhook') main.append(webhookPanel(p));
   every(5000, async () => {
     try {
@@ -853,73 +974,139 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
   const pass = recent.length ? Math.round(recent.filter((b) => b.status === 'success').length / recent.length * 100) : null;
   const durs = finished.filter((b) => b.status === 'success').slice(0, 20).map(buildDur).filter((x) => x !== null);
   const avg = durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null;
-  const card = (title, b, extra) => h('div', { class: 'stat' }, h('div', { class: 'k' }, title),
-    b ? [h('div', { class: 'kpi-line' }, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 700, fontSize: '16px' } }, '#' + b.number),
-      b.commit ? h('span', { class: 'm mute' }, 'commit ' + short(b.commit)) : null), h('div', { class: 'faint', style: { fontSize: '11.5px', marginTop: '3px' } }, extra(b))]
-      : h('div', { class: 'faint', style: { fontSize: '12px', marginTop: '6px' } }, 'None yet'));
-  const params = (p.params || []);
+  const buildLink = (b) => h('div', { class: 'kpi-line' }, h('a', { class: 'm', href: '#/builds/' + b.id }, '#' + b.number));
+  // a failure only colours the card while it is the latest outcome
+  const brokenNow = lastBad && (!lastOk || new Date(lastBad.finished) > new Date(lastOk.finished));
+  const health = pass === null ? null : pass;
   return h('div', { class: 'stack' },
     h('div', { class: 'grid g4' },
-      card('Last successful build', lastOk, (b) => 'Completed in ' + dur(buildDur(b)) + ' · ' + ago(b.finished)),
-      card('Last failed build', lastBad, (b) => (b.reason ? b.reason.slice(0, 80) : 'failed') + ' · ' + ago(b.finished)),
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Stack health'), h('div', { class: 'v' }, h('b', { class: pass === null ? 'faint' : pass >= 90 ? 'okc' : pass >= 60 ? 'warnc' : 'badc' }, pass === null ? '–' : pass + '%'),
-        h('span', {}, recent.length ? '(' + recent.filter((b) => b.status === 'success').length + '/' + recent.length + ' passed)' : 'no builds'))),
-      h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Avg duration'), h('div', { class: 'v' }, h('b', {}, avg === null ? '–' : dur(avg)),
-        h('span', {}, durs.length > 1 && avg ? (Math.abs(durs[0] - avg) < 1000 ? 'last run on par' : durs[0] < avg ? '↓ ' + dur(avg - durs[0]) + ' faster last run' : '↑ ' + dur(durs[0] - avg) + ' slower last run') : '')))),
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('activity'), 'Build duration & stability'), h('div', { class: 'sub' }, 'Last ' + Math.min(30, finished.length) + ' finished builds')),
-      h('div', { class: 'legend' }, h('span', {}, h('i', { style: { background: 'var(--ok-bar)' } }), 'Success'), h('span', {}, h('i', { style: { background: 'var(--bad-bar)' } }), 'Failure'))),
-    h('div', { class: 'card-b' }, finished.length ? durationChart(finished.slice(0, 30).reverse()) : h('div', { class: 'faint' }, 'Deploy once to see the trend.'))),
-    h('div', { class: 'cols' },
-      h('div', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('history'), 'Recent builds'), h('a', { href: '#/projects/' + p.id + '/history' }, 'Full history →')), historyTable(builds.slice(0, 6), p)),
-      h('div', { class: 'stack' },
-        h('div', { class: 'card pad' }, h('h2', {}, icon('box'), 'Configuration'), h('dl', { class: 'agent', style: { border: 0, padding: '10px 0 0', background: 'none' } },
-          h('dl', {}, h('dt', {}, 'Source'), h('dd', {}, p.source.kind), h('dt', {}, 'Compose file'), h('dd', {}, p.source.composeFile || 'auto'),
-            p.source.kind === 'git' ? [h('dt', {}, 'Checkout'), h('dd', { class: 'mono' }, p.source.checkoutDir || 'default')] : null,
-            h('dt', {}, 'Env'), h('dd', {}, [p.hasEnv ? 'encrypted inline' : null, p.envFile ? 'file' : null].filter(Boolean).join(' + ') || 'none'),
-            h('dt', {}, 'Profiles'), h('dd', {}, p.profiles || '–'), h('dt', {}, 'Health check'), h('dd', {}, p.healthUrl ? 'yes (' + (p.healthSecs || 60) + 's)' : 'off'),
-            h('dt', {}, 'Retention'), h('dd', {}, (p.keep || 50) + ' builds'), h('dt', {}, 'Notify'), h('dd', {}, (p.notifyUrls || []).length ? p.notifyOn : 'off')))),
-        params.length ? h('div', { class: 'card pad' }, h('h2', {}, icon('sliders'), 'Build parameters'),
-          h('div', { class: 'feed mt8' }, params.map((d) => h('div', { class: 'feed-item' }, h('div', { class: 't' }, h('span', {}, d.name), d.secret ? h('span', { class: 'badge mute' }, 'secret') : null),
-            h('div', { class: 's' }, d.choices ? 'one of ' + d.choices : 'default ' + (d.secret ? '••••' : (d.default || '""'))))))) : null)));
+      kpi({ tone: lastOk ? 'ok' : null, ic: 'check', label: 'Last successful build', chip: lastOk && lastOk.commit ? short(lastOk.commit) : null,
+        body: lastOk ? buildLink(lastOk) : h('div', { class: 'v' }, h('b', {}, '–')),
+        foot: lastOk ? 'Completed in ' + dur(buildDur(lastOk)) + ' · ' + ago(lastOk.finished) : 'No successful deploy yet' }),
+      kpi({ tone: brokenNow ? 'bad' : null, ic: 'alert', label: brokenNow ? 'Failing now' : 'Last failed build', chip: lastBad && lastBad.commit ? short(lastBad.commit) : null,
+        body: lastBad ? buildLink(lastBad) : h('div', { class: 'v' }, h('b', {}, '–')),
+        foot: lastBad ? (brokenNow ? (lastBad.reason ? lastBad.reason.slice(0, 70) : 'failed') : 'Fixed since · ' + ago(lastBad.finished)) : 'Never failed' }),
+      kpi({ tone: rateTone(health, 90, 60), ic: 'activity', label: 'Stack health', value: health === null ? '–' : health + '%',
+        foot: recent.length ? recent.filter((b) => b.status === 'success').length + ' of the last ' + recent.length + ' builds passed' : 'No builds yet' }),
+      kpi({ tone: 'info', ic: 'clock', label: 'Average duration', value: avg === null ? '–' : dur(avg),
+        foot: durs.length > 1 && avg ? (Math.abs(durs[0] - avg) < 1000 ? 'Last run on par' : durs[0] < avg ? 'Last run ' + dur(avg - durs[0]) + ' faster' : 'Last run ' + dur(durs[0] - avg) + ' slower') : 'Successful builds only' })),
+    stageView(builds, { limit: 8 }));
 }
 
-function durationChart(bs) {
-  const W = 760, H = 150, padL = 34, padB = 18, padT = 8;
-  const vals = bs.map((b) => (buildDur(b) || 0) / 1000);
-  const max = Math.max(5, ...vals) * 1.15;
-  const avg = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
-  const bw = (W - padL - 6) / bs.length;
-  const s = document.createElementNS(SVGNS, 'svg');
-  s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.setAttribute('class', 'chart'); s.setAttribute('preserveAspectRatio', 'none');
-  const add = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; s.append(e); return e; };
-  const y = (v) => padT + (H - padT - padB) * (1 - v / max);
-  for (let i = 0; i <= 3; i++) { const v = max / 3 * i; add('line', { x1: padL, x2: W, y1: y(v), y2: y(v), class: 'grid-l' }); add('text', { x: 0, y: y(v) + 3 }, Math.round(v) + 's'); }
-  bs.forEach((b, i) => {
-    const v = vals[i];
-    const r = add('rect', { x: padL + i * bw + bw * 0.18, y: y(v), width: Math.max(2, bw * 0.64), height: Math.max(1, y(0) - y(v)), rx: 2, class: b.status });
-    const t = document.createElementNS(SVGNS, 'title'); t.textContent = '#' + b.number + ' · ' + b.status + ' · ' + dur(v * 1000) + ' · ' + fmtDate(b.finished); r.append(t);
-    r.style.cursor = 'pointer'; r.addEventListener('click', () => go('#/builds/' + b.id));
-  });
-  add('line', { x1: padL, x2: W, y1: y(avg), y2: y(avg), class: 'avg' });
-  add('text', { x: W - 90, y: y(avg) - 4 }, 'avg ' + dur(avg * 1000));
-  if (bs.length) { add('text', { x: padL, y: H - 3 }, '#' + bs[0].number); add('text', { x: W - 30, y: H - 3 }, '#' + bs[bs.length - 1].number); }
-  return s;
+// buildControl: every build of the project, with what an operator can do
+// about each one (open its console, re-run, roll back to it).
+function buildControl(p, builds) {
+  const done = builds.filter((b) => b.status === 'success' || b.status === 'failed');
+  const ok = done.filter((b) => b.status === 'success').length;
+  const live = builds.filter((b) => b.status === 'running' || b.status === 'queued').length;
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('history'), 'Build control'),
+      h('div', { class: 'sub' }, builds.length ? builds.length + ' builds · ' + ok + ' passed · ' + (done.length - ok) + ' failed' + (live ? ' · ' + live + ' active' : '') : 'No builds yet')),
+      h('a', { class: 'btn sm', href: '#/projects/' + p.id + '/stages' }, icon('columns'), 'Stage view')),
+    h('div', { class: 'bc-body' }, historyTable(builds, p)));
 }
 
-function stageMatrix(builds) {
-  const withStages = builds.filter((b) => b.stages && b.stages.length).slice(0, 25);
-  if (!withStages.length) return h('div', { class: 'tbl-wrap' }, emptyState('columns', 'No stage data yet', 'Stages appear for builds run by Dockup 0.2 or later.'));
-  const names = STAGE_ORDER.filter((n) => withStages.some((b) => b.stages.some((s) => s.name === n)));
-  return h('div', { class: 'tbl-wrap' }, h('table', { class: 'matrix' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'Build'), names.map((n, i) => h('th', { class: 'c' }, (i + 1) + '. ' + (STAGE_LABEL[n] || n))), h('th', { class: 'num' }, 'Total'))),
-    h('tbody', {}, withStages.map((b) => h('tr', {},
-      h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number), h('div', { class: 'faint m', style: { fontSize: '10px' } }, ago(b.queued))),
-      names.map((n) => {
-        const s = b.stages.find((x) => x.name === n);
-        if (!s) return h('td', { class: 'st none' }, h('div', {}, '—'));
-        return h('td', { class: 'st ' + s.status, title: s.status }, h('div', {}, s.status === 'failed' ? 'FAILED ' : s.status === 'cancelled' ? 'CANCELLED ' : '', dur(stageDur(s))));
-      }),
-      h('td', { class: 'num m ' + stc(b.status) }, buildDur(b) !== null ? dur(buildDur(b)) : '–'))))));
+// projectConfig: the project's settings, read-only, grouped the way the
+// editor groups them. Non-admins get the redacted view the API sends.
+function projectConfig(p) {
+  const row = (k, v, mono) => [h('dt', {}, k), h('dd', { class: mono ? 'mono' : '' }, v === '' || v === null || v === undefined ? '–' : v)];
+  const card = (ic, title, rows, sec) => h('div', { class: 'card cfg-card' },
+    h('div', { class: 'cfg-card-h' }, h('h2', {}, icon(ic), title), can('admin') ? h('a', { class: 'btn xs ghost', href: '#/projects/' + p.id + '/edit' + (sec ? '?sec=' + sec : '') }, icon('edit'), 'Edit') : null),
+    h('dl', { class: 'cfg-dl' }, rows));
+  const s = p.source || {};
+  const params = p.params || [];
+  const files = p.files || [];
+  return h('div', { class: 'stack' },
+    h('div', { class: 'grid g3 cfg-grid' },
+      card('git', 'Source', [row('Type', s.kind === 'git' ? 'Git repository' : 'Path on the server'),
+        s.kind === 'git' ? [row('Repository', s.repo, true), row('Branch', s.branch, true), row('Access', s.installation ? 'GitHub App' : s.credentialId ? 'Stored credential' : 'Public / none'),
+          row('Checkout folder', s.checkoutDir || 'default', true)] : row('Path', s.path, true),
+        row('Compose file', s.composeFile || 'auto-detected', true), row('Compose project', p.stack || '–', true)], 'source'),
+      card('server', 'Runtime', [row('Server', (summary && (summary.servers.find((x) => x.id === p.serverId) || {}).name) || p.serverId, true),
+        row('Env file', p.envFile || 'none', true), row('Inline env', p.hasEnv ? 'encrypted' : 'none'),
+        row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
+        row('Profiles', p.profiles || 'none', true), row('Build options', [p.pull ? 'pull images' : null, p.noCache ? 'no cache' : null].filter(Boolean).join(' · ') || 'default')], 'env'),
+      card('shield', 'Checks & hooks', [row('Health check', p.healthUrl || 'off', true), row('Health timeout', p.healthUrl ? (p.healthSecs || 60) + 's' : '–'),
+        row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
+      card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
+        row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
+      card('alert', 'Notifications & retention', [row('Notify', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
+        row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
+      card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
+        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env')));
+}
+
+// stageView is the Jenkins-style pipeline grid: one row per build (newest
+// first), one column per stage, with the average time of each stage on top.
+// Cells are tinted by outcome; a successful stage gets a deeper green the
+// longer it took compared with its average, so slow steps stand out.
+function stageView(builds, o) {
+  o = o || {};
+  let mode = o.mode || 'deploys';
+  const card = h('div', { class: 'card sv-card' });
+  const isDeploy = (b) => b.action === 'deploy' || b.action === 'rollback';
+  const hasOther = builds.some((b) => b.stages && b.stages.length && !isDeploy(b));
+  const hm = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const md = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: '2-digit' });
+  const draw = () => {
+    const pool = builds.filter((b) => b.stages && b.stages.length && (mode === 'all' || isDeploy(b)));
+    const rows = pool.slice(0, o.limit || 25);
+    const names = STAGE_ORDER.filter((n) => rows.some((b) => b.stages.some((x) => x.name === n)));
+    // averages from successful stages only: a failed stage stops early
+    const avg = {};
+    for (const n of names) {
+      const ds = pool.slice(0, 30).flatMap((b) => b.stages.filter((x) => x.name === n && x.status === 'success')).map(stageDur).filter((d) => d >= 0);
+      avg[n] = ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : null;
+    }
+    const full = pool.filter((b) => b.status === 'success').slice(0, 30).map(buildDur).filter((d) => d !== null);
+    const fullAvg = full.length ? full.reduce((a, b) => a + b, 0) / full.length : null;
+    const maxAvg = Math.max(1, ...names.map((n) => avg[n] || 0));
+    const seg = hasOther ? h('div', { class: 'seg' }, [['deploys', 'Deploys'], ['all', 'All actions']].map(([k, l]) =>
+      h('button', { type: 'button', class: mode === k ? 'on' : '', onclick: () => { mode = k; draw(); } }, l))) : null;
+    const headH = h('div', { class: 'card-h' },
+      h('div', {}, h('h2', {}, icon('columns'), 'Stage view'),
+        h('div', { class: 'sub' }, rows.length ? 'Last ' + rows.length + ' ' + (mode === 'all' ? 'builds' : 'deploys') + (fullAvg !== null ? ' · average full run ' + dur(fullAvg) : '') : 'Nothing to show yet')),
+      h('div', { class: 'flex', style: { gap: '14px' } },
+        h('div', { class: 'legend' }, h('span', {}, h('i', { style: { background: 'var(--c-ok)' } }), 'Passed'), h('span', {}, h('i', { style: { background: 'var(--c-bad)' } }), 'Failed'),
+          h('span', {}, h('i', { style: { background: 'var(--c-info)' } }), 'Running'), h('span', {}, h('i', { class: 'sv-none-i' }), 'Not reached')), seg));
+    if (!rows.length) {
+      clear(card).append(headH, h('div', { class: 'card-b' }, emptyState('columns', mode === 'all' ? 'No stage data yet' : 'No deploys yet',
+        mode === 'all' ? 'Stages appear for builds run by Dockup 0.2 or later.' : 'Deploy this project to see its pipeline here.')));
+      return;
+    }
+    const grid = h('div', { class: 'sv-grid', style: { '--n': names.length } });
+    grid.append(h('div', { class: 'sv-corner' }, h('span', {}, 'Average stage times'), fullAvg !== null ? h('b', {}, 'Full run ~' + dur(fullAvg)) : null));
+    for (const n of names) {
+      grid.append(h('div', { class: 'sv-head' }, h('div', { class: 'sv-name' }, STAGE_LABEL[n] || n),
+        h('div', { class: 'sv-avg' }, avg[n] === null ? '–' : dur(avg[n])),
+        h('i', { class: 'sv-avg-bar', style: { width: avg[n] ? Math.max(6, avg[n] / maxAvg * 100) + '%' : '0' } })));
+    }
+    rows.forEach((b, i) => {
+      const prev = rows[i + 1];
+      const bad = b.status === 'failed';
+      const tone = { success: 'ok', failed: 'bad', running: 'run', queued: 'run' }[b.status] || 'mute';
+      grid.append(h('a', { class: 'sv-build' + (bad ? ' row-bad' : ''), href: '#/builds/' + b.id, title: b.status + (b.reason ? ': ' + b.reason : '') },
+        h('span', { class: 'sv-num ' + tone }, '#' + b.number),
+        h('span', { class: 'sv-when' }, h('b', {}, md(b.queued)), hm(b.queued)),
+        h('span', { class: 'sv-chg' }, !isDeploy(b) ? h('b', {}, b.action) : null,
+          b.commit ? (prev && prev.commit === b.commit ? 'No changes' : short(b.commit)) : (b.by || TRIGGER[b.trigger] || b.trigger))));
+      for (const n of names) {
+        const st = b.stages.find((x) => x.name === n);
+        if (!st) { grid.append(h('div', { class: 'sv-cell none' + (bad ? ' row-bad' : '') })); continue; }
+        const d = stageDur(st);
+        const cls = st.status === 'success' ? 'ok' : st.status === 'failed' ? 'failed' : st.status === 'running' ? 'running' : st.status === 'cancelled' ? 'cancelled' : 'none';
+        // 1x the average or less: light; 2x or more: deepest
+        const r = avg[n] ? Math.min(1, Math.max(0, (d / avg[n] - 1))) : 0;
+        grid.append(h('a', { class: 'sv-cell ' + cls + (bad ? ' row-bad' : ''), href: '#/builds/' + b.id, style: { '--k': (14 + r * 22).toFixed(0) + '%' },
+          title: (STAGE_LABEL[n] || n) + ' · ' + st.status + ' · ' + dur(d) + (avg[n] ? ' (avg ' + dur(avg[n]) + ')' : '') },
+          h('span', { class: 'sv-d' }, st.status === 'running' ? [icon('loader', 'spin'), ' ', dur(d)] : dur(d)),
+          cls === 'failed' ? h('span', { class: 'sv-tag' }, 'failed') : cls === 'cancelled' ? h('span', { class: 'sv-tag' }, 'cancelled') : r >= 0.5 && cls === 'ok' ? h('span', { class: 'sv-tag' }, 'slow') : null));
+      }
+    });
+    clear(card).append(headH, h('div', { class: 'sv-scroll' }, grid));
+  };
+  draw();
+  return card;
 }
 
 function historyTable(builds, p) {
@@ -972,28 +1159,101 @@ function webhookPanel(p) {
 // =====================================================================
 //  builds list & build console
 // =====================================================================
+// Builds & Logs: every build, grouped by day, project, server or status.
+// Each group is a collapsible card with its own pass/fail summary; the
+// column a group is keyed on is left out of its table.
+const BUILD_GROUPS = [['day', 'Day', 'clock'], ['project', 'Project', 'folder'], ['server', 'Server', 'server'], ['status', 'Status', 'activity'], ['none', 'None', 'list']];
+const STATUS_ORDER = ['running', 'queued', 'failed', 'success', 'cancelled'];
+let buildsGroup = (() => { try { return localStorage.getItem('dockup-builds-group') || 'day'; } catch (e) { return 'day'; } })();
+const buildsClosed = new Set(), buildsOpenAll = new Set();
 async function pageBuilds() {
   const main = shell('builds');
-  let status = '', project = '';
-  const slot = h('div');
+  let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
+  const slot = h('div', { class: 'bg-wrap' });
   const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
-  const sSel = h('select', { class: 'inp', onchange: () => { status = sSel.value; draw(); } }, ['', 'running', 'queued', 'success', 'failed', 'cancelled'].map((s) => h('option', { value: s }, s || 'Any status')));
-  main.append(pageHeader([{ label: 'builds' }], 'Builds & Logs', { sub: 'Every deployment, restart and rollback with its console output.' }), h('div', { class: 'filters' }, pSel, sSel), slot);
+  const search = h('input', { class: 'inp', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
+  const chips = h('div', { class: 'pc-chips' });
+  const groupSeg = h('div', { class: 'seg bg-seg' });
+  const setStatus = (v) => {
+    status = v; draw();
+    // keep the address (and the sidebar's Running / Failed item) in step
+    history.replaceState(null, '', '#/builds' + (status ? '?status=' + status : '')); lastHash = location.hash; refreshNav();
+  };
+  main.append(pageHeader([{ label: 'builds' }], 'Builds & Logs', { sub: 'Every deployment, restart and rollback with its console output.' }),
+    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search, pSel), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
+    chips, slot);
   await refreshSummary(); refreshNav();
   (summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => pSel.append(h('option', { value: p.id }, p.name)));
   let builds = [];
-  const draw = () => {
-    const list = builds.filter((b) => !status || b.status === status);
-    clear(slot).append(list.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Project'), h('th', {}, 'Build'), h('th', {}, 'Action'), h('th', {}, 'Status'), h('th', {}, 'Trigger'), h('th', {}, 'Server'), h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, 'Queued'))),
-      h('tbody', {}, list.map((b) => h('tr', { style: { cursor: 'pointer' }, onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
-        h('td', { class: 'c' }, dot(b.status)), h('td', {}, h('a', { class: 'cell-title', href: '#/projects/' + b.projectId }, b.project || '?')),
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const dayLabel = (k) => {
+    const today = dayKey(Date.now()), yest = dayKey(Date.now() - 864e5);
+    if (k === today) return 'Today';
+    if (k === yest) return 'Yesterday';
+    const [y, m, d] = k.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
+  };
+  const keyOf = (b) => buildsGroup === 'day' ? dayKey(b.queued) : buildsGroup === 'project' ? (b.project || '?') : buildsGroup === 'server' ? (b.server || '?') : buildsGroup === 'status' ? b.status : 'all';
+  const labelOf = (k) => buildsGroup === 'day' ? dayLabel(k) : buildsGroup === 'status' ? ({ success: 'Passed', failed: 'Failed', running: 'Running', queued: 'Queued', cancelled: 'Cancelled' }[k] || k) : k;
+  const table = (list) => {
+    const showP = buildsGroup !== 'project', showS = buildsGroup !== 'server', showSt = buildsGroup !== 'status';
+    return h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, ''), showP ? h('th', {}, 'Project') : null, h('th', {}, 'Build'), h('th', {}, 'Action'), showSt ? h('th', {}, 'Status') : null,
+        h('th', {}, 'Trigger'), showS ? h('th', {}, 'Server') : null, h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, buildsGroup === 'day' ? 'Time' : 'Queued'))),
+      h('tbody', {}, list.map((b) => h('tr', { class: 'bg-row', onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
+        h('td', { class: 'c' }, dot(b.status)), showP ? h('td', {}, h('a', { class: 'cell-title', href: '#/projects/' + b.projectId }, b.project || '?')) : null,
         h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
-        h('td', { class: 'm' }, b.action), h('td', {}, badge(b.status)),
+        h('td', { class: 'm' }, b.action), showSt ? h('td', {}, badge(b.status)) : null,
         h('td', {}, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
-        h('td', {}, h('span', { class: 'tag' }, b.server || '?')), h('td', { class: 'm' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
-        h('td', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b))), h('td', { class: 'm mute', title: fmtDate(b.queued) }, ago(b.queued)))))))
-      : h('div', { class: 'tbl-wrap' }, emptyState('terminal', 'No builds', status || project ? 'Nothing matches the filters.' : 'Deploy a project to see builds here.')));
+        showS ? h('td', {}, h('span', { class: 'tag' }, b.server || '?')) : null, h('td', { class: 'm' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
+        h('td', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
+        h('td', { class: 'm mute', title: fmtDate(b.queued) }, buildsGroup === 'day' ? new Date(b.queued).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(b.queued))))));
+  };
+  const draw = () => {
+    const matchQ = (b) => !q || [b.project, b.commit, b.by, b.server, b.action, '#' + b.number].some((v) => (v || '').toLowerCase().includes(q));
+    const base = builds.filter(matchQ);
+    const count = (st) => base.filter((b) => !st || b.status === st).length;
+    clear(chips).append([['', 'All'], ['running', 'Running'], ['failed', 'Failed'], ['success', 'Passed'], ['cancelled', 'Cancelled']].map(([v, l]) =>
+      h('button', { type: 'button', class: 'pc-chip' + (status === v ? ' on' : ''), onclick: () => setStatus(v) },
+        v ? h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', success: 'ok' }[v] || '') }) : null, l, h('span', {}, count(v)))));
+    clear(groupSeg).append(BUILD_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: buildsGroup === k ? 'on' : '',
+      onclick: () => { buildsGroup = k; try { localStorage.setItem('dockup-builds-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
+    const list = base.filter((b) => !status || b.status === status);
+    if (!list.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('terminal', 'No builds', status || project || q ? 'Nothing matches the filters.' : 'Deploy a project to see builds here.'))); return; }
+    if (buildsGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(list))); return; }
+    const groups = new Map();
+    for (const b of list) { const k = keyOf(b); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+    let keys = [...groups.keys()];
+    if (buildsGroup === 'day') keys.sort().reverse();
+    else if (buildsGroup === 'status') keys.sort((a, b) => STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b));
+    else keys.sort((a, b) => new Date(groups.get(b)[0].queued) - new Date(groups.get(a)[0].queued)); // most recent activity first
+    clear(slot).append(keys.map((k) => {
+      const g = groups.get(k), id = buildsGroup + ':' + k;
+      const ok = g.filter((b) => b.status === 'success').length, bad = g.filter((b) => b.status === 'failed').length, live = g.filter((b) => b.status === 'running' || b.status === 'queued').length;
+      const done = ok + bad;
+      const total = g.reduce((a, b) => a + (buildDur(b) || 0), 0);
+      const closed = buildsClosed.has(id);
+      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (g[0].status === 'failed' && buildsGroup !== 'status' ? ' has-bad' : '') });
+      const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
+        const now = !card.classList.contains('closed');
+        card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
+        if (now) buildsClosed.add(id); else buildsClosed.delete(id);
+      } },
+        icon('down', 'bg-chev'),
+        h('span', { class: 'bg-title' }, buildsGroup === 'status' ? h('span', { class: 'dot ' + ({ running: 'run pulse', failed: 'bad', success: 'ok', queued: 'warn' }[k] || '') }) : buildsGroup === 'day' ? null : icon(buildsGroup === 'project' ? 'folder' : 'server'),
+          h('b', {}, labelOf(k)), h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' build' : ' builds'))),
+        h('span', { class: 'bg-stats' },
+          live ? h('span', { class: 'badge run' }, live + ' active') : null,
+          ok ? h('span', { class: 'badge ok' }, ok + ' passed') : null, bad ? h('span', { class: 'badge bad' }, bad + ' failed') : null,
+          done ? h('span', { class: 'bg-bar-m', title: Math.round(ok / done * 100) + '% passed' }, h('i', { style: { width: (ok / done * 100) + '%' } })) : null,
+          total ? h('span', { class: 'm faint' }, dur(total)) : null));
+      // long groups show their latest 8 until you ask for the rest
+      const all = buildsOpenAll.has(id), cut = !all && g.length > 8;
+      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 8) : g),
+        g.length > 8 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (all) buildsOpenAll.delete(id); else buildsOpenAll.add(id); draw(); } },
+          all ? 'Show the latest 8' : 'Show all ' + g.length + ' builds', icon(all ? 'down' : 'right')) : null)));
+      return card;
+    }));
   };
   const load = async () => { try { builds = await api('GET', '/api/builds?limit=300' + (project ? '&project=' + project : '')); draw(); } catch (e) { fail(e); } };
   await load();
@@ -1083,6 +1343,29 @@ async function pageBuild(id) {
     if (follow) { con.dataset.auto = '1'; con.scrollTop = con.scrollHeight; }
   };
   let elapsedTimer = null;
+  // On a failure that is still the latest outcome, the first thing to offer
+  // is getting production back: a rollback to the last good commit.
+  const rollbackSlot = h('span', { class: 'flex', style: { gap: '6px' } });
+  let rollbackChecked = false;
+  const offerRollback = async () => {
+    if (rollbackChecked || !project || project.disabled || !can('operator') || !project.source || project.source.kind !== 'git' || !project.lastCommit || project.lastCommit === b.commit) return;
+    rollbackChecked = true;
+    try {
+      const list = await api('GET', '/api/builds?project=' + encodeURIComponent(project.id) + '&limit=200');
+      const done = list.filter((x) => x.status === 'success' && (x.action === 'deploy' || x.action === 'rollback'));
+      if (done.some((x) => new Date(x.finished) > new Date(b.finished))) {
+        const fix = done.find((x) => new Date(x.finished) > new Date(b.finished));
+        clear(rollbackSlot).append(h('span', { class: 'badge ok' }, 'fixed by #' + fix.number));
+        return;
+      }
+      const good = done.find((x) => x.commit === project.lastCommit);
+      if (!good) return;
+      clear(rollbackSlot).append(h('button', { class: 'btn sm primary', type: 'button', onclick: async () => {
+        if (!(await confirmDialog('Roll back ' + project.name + '?', 'Redeploys commit ' + short(good.commit) + ' from build #' + good.number + ', the last version that deployed successfully.', { ok: 'Roll back' }))) return;
+        try { const nb = await trigger(project.id, 'rollback', null, good.commit); go('#/builds/' + nb.id); } catch (e) { fail(e); }
+      } }, icon('rollback'), 'Roll back to #' + good.number + ' (' + short(good.commit) + ')'));
+    } catch (e) { /* the page still works without the suggestion */ }
+  };
   const drawHead = () => {
     const live = b.status === 'running' || b.status === 'queued';
     const acts = [];
@@ -1114,9 +1397,10 @@ async function pageBuild(id) {
       const hint = fixHint(b.reason);
       reasonEl.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
         hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
-        can('admin') && project ? h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '8px' } },
-          h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
-          h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit' }, icon('edit'), 'Configure')) : null)));
+        h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, rollbackSlot,
+          can('admin') && project ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
+            h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit' }, icon('edit'), 'Configure')] : null))));
+      offerRollback();
     }
     if (b.status === 'queued') reasonEl.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, 'Waiting: another build of this project is running, or the server is offline (queued builds fail after 5 minutes offline).')));
     const st = b.stages || [];
@@ -1177,6 +1461,8 @@ function checkRow(c, apply) {
 const FIX_HINTS = [
   [/no compose file found/i, 'Open Configure → Source & Compose and set **Compose file** to the path shown above (for example `app/docker-compose.yml`). Run the check to pick it from a list.'],
   [/compose file not found/i, 'The Compose file path does not exist in this branch. Run the check to choose one of the compose files in the repository.'],
+  [/required file .*not found|read required file/i, 'Dockup cannot see a required file. Check the path in Configure → Required files. If Dockup runs in Docker, mount the host read-only: add `- /:/host:ro` to its volumes.'],
+  [/was not placed by Dockup/i, 'A file already exists where a required file would go. Pick another destination in Configure → Required files, or remove that file from the folder.'],
   [/env file not found|read env file/i, 'Dockup cannot see the env file. If Dockup runs in Docker, mount the host read-only: add `- /:/host:ro` to its volumes and run `docker compose up -d`. Otherwise check the path.'],
   [/not mounted into the Dockup container/i, 'Compose folders must be mounted at the same path inside Dockup. Add the volume line shown above, or move the stack under `/opt/stacks`, or use a git source.'],
   [/env_file|\.env.*(not found|no such file)/i, 'The compose file loads an env file Dockup does not provide. Set **Server .env file** or add encrypted variables: for git projects they are written to `.env` beside the compose file.'],
@@ -1201,9 +1487,9 @@ const richBold = (t) => String(t).split('**').map((part, i) => (i % 2 ? h('b', {
 //  configure project
 // =====================================================================
 function projectInput(p) {
-  return { name: p.name, desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
+  return { name: p.name || '', desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
     source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0, checkoutDir: '' }, p.source || {}),
-    envFile: p.envFile || '', params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
+    envFile: p.envFile || '', files: (p.files || []).map((x) => Object.assign({}, x)), params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled };
 }
@@ -1218,6 +1504,35 @@ function parseEnv(text) {
   return out;
 }
 const envText = (rows) => rows.filter((r) => r.comment ? r.v : r.k.trim()).map((r) => r.comment ? r.v : r.k.trim() + '=' + r.v).join('\n');
+
+// What a new user should have ready before filling in a project.
+// Pre-check: what has to exist before a project can be set up at all. Live
+// status for the parts Dockup can see (servers, repository access).
+function preCheckState(servers, creds, gh) {
+  const ready = servers.filter((s) => s.online && s.docker);
+  const access = gh && gh.connected ? 'GitHub App connected' : creds.length ? creds.length + ' credential' + (creds.length > 1 ? 's' : '') + ' saved' : null;
+  return { ready, access, summary: (ready.length ? ready.length + ' Docker host' + (ready.length > 1 ? 's' : '') + ' ready' : 'no Docker host ready') + ' · ' + (access || 'public repos only') };
+}
+function preCheck(servers, creds, gh) {
+  const { ready, access } = preCheckState(servers, creds, gh);
+  const item = (ic, t, d, st, act) => h('div', { class: 'pc-item ' + (st ? st[0] : 'info') },
+    h('div', { class: 'ic' }, icon(st && st[0] === 'ok' ? 'check' : st && st[0] === 'bad' ? 'x' : ic)),
+    h('div', { class: 'grow' }, h('b', {}, t), h('span', {}, md(d)), st ? h('span', { class: 'bys-st ' + (st[0] === 'bad' ? 'warn' : st[0]) }, st[1]) : null),
+    act || null);
+  return h('div', { class: 'stack' },
+    ready.length ? h('div', { class: 'callout info' }, icon('check'), h('div', {}, h('b', {}, 'Good to go. '), 'A server can run the stack; the rest you confirm yourself.'))
+      : h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'No server can run a stack yet. '), 'You can still fill everything in, but the first deploy will fail until a server with Docker is online.')),
+    h('div', { class: 'pc-list' },
+      item('server', 'A server with Docker', 'Docker with the compose plugin, here or on a server running the agent.',
+        ready.length ? ['ok', ready.map((x) => x.name).join(', ')] : ['bad', 'none ready'],
+        ready.length ? null : h('a', { class: 'btn sm', href: '#/servers?add=1' }, icon('plus'), 'Add server')),
+      item('git', 'A compose file', '`compose.yaml` at the repository root, or note its path, e.g. `deploy/compose.prod.yml`. For a path project: the folder on the server.', null, guideLink('prepare')),
+      item('key', 'Access to the repository', 'Public repositories need nothing. Private: the GitHub App, or a token / deploy key under Credentials.',
+        access ? ['ok', access] : ['info', 'only public repositories so far'],
+        access ? null : h('a', { class: 'btn sm ghost', href: '#/credentials' }, icon('key'), 'Credentials'))),
+    h('div', { class: 'bys-foot' }, h('span', {}, h('b', {}, 'Git or path? '), 'Choose a git repository for history, webhooks and rollback; a path on the server for a folder you manage by hand.'),
+      h('a', { class: 'btn sm ghost', href: '#/welcome/project' }, icon('play'), 'Guided setup')));
+}
 
 async function pageEdit(id) {
   const main = shell('projects');
@@ -1237,7 +1552,8 @@ async function pageEdit(id) {
   let dirty = false;
   const isDirty = () => JSON.stringify(f) !== initial || envRows !== null;
   const bindings = [];
-  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); };
+  let updNav = () => {};
+  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); };
   const inp = (path, opts) => {
     const { tag, mono, after, ...attrs } = opts || {};
     const get = () => path.split('.').reduce((o, k) => o[k], f);
@@ -1254,14 +1570,17 @@ async function pageEdit(id) {
     el.addEventListener('change', () => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], f)[last] = el.checked; markDirty(); });
     return h('label', { class: 'check' }, el, h('div', {}, h('b', {}, title), text ? h('span', { class: 'hint' }, text) : null));
   };
-  const section = (sid, title, sub, ...content) => h('section', { id: 'sec-' + sid, class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, title), h('div', { class: 'sub' }, sub))), h('div', { class: 'card-b stack' }, content));
+  const SEC_GUIDE = { general: 'server', source: 'source', env: 'env', steps: 'lifecycle', triggers: 'automate', alerts: 'operate' };
+  // each section is a definition; the expandable cards are built further down
+  const section = (sid, title, sub, ...content) => ({ sid, title, sub, content });
+  const req = (t) => h('span', {}, t, h('span', { class: 'req', title: 'Required' }, ' *'));
 
   // --- general
   const serverSel = h('select', { class: 'inp', onchange: () => { f.serverId = serverSel.value; markDirty(); } },
     servers.map((s) => h('option', { value: s.id, selected: s.id === f.serverId }, s.name + (s.hostname ? ' (' + s.hostname + ')' : '') + (s.online ? ' · online' : ' · offline') + (s.docker ? ', Docker ' + s.docker : ''))));
   const folderInp = inp('folder', { list: 'dockup-folders', placeholder: 'e.g. Core Services (optional)' });
   const general = section('general', 'General', 'Project identity and the server that runs it.',
-    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Project name', inp('name', { required: true, maxlength: '80', placeholder: 'payments-api' })),
+    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, req('Project name'), inp('name', { required: true, maxlength: '80', placeholder: 'payments-api' })),
       h('label', { class: 'f' }, 'Folder', folderInp, h('datalist', { id: 'dockup-folders' }, folders.map((x) => h('option', { value: x })))),
       h('label', { class: 'f full' }, h('span', {}, 'Description ', h('span', { class: 'hint' }, '(optional)')), inp('desc', { tag: 'textarea', maxlength: '500', rows: '2', style: { minHeight: '52px', fontFamily: 'var(--font)' } })),
       h('label', { class: 'f full' }, 'Target server (agent)', serverSel, h('span', { class: 'hint' }, 'Builds run on this server. Add servers on the Servers page.'))));
@@ -1284,14 +1603,14 @@ async function pageEdit(id) {
     }
     if (f.source.kind === 'git') {
       srcBody.append(h('div', { class: 'fgrid' },
-        h('label', { class: 'f full' }, 'Repository URL', inp('source.repo', { mono: true, placeholder: 'https://github.com/org/app.git  or  git@github.com:org/app.git' }),
+        h('label', { class: 'f full' }, req('Repository URL'), inp('source.repo', { mono: true, placeholder: 'https://github.com/org/app.git  or  git@github.com:org/app.git' }),
           h('span', { class: 'hint' }, 'Do not put tokens in the URL: add a credential instead.')),
         h('label', { class: 'f' }, 'Branch', inp('source.branch', { mono: true, placeholder: 'main' })),
         h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' })),
         h('label', { class: 'f full' }, 'Git credential', credSel(), creds.length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))),
         checkoutField());
     } else {
-      srcBody.append(h('label', { class: 'f' }, 'Compose directory or file on the server', inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
+      srcBody.append(h('label', { class: 'f' }, req('Compose directory or file on the server'), inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
         h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, mount it at the same path inside the container.')));
     }
   };
@@ -1391,11 +1710,49 @@ async function pageEdit(id) {
     paramSlot.append(h('div', { class: 'mt8' }, h('button', { type: 'button', class: 'btn sm', onclick: () => { f.params.push({ name: '', default: '', choices: '', secret: false }); markDirty(); drawParams(); } }, icon('plus'), 'Add parameter')));
   };
   drawParams();
-  const env = section('env', 'Environment & Variables', 'Env files, encrypted variables, compose profiles and deploy parameters.',
+  // --- required files: server files copied beside the compose file
+  const fileSlot = h('div');
+  const fileDest = (x) => (x.dest || '').trim() || ((x.src || '').trim().split('/').pop() || '');
+  const drawFiles = () => {
+    clear(fileSlot);
+    fileSlot.append(h('div', { class: 'hint' }, 'Files your stack needs that are not in the repository, such as a service-account .json, a TLS .pem or a license key. ',
+      'Dockup copies each one from the server path to the path beside the compose file before every deploy, and keeps it there for the containers.'));
+    const list = h('div', { class: 'stack mt8', style: { gap: '10px' } });
+    f.files.forEach((x, i) => {
+      const hintBox = h('div');
+      const drawHint = () => {
+        const d = fileDest(x);
+        clear(hintBox);
+        if (!d) return;
+        // the file lands at ./<dest> beside the compose file: the compose
+        // file refers to it by that relative path, no variable needed
+        const rel = './' + d;
+        const volLine = '- ' + rel + ':/path/in/container/' + d.split('/').pop() + ':ro';
+        hintBox.append(h('div', { class: 'callout info', style: { margin: '6px 0 0' } }, icon('info'), h('div', { class: 'stack', style: { gap: '4px' } },
+          h('div', {}, 'Placed at ', h('code', {}, rel), ' beside the compose file before every deploy.'),
+          h('div', { class: 'flex wrap' }, h('span', { class: 'hint' }, 'Path for your .env:'), h('code', { class: 'mono' }, rel), copyBtn(rel, 'Path'),
+            h('span', { class: 'hint' }, 'use it as the value of the variable your compose file or app reads')),
+          h('div', { class: 'flex wrap' }, h('span', { class: 'hint' }, 'Mount in the compose file:'), h('code', { class: 'mono' }, volLine), copyBtn(volLine, 'Volume line'),
+            h('span', { class: 'hint' }, 'the right side is wherever your app expects it')),
+          h('div', { class: 'hint' }, 'Already mounting it, e.g. ', h('code', {}, '- ./conf/firebase.json:/code/conf/firebase.json:ro'), '? Make this destination match the left side (', h('code', {}, 'conf/firebase.json'),
+            ') and change nothing else. Only if your code reads the file\'s location from an environment variable: set that variable, under whatever name your code uses, to the path inside the container.'))));
+      };
+      const src = h('input', { class: 'inp mono sm', value: x.src || '', placeholder: '/etc/dockup/app/service-account.json', oninput: (e) => { x.src = e.target.value; markDirty(); dst.placeholder = fileDest({ src: x.src }) || 'conf/firebase.json'; drawHint(); } });
+      const dst = h('input', { class: 'inp mono sm', value: x.dest || '', placeholder: fileDest({ src: x.src }) || 'conf/firebase.json', oninput: (e) => { x.dest = e.target.value; markDirty(); drawHint(); } });
+      drawHint();
+      list.append(h('div', {}, h('div', { class: 'kv' }, src, h('span', { class: 'eq' }, '→'), dst, h('span'),
+        h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { f.files.splice(i, 1); markDirty(); drawFiles(); } }, icon('x'))), hintBox));
+    });
+    if (f.files.length) list.prepend(h('div', { class: 'kv hint' }, h('span', {}, 'Path on the server'), h('span'), h('span', {}, 'Path your compose file uses, relative to it (default: file name)'), h('span'), h('span')));
+    fileSlot.append(list, h('div', { class: 'mt8' }, h('button', { type: 'button', class: 'btn sm', onclick: () => { f.files.push({ src: '', dest: '' }); markDirty(); drawFiles(); } }, icon('plus'), 'Add file')));
+  };
+  drawFiles();
+  const env = section('env', 'Environment, Secrets & Files', 'Env files, encrypted variables, required files, compose profiles and deploy parameters.',
     h('div', { class: 'fgrid' }, h('label', { class: 'f' }, h('span', {}, 'Server .env file ', h('span', { class: 'hint' }, '(optional)')), inp('envFile', { mono: true, placeholder: '.env or /etc/stacks/app.env' }),
         h('span', { class: 'hint' }, 'Fills ${VARS} in the compose file. For git projects it is also written, with the encrypted variables, to .env beside the compose file during each run, for env_file: .env')),
       h('label', { class: 'f' }, h('span', {}, 'Compose profiles ', h('span', { class: 'hint' }, '(--profile, comma separated)')), inp('profiles', { mono: true, placeholder: 'web,worker' }))),
     h('div', {}, h('div', { class: 'f', style: { fontWeight: 500, marginBottom: '6px' } }, 'Encrypted inline variables'), envSlot),
+    h('div', {}, h('div', { class: 'f', style: { fontWeight: 500, marginBottom: '6px' } }, 'Required files'), fileSlot),
     h('div', {}, h('div', { class: 'f', style: { fontWeight: 500, marginBottom: '6px' } }, 'Deploy parameters'), paramSlot));
 
   // --- steps
@@ -1450,15 +1807,38 @@ async function pageEdit(id) {
         try { await api('DELETE', '/api/projects/' + p.id); toast('Project deleted'); dirty = false; leaveGuard = null; go('#/projects'); } catch (e) { fail(e); }
       } }, icon('trash'), 'Delete project'))) : null;
 
-  const secs = [['check', 'Pre-deploy check'], ['general', 'General'], ['source', 'Source & Compose'], ['env', 'Environment & Secrets'], ['steps', 'Build Steps & Lifecycle'], ['triggers', 'Triggers & Scheduling'], ['alerts', 'Retention & Alerts']];
-  if (p) secs.push(['danger', 'Danger zone']);
-  const navEl = h('nav', { class: 'cfg-nav' }, h('div', { class: 'nav-h' }, 'Config sections'), secs.map(([k, l]) => h('a', { href: '#', dataset: { sec: k }, onclick: (e) => { e.preventDefault(); $('#sec-' + k).scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
+  const srvName = () => (servers.find((x) => x.id === f.serverId) || {}).name || 'no server';
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  // what each section holds, in one line, for its folded card
+  const SUMMARY = {
+    general: () => (f.name.trim() || 'Not named yet') + ' · on ' + srvName() + (f.folder ? ' · in ' + f.folder : ''),
+    source: () => f.source.kind === 'git'
+      ? ((f.source.repo || '').trim() ? f.source.repo.replace(/^https:\/\/|\.git$/g, '') + ' @ ' + (f.source.branch || 'main') + (f.source.installation ? ' · GitHub App' : f.source.credentialId ? ' · credential' : '') : 'No repository yet')
+      : ((f.source.path || '').trim() || 'No path yet'),
+    env: () => [f.envFile ? 'server .env' : null, envRows ? plural(envRows.filter((r) => !r.comment && r.k).length, 'variable') : p && p.hasEnv ? 'encrypted variables' : null,
+      f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
+    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
+    triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : ''),
+    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + (f.notifyUrls.length ? plural(f.notifyUrls.length, 'webhook') + ', ' + ({ always: 'every build', failure: 'failures only', change: 'status changes' }[f.notifyOn] || f.notifyOn) : 'no notifications'),
+    check: () => lastCheck || 'Not run yet',
+    danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
+  };
+  const SEC_STATE = {
+    general: () => f.name.trim() && f.serverId ? 'done' : 'req',
+    source: () => (f.source.kind === 'git' ? (f.source.repo || '').trim() : (f.source.path || '').trim()) ? 'done' : 'req',
+    env: () => f.envFile || f.files.length || f.params.length || f.profiles || envRows || (p && p.hasEnv) ? 'done' : 'opt',
+    steps: () => f.healthUrl || f.preCmd || f.postCmd ? 'done' : 'opt',
+    triggers: () => f.cron ? 'done' : 'opt',
+    alerts: () => f.notifyUrls.length ? 'done' : 'opt',
+    check: () => checkState,
+  };
+  const STATE_TXT = { done: 'done', req: 'required', opt: 'optional', bad: 'problems', warn: 'warnings', none: 'not run' };
+
   // --- pre-deploy check
+  let lastCheck = '', checkState = 'none';
   const checkBody = h('div');
-  const checkBtn = h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check configuration');
-  const checkCard = h('section', { id: 'sec-check', class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'Pre-deploy check'),
-    h('div', { class: 'sub' }, 'Finds problems before you deploy: server, repository and branch, compose file, env file. Nothing is deployed.')), checkBtn), h('div', { class: 'card-b' }, checkBody));
-  checkBody.append(h('div', { class: 'hint' }, 'Run it after changing the source or env settings. It also works before saving.'));
+  const checkBtn = h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Run the check');
+  checkBody.append(h('div', { class: 'hint' }, 'Finds problems before you deploy: server, repository and branch, compose file, env file and required files. Nothing is deployed, and it works before saving.'));
   const applyChoice = (field, v) => {
     if (field === 'composeFile') f.source.composeFile = v;
     else if (field === 'branch') f.source.branch = v;
@@ -1466,25 +1846,120 @@ async function pageEdit(id) {
     markDirty(); drawSrc(); toast('Applied: ' + v + (isNew ? '' : '. Save to keep it.')); runCheck();
   };
   const runCheck = async () => {
+    open('check');
     checkBtn.disabled = true;
     clear(checkBody).append(h('div', { class: 'hint' }, icon('loader', 'spin'), ' Checking… (contacting the repository can take a few seconds)'));
     try {
-      const r = await api('POST', '/api/projects/check', Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()) }));
+      const r = await api('POST', '/api/projects/check', Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()), files: f.files.filter((x) => (x.src || '').trim()) }));
       const bad = r.checks.filter((c) => c.status === 'fail').length, warn = r.checks.filter((c) => c.status === 'warn').length;
+      checkState = bad ? 'bad' : warn ? 'warn' : 'done';
+      lastCheck = bad ? plural(bad, 'problem') + ' to fix' : warn ? 'Ready, with ' + plural(warn, 'warning') : 'Ready to deploy';
       clear(checkBody).append(
         h('div', { class: 'callout ' + (bad ? 'bad' : warn ? '' : 'info') }, icon(bad ? 'x' : warn ? 'alert' : 'check'),
           h('div', {}, bad ? h('b', {}, bad + ' problem' + (bad > 1 ? 's' : '') + ' to fix before deploying.') : warn ? h('b', {}, 'Ready, with ' + warn + ' warning' + (warn > 1 ? 's' : '') + '.') : h('b', {}, 'Ready to deploy.'))),
         r.checks.map((c) => checkRow(c, applyChoice)));
-    } catch (e) { clear(checkBody).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message))); }
-    finally { checkBtn.disabled = false; }
+    } catch (e) { checkState = 'bad'; lastCheck = 'Could not run the check'; clear(checkBody).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message))); }
+    finally { checkBtn.disabled = false; updNav(); }
   };
+  // post-check: what you set up, read back, plus the automated check
+  const review = h('div', { class: 'pc-list' });
+  const drawReview = () => {
+    const vars = envRows ? envRows.filter((r) => !r.comment && r.k).length : 0;
+    const row = (ok, ic, t, d, sid) => h('div', { class: 'pc-item ' + (ok ? 'ok' : 'warn') },
+      h('div', { class: 'ic' }, icon(ok ? 'check' : ic)), h('div', { class: 'grow' }, h('b', {}, t), h('span', {}, d)),
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: () => open(sid) }, ok ? 'Review' : 'Set up', icon('right')));
+    clear(review).append(
+      row(vars || (p && p.hasEnv && envRows === null) || f.envFile, 'lock', 'Secret values',
+        vars ? plural(vars, 'encrypted variable') + (f.envFile ? ' and ' + f.envFile : '') : p && p.hasEnv && envRows === null ? 'Encrypted variables saved' : f.envFile ? 'Read from ' + f.envFile + ' on the server' : 'None. Fine if the stack needs no passwords or keys.', 'env'),
+      row(f.files.length, 'file', 'Required files', f.files.length ? plural(f.files.length, 'file') + ' copied in before each deploy' : 'None. Fine if the stack needs no keys, certificates or .json files.', 'env'),
+      row(f.healthUrl, 'activity', 'Health check', f.healthUrl ? f.healthUrl + ' within ' + (f.healthSecs || 60) + 's' : 'Not set: a broken release still counts as a success and cannot trigger a rollback.', 'steps'));
+  };
+  const check = { sid: 'check', title: 'Post-check', sub: isNew ? 'Read back what you set up, test it, then create the project. Nothing is deployed.' : 'Read back the setup and test it. Nothing is deployed.',
+    content: [h('div', { class: 'ed-subh' }, 'Your setup'), review, h('div', { class: 'ed-subh flex between' }, h('span', {}, 'Automated check'), checkBtn), checkBody] };
+
+  // --- one section at a time: a rail of every section on the left, the
+  // chosen one on the right. No long scroll; the rail is the overview.
+  const prep = isNew ? { sid: 'prep', title: 'Pre-check', sub: 'What has to exist before you set the project up.', content: [preCheck(servers, creds, gh)] } : null;
+  const defs = (isNew ? [prep, general, source, env, steps, trig, alerts, check] : [general, source, env, steps, trig, alerts, check, danger]).filter(Boolean);
+  const required = ['general', 'source'];
+  const cards = {};
+  const guided = isNew;
+  let active = null;
+  const missing = (sid) => SEC_STATE[sid] && SEC_STATE[sid]() === 'req';
+  const firstMissing = () => required.find(missing);
+  const pane = h('div', { class: 'ed-pane' });
+  const rail = h('nav', { class: 'ed-rail', 'aria-label': 'Sections' });
+  const counts = h('div', { class: 'ed-count' });
+  const shake = (sid) => { const el = cards[sid] && cards[sid].el; if (!el) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+  function open(sid) {
+    const c = cards[sid]; if (!c) return;
+    if (active === sid) return;
+    const back = active && cards[active] && cards[active].i > c.i;
+    active = sid;
+    clear(pane).append(c.el);
+    c.el.classList.remove('in', 'in-back'); void c.el.offsetWidth; c.el.classList.add(back ? 'in-back' : 'in');
+    // keep the place in the address so a reload comes back here
+    try { history.replaceState(null, '', location.hash.split('?')[0] + '?sec=' + sid); } catch (e) { /* ignore */ }
+    const top = pane.getBoundingClientRect().top;
+    if (top < 70) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
+    updNav();
+  }
+  const next = (i) => {
+    const d = defs[i];
+    if (guided && missing(d.sid)) { toast(d.sid === 'general' ? 'Give the project a name and a server first' : 'Choose a repository or a path first', 'bad'); shake(d.sid); return; }
+    const n = defs[i + 1];
+    if (n) open(n.sid);
+    if (n && n.sid === 'check' && guided) runCheck();
+  };
+  const numOf = (d, i, st) => st === 'done' ? icon('check') : d.sid === 'check' ? icon('shield') : d.sid === 'danger' ? icon('alert') : d.sid === 'prep' ? icon('info') : String(isNew ? i : i + 1);
+  defs.forEach((d, i) => {
+    const num = h('span', { class: 'ed-num' });
+    const stateChip = h('span', { class: 'ed-state' });
+    const prev = defs[i - 1], nx = defs[i + 1];
+    const foot = h('div', { class: 'ed-foot' },
+      prev ? h('button', { type: 'button', class: 'btn ghost', onclick: () => open(prev.sid) }, icon('left'), guided ? 'Back' : prev.title) : h('span'),
+      guided && d.sid === 'check' ? h('div', { class: 'flex' }, h('span', { class: 'hint' }, 'Problems can be fixed later too.'), h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), 'Create project'))
+        : nx ? h('div', { class: 'flex' }, guided && !required.includes(d.sid) && d.sid !== 'prep' ? h('span', { class: 'hint' }, 'Optional: skip it if you do not need it.') : null,
+          h('button', { type: 'button', class: 'btn ' + (guided ? 'primary' : ''), onclick: () => next(i) },
+            guided ? (d.sid === 'prep' ? 'Start setup' : nx.sid === 'check' ? 'Continue to the post-check' : 'Continue') : nx.title, icon('right'))) : h('span'));
+    const el = h('section', { id: 'sec-' + d.sid, class: 'card ed-card' + (d.sid === 'danger' ? ' ed-danger' : '') + (d.sid === 'prep' ? ' ed-prep' : '') },
+      h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, d.title), d.sub ? h('span', { class: 'ed-sub' }, d.sub) : null),
+        stateChip, SEC_GUIDE[d.sid] ? guideLink(SEC_GUIDE[d.sid]) : null),
+      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, d.content), foot));
+    cards[d.sid] = { el, num, stateChip, i };
+  });
+  updNav = () => {
+    let done = 0, total = 0;
+    drawReview();
+    clear(rail);
+    defs.forEach((d, i) => {
+      const c = cards[d.sid]; if (!c) return;
+      const st = d.sid === 'prep' ? (preCheckState(servers, creds, gh).ready.length ? 'done' : 'warn') : SEC_STATE[d.sid] ? SEC_STATE[d.sid]() : 'opt';
+      if (d.sid !== 'danger' && d.sid !== 'check' && d.sid !== 'prep') { total++; if (st === 'done') done++; }
+      c.el.dataset.state = st;
+      clear(c.num).append(numOf(d, i, st));
+      c.num.className = 'ed-num ' + st;
+      const txt = d.sid === 'danger' ? (f.disabled ? 'disabled' : '') : d.sid === 'prep' ? (st === 'done' ? 'ready' : 'no docker host') : STATE_TXT[st] || '';
+      c.stateChip.className = 'ed-state badge ' + ({ done: 'ok', req: 'bad', bad: 'bad', warn: 'warn' }[st] || 'mute') + (txt ? '' : ' hidden');
+      c.stateChip.textContent = txt;
+      if (d.sid === 'danger' || (d.sid === 'check' && !guided)) rail.append(h('div', { class: 'ed-rail-sep' }));
+      rail.append(h('button', { type: 'button', class: 'ed-step ' + st + (active === d.sid ? ' on' : '') + (d.sid === 'danger' ? ' danger' : ''), 'aria-current': active === d.sid ? 'step' : null, onclick: () => open(d.sid) },
+        h('span', { class: 'ed-num sm ' + st }, numOf(d, i, st)),
+        h('span', { class: 'ed-step-t' }, h('b', {}, d.title), h('span', {}, d.sid === 'prep' ? preCheckState(servers, creds, gh).summary : SUMMARY[d.sid] ? SUMMARY[d.sid]() : ''))));
+    });
+    const miss = firstMissing();
+    clear(counts).append(h('div', { class: 'ed-bar' }, h('i', { style: { width: Math.round(100 * done / Math.max(1, total)) + '%' } })),
+      h('span', {}, done + ' of ' + total + ' set'), miss ? h('span', { class: 'bad-t' }, (cards[miss] ? defs[cards[miss].i].title : '') + ' needs input') : null);
+  };
+
   const saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), isNew ? 'Create project' : 'Save changes');
   const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? 'New project' : 'Unsaved changes'),
     h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
-      h('button', { type: 'button', class: 'btn', onclick: () => { $('#sec-check').scrollIntoView({ behavior: 'smooth', block: 'start' }); runCheck(); } }, icon('shield'), 'Check'), saveBtn));
+      h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check'), saveBtn));
   const save = async () => {
-    if (!f.name.trim()) { toast('Project name is required', 'bad'); $('#sec-general').scrollIntoView({ block: 'start' }); return; }
-    const body = Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()) });
+    const miss = firstMissing();
+    if (miss) { toast(miss === 'general' ? 'Project name and server are required' : 'Choose a repository or a path', 'bad'); open(miss); setTimeout(() => shake(miss), 60); return; }
+    const body = Object.assign({}, f, { params: f.params.filter((x) => x.name.trim()), files: f.files.filter((x) => (x.src || '').trim()) });
     if (envRows !== null) body.env = envText(envRows);
     saveBtn.disabled = true;
     try {
@@ -1494,17 +1969,15 @@ async function pageEdit(id) {
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
   };
   const hdr = pageHeader([{ label: 'projects', href: '#/projects' }, p ? { label: p.name, href: '#/projects/' + p.id } : null, { label: isNew ? 'new' : 'configure' }].filter(Boolean),
-    isNew ? 'New compose project' : 'Configure ' + p.name, { sub: 'Compose stack, target server, repository, variables, hooks and triggers.',
-      actions: [p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : null] });
-  main.append(hdr, h('div', { class: 'cfg' }, navEl, h('div', {}, checkCard, general, source, env, steps, trig, alerts, danger, savebar)));
-  if (/[?&]check=1/.test(location.hash)) runCheck(); // from a failed build's "Check configuration"
-  // scroll spy
-  const spy = () => {
-    let cur = secs[0][0];
-    for (const [k] of secs) { const el = $('#sec-' + k); if (el && el.getBoundingClientRect().top < 140) cur = k; }
-    navEl.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
-  };
-  window.addEventListener('scroll', spy, { passive: true }); onCleanup(() => window.removeEventListener('scroll', spy)); spy();
+    isNew ? 'New compose project' : 'Configure ' + p.name, { sub: isNew ? 'Pre-check, then one step at a time, then a post-check before it is created.' : 'Pick a section on the left. Each one shows what it holds, so you can see the whole setup at a glance.',
+      actions: [p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : h('a', { class: 'btn ghost', href: '#/guide/source' }, icon('book'), 'Guide')] });
+  main.append(hdr, h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, counts, rail), h('div', { class: 'ed-main' }, pane, savebar)));
+  // where to start: a new project at its pre-check; "Edit" links and
+  // "Check configuration" at their section
+  const m = /[?&]sec=([a-z]+)/.exec(location.hash);
+  if (/[?&]check=1/.test(location.hash)) runCheck();
+  else if (m && cards[m[1]]) open(m[1]);
+  else open(defs[0].sid);
   const keySave = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', keySave); onCleanup(() => document.removeEventListener('keydown', keySave));
   leaveGuard = () => (isNew ? (f.name.trim() ? 'Discard this new project?' : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
@@ -1540,7 +2013,13 @@ function tokenPanel(res, waitFor) {
     onCleanup(() => clearInterval(iv));
     status._stop = () => clearInterval(iv);
   }
+  // agents refuse a plain-http hub (except loopback / Tailscale): say so before the install fails
+  let plain = null;
+  try { const u = new URL(res.hub); if (u.protocol === 'http:' && !/^(localhost|127\.|\[::1\]|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(u.host)) plain = u; } catch (e) { /* not a URL */ }
   const panel = h('div', { class: 'stack' },
+    plain ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'This hub is reached over plain http://. '),
+      'The agent will refuse to connect, because its token and every job\'s secrets would cross the network unencrypted. Put the hub behind HTTPS and set DOCKUP_URL, or add ',
+      h('code', {}, '-e DOCKUP_ALLOW_INSECURE=1'), ' to the agent on a closed network.')) : null,
     h('div', { class: 'secret-once' }, h('div', { class: 'flex between' }, h('b', {}, 'Agent token'), h('span', { class: 'hint' }, 'shown once, store it safely')),
       h('div', { class: 'code-box' }, h('code', {}, res.token), copyBtn(res.token, 'Token'))),
     h('div', { class: 'flex between' }, h('b', {}, 'Install on the remote host'), tabsEl), pre, h('div', {}, copyBtn(() => cmds[tab], 'Install command')),
@@ -1569,7 +2048,8 @@ async function pageServers() {
   const main = shell('servers');
   const slot = h('div');
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
-    actions: can('admin') ? [h('button', { class: 'btn go', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
+    actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
+  if (can('admin') && /[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/servers'); setTimeout(addServerFlow, 0); }
   const draw = (list) => {
     clear(slot).append(h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Status'), h('th', {}, 'Server name'), h('th', {}, 'Host'), h('th', {}, 'OS'), h('th', {}, 'Docker engine'), h('th', {}, 'Agent version'), h('th', { class: 'num' }, 'Projects'), h('th', {}, 'Activity'), h('th', {}, 'Last seen'), h('th', { class: 'num' }, ''))),
@@ -1604,11 +2084,60 @@ async function pageServers() {
 // =====================================================================
 function adminOnly(main) { if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Ask an admin for access.')); return true; } return false; }
 
+// A rail of sections on the left, one open at a time on the right: the
+// layout of the project editor, for pages made of distinct parts.
+// items: [{ id, title, icon, state() -> done|warn|bad|opt, summary(), body }]
+function railPage(items, opts) {
+  opts = opts || {};
+  const pane = h('div', { class: 'ed-pane' }), rail = h('nav', { class: 'ed-rail', 'aria-label': 'Sections' });
+  let active = null;
+  const cards = {};
+  items.forEach((it, i) => {
+    const stateChip = h('span', { class: 'ed-state' }), num = h('span', { class: 'ed-num' });
+    const nx = items[i + 1], pv = items[i - 1];
+    cards[it.id] = { it, i, num, stateChip, el: h('section', { id: it.id, class: 'card ed-card' },
+      h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, it.title), it.sub ? h('span', { class: 'ed-sub' }, it.sub) : null), stateChip, it.guide ? guideLink(it.guide) : null),
+      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, it.body),
+        opts.noFoot ? null : h('div', { class: 'ed-foot' }, pv ? h('button', { type: 'button', class: 'btn ghost', onclick: () => open(pv.id) }, icon('left'), pv.title) : h('span'),
+          nx ? h('button', { type: 'button', class: 'btn', onclick: () => open(nx.id) }, nx.title, icon('right')) : h('span')))) };
+  });
+  const TXT = { done: 'done', warn: 'attention', bad: 'problem', opt: 'optional', off: 'off' };
+  const refresh = () => {
+    clear(rail);
+    items.forEach((it) => {
+      const c = cards[it.id], st = it.state ? it.state() : 'opt';
+      clear(c.num).append(icon(st === 'done' ? 'check' : it.icon)); c.num.className = 'ed-num ' + st;
+      const txt = it.stateText ? it.stateText() : TXT[st];
+      c.stateChip.className = 'ed-state badge ' + ({ done: 'ok', bad: 'bad', warn: 'warn' }[st] || 'mute') + (txt ? '' : ' hidden');
+      c.stateChip.textContent = txt || '';
+      rail.append(h('button', { type: 'button', class: 'ed-step ' + st + (active === it.id ? ' on' : ''), 'aria-current': active === it.id ? 'step' : null, onclick: () => open(it.id) },
+        h('span', { class: 'ed-num sm ' + st }, icon(st === 'done' ? 'check' : it.icon)),
+        h('span', { class: 'ed-step-t' }, h('b', {}, it.title), h('span', {}, it.summary ? it.summary() : ''))));
+    });
+  };
+  function open(id) {
+    const c = cards[id] || cards[items[0].id];
+    if (active === c.it.id) return;
+    const back = active && cards[active].i > c.i;
+    active = c.it.id;
+    clear(pane).append(c.el);
+    c.el.classList.remove('in', 'in-back'); void c.el.offsetWidth; c.el.classList.add(back ? 'in-back' : 'in');
+    if (opts.base) try { history.replaceState(null, '', opts.base + '?sec=' + active); } catch (e) { /* ignore */ }
+    const top = pane.getBoundingClientRect().top;
+    if (top < 70) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
+    refresh();
+  }
+  const el = h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, opts.top || null, rail), h('div', { class: 'ed-main' }, pane));
+  return { el, open, refresh };
+}
+
+// ---------- credentials: one card each, filtered by kind and use ----------
+let credFilter = 'all';
 async function pageCredentials() {
   const main = shell('credentials'); if (adminOnly(main)) return;
   const list = await api('GET', '/api/credentials').catch((e) => { fail(e); return []; });
-  const add = () => {
-    let kind = 'git-token';
+  const add = (kind0) => {
+    let kind = kind0 || 'git-token';
     const name = h('input', { class: 'inp', placeholder: 'github-deploy-key' });
     const secret = h('textarea', { class: 'inp', rows: '5', spellcheck: 'false', autocomplete: 'off' });
     const seg = h('div', { class: 'seg' });
@@ -1622,85 +2151,180 @@ async function pageCredentials() {
     modal({ title: 'Add credential', sub: 'Encrypted at rest with AES-256-GCM. The secret is never shown again.', body: [h('label', { class: 'f' }, 'Name', name), h('div', { class: 'f' }, 'Type', seg), h('label', { class: 'f' }, 'Secret', secret), hint],
       actions: [{ label: 'Cancel', run: () => true }, { label: 'Save credential', kind: 'primary', run: async () => { await api('POST', '/api/credentials', { name: name.value.trim(), kind, secret: secret.value }); toast('Credential saved'); route(); } }] });
   };
-  main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Git Credentials', { sub: 'Encrypted secrets for checking out private repositories.',
-    actions: [h('button', { class: 'btn go', type: 'button', onclick: add }, icon('plus'), 'Add credential')] }),
-  h('div', { class: 'tbl-wrap' }, list.length ? h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Type'), h('th', {}, 'Fingerprint'), h('th', {}, 'Used by'), h('th', {}, 'Last used'), h('th', {}, 'Created'), h('th', { class: 'num' }, ''))),
-    h('tbody', {}, list.map((c) => h('tr', {},
-      h('td', {}, h('div', { class: 'flex' }, icon('key'), h('span', { class: 'cell-title m' }, c.name))),
-      h('td', {}, h('span', { class: 'tag' }, c.kind === 'ssh-key' ? 'SSH private key' : 'Access token')),
-      h('td', { class: 'm mute' }, c.hint || '–'),
-      h('td', {}, (c.projects || []).length ? c.projects.join(', ') : h('span', { class: 'faint' }, 'unused')),
-      h('td', { class: 'm mute', title: c.usedBy || '' }, isZero(c.used) ? 'never' : ago(c.used) + (c.usedBy ? ' (' + c.usedBy + ')' : '')),
-      h('td', { class: 'm mute' }, fmtDate(c.created)),
-      h('td', { class: 'num' }, h('button', { class: 'btn xs danger', type: 'button', onclick: async () => {
-        if (!(await confirmDialog('Delete ' + c.name + '?', 'Projects using it must be switched to another credential first.', { danger: true, ok: 'Delete' }))) return;
-        try { await api('DELETE', '/api/credentials/' + c.id); toast('Credential deleted'); route(); } catch (e) { fail(e); }
-      } }, 'Delete'))))))
-    : emptyState('key', 'No credentials', 'Add an access token or SSH deploy key to deploy private repositories.')));
+  const used = (c) => (c.projects || []).length > 0;
+  const tokens = list.filter((c) => c.kind !== 'ssh-key').length, keys = list.length - tokens, unused = list.filter((c) => !used(c)).length;
+  const stale = list.filter((c) => used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5).length;
+  main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Git Credentials', { sub: 'Encrypted secrets for checking out private repositories. Never shown again after saving.',
+    actions: [h('button', { class: 'btn primary', type: 'button', onclick: () => add() }, icon('plus'), 'Add credential')] }));
+  if (!list.length) {
+    main.append(h('div', { class: 'cr-empty' },
+      h('button', { type: 'button', class: 'cr-new big', onclick: () => add('git-token') }, h('span', { class: 'cr-ic' }, icon('key')), h('b', {}, 'Access token'), h('span', {}, 'A read-only, fine-grained token for HTTPS repositories (GitHub, GitLab, Gitea…).')),
+      h('button', { type: 'button', class: 'cr-new big', onclick: () => add('ssh-key') }, h('span', { class: 'cr-ic' }, icon('lock')), h('b', {}, 'SSH deploy key'), h('span', {}, 'A read-only deploy key for git@ repository URLs.'))),
+    h('div', { class: 'hint', style: { marginTop: '12px' } }, 'Public repositories need no credential. With the GitHub App connected (System Settings), GitHub repositories need none either.'));
+    return;
+  }
+  main.append(h('div', { class: 'grid g4' },
+    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: tokens + ' token' + (tokens === 1 ? '' : 's') + ' · ' + keys + ' SSH key' + (keys === 1 ? '' : 's') }),
+    kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
+    kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
+    kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
+  const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
+  const F = [['all', 'All', null, list.length], ['token', 'Access tokens', 'key', tokens], ['ssh', 'SSH keys', 'lock', keys], ['unused', 'Unused', 'alert', unused]];
+  const draw = () => {
+    clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
+    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'token' && c.kind !== 'ssh-key') || (credFilter === 'ssh' && c.kind === 'ssh-key') || (credFilter === 'unused' && !used(c)));
+    clear(grid).append(rows.map((c) => {
+      const ssh = c.kind === 'ssh-key', idle = used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5;
+      return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
+        h('div', { class: 'cr-top' }, h('span', { class: 'cr-ic ' + (ssh ? 'ssh' : 'tok') }, icon(ssh ? 'lock' : 'key')),
+          h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip' }, c.name), h('span', { class: 'cr-kind' }, ssh ? 'SSH private key' : 'Access token (HTTPS)')),
+          used(c) ? (idle ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
+        h('div', { class: 'cr-fp m', title: 'Fingerprint' }, c.hint || 'no fingerprint'),
+        h('div', { class: 'cr-uses' }, used(c) ? c.projects.map((n) => h('span', { class: 'tag' }, icon('folder'), n)) : h('span', { class: 'faint' }, 'No project uses it')),
+        h('div', { class: 'cr-foot' }, h('span', { class: 'm mute', title: c.usedBy || '' }, isZero(c.used) ? 'never used' : 'used ' + ago(c.used) + (c.usedBy ? ' · ' + c.usedBy : '')),
+          h('span', { class: 'm faint', title: fmtDate(c.created) }, '· added ' + ago(c.created)),
+          h('button', { class: 'btn xs danger', type: 'button', title: used(c) ? 'Switch its projects to another credential first' : '', onclick: async () => {
+            if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + c.projects.join(', ') + '. Switch those projects to another credential first.' : 'No project uses it.', { danger: true, ok: 'Delete' }))) return;
+            try { await api('DELETE', '/api/credentials/' + c.id); toast('Credential deleted'); route(); } catch (e) { fail(e); }
+          } }, icon('trash'), 'Delete')));
+    }), credFilter === 'all' ? h('button', { type: 'button', class: 'cr-new', onclick: () => add() }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'), h('span', {}, 'Token or SSH key')) : null);
+    if (!rows.length) grid.append(h('div', { class: 'faint' }, 'Nothing here.'));
+  };
+  draw();
+  main.append(h('div', { class: 'bg-bar', style: { marginTop: '18px' } }, chips), grid);
 }
 
+// ---------- users: grouped by role, each with the ways they may sign in ----------
+const ROLE_INFO = {
+  admin: ['Admins', 'shield', 'Everything: projects, hooks, credentials, servers, users, settings. Root-equivalent.'],
+  operator: ['Operators', 'rocket', 'Deploy, restart, roll back and cancel. Cannot change configuration.'],
+  viewer: ['Viewers', 'eye', 'Read-only: dashboards, builds and logs.'],
+};
+const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'git' : id === 'google' ? 'globe' : 'shield';
+// one chip per allowed method: green when it works, yellow while it waits
+// for its first sign-in (or a password)
+function methodChips(sig) {
+  const on = (sig || []).filter((m) => m.allowed);
+  return h('div', { class: 'um-chips' }, on.length ? on.map((m) => h('span', { class: 'um-chip ' + (!m.configured ? 'bad' : m.ready ? 'ok' : 'wait'),
+    title: !m.configured ? m.label + ' is not configured on this hub' : m.ready ? (m.id === 'password' ? 'Password set' : 'Linked') : (m.id === 'password' ? 'No password yet' : 'Links on the first sign-in') },
+  icon(methodIcon(m.id)), m.label, m.ready ? icon('check') : h('i', {}, m.configured ? (m.id === 'password' ? 'no password' : 'not linked') : 'not configured'))) : h('span', { class: 'badc' }, 'no way to sign in'));
+}
+// the editor for one user's sign-in methods
+function editMethods(u, done) {
+  const me = u.id === boot.user.id;
+  const sig = u.signIn || [];
+  const on = new Set(sig.filter((m) => m.allowed).map((m) => m.id));
+  const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', placeholder: '10+ characters' });
+  const hasPw = (sig.find((m) => m.id === 'password') || {}).ready;
+  const body = h('div', { class: 'stack' });
+  const draw = () => {
+    clear(body).append(
+      me ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'This is your account. '), 'Turning off the way you signed in now signs this browser out. Dockup refuses a change that leaves no admin able to sign in.')) : null,
+      h('div', { class: 'um-methods' }, sig.filter((m) => m.configured || on.has(m.id)).map((m) => {
+        const checked = on.has(m.id);
+        const st = m.id === 'password' ? (m.ready ? 'Password set' : 'No password yet: set one below') : m.ready ? 'Linked' : 'Links on the first sign-in with ' + (u.email || 'their email') + ', or from their Account page';
+        return h('div', { class: 'um-m' + (checked ? ' on' : '') },
+          h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked, onchange: (e) => { if (e.target.checked) on.add(m.id); else on.delete(m.id); draw(); } }),
+            h('span', { class: 'um-m-ic' }, icon(methodIcon(m.id))), h('span', { class: 'grow' }, h('b', {}, m.label), h('span', {}, checked ? st : 'Off'))),
+          m.id !== 'password' && m.ready ? h('button', { type: 'button', class: 'btn xs ghost', title: 'Forget the linked ' + m.label + ' account; the next sign-in links again', onclick: async () => {
+            if (!(await confirmDialog('Unlink ' + m.label + ' from ' + (u.name || u.login) + '?', 'Their ' + m.label + ' sessions end. If ' + m.label + ' stays on, their next ' + m.label + ' sign-in links again.', { ok: 'Unlink' }))) return;
+            try { await api('PUT', '/api/users/' + u.id, { unlink: m.id }); toast(m.label + ' unlinked'); done(); } catch (e) { fail(e); }
+          } }, 'Unlink') : null);
+      })),
+      on.has('password') ? h('label', { class: 'f' }, hasPw ? 'New password (optional, signs them out everywhere)' : 'Password (10+ characters)', pw) : null,
+      [...on].some((x) => x !== 'password') && !u.email ? h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, 'This account has no email, so a provider cannot link on first sign-in. They can still link it from their Account page after signing in with a password.')) : null,
+      h('div', { class: 'hint' }, 'A provider links on the person\'s first sign-in with a verified email that matches the account, or when they press Link on their Account page while signed in.'));
+  };
+  draw();
+  modal({ title: 'Sign-in methods for ' + (u.name || u.login), sub: 'Choose every way this person may sign in. At least one.', body,
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
+      const b = { methods: [...on] };
+      if (on.has('password') && pw.value) b.password = pw.value;
+      await api('PUT', '/api/users/' + u.id, b); toast('Sign-in methods saved'); done();
+    } }] });
+}
+let usersClosed = new Set();
 async function pageUsers() {
   const main = shell('users'); if (adminOnly(main)) return;
   const users = await api('GET', '/api/users').catch((e) => { fail(e); return []; });
+  const methods = [{ id: 'password', label: 'Password' }].concat(boot.providers.map((p) => ({ id: p.id, label: p.name })));
   const invite = () => {
-    let mode = boot.providers.length ? 'sso' : 'local';
-    const body = h('div', { class: 'stack' });
     const f = { login: '', name: '', email: '', role: 'viewer', password: '' };
+    const on = new Set([boot.providers.length ? boot.providers[0].id : 'password']);
+    const body = h('div', { class: 'stack' });
     const field = (k, label, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'inp', value: f[k], oninput: (e) => { f[k] = e.target.value; } }, attrs || {})));
-    const roleSel = () => h('label', { class: 'f' }, 'Role', h('select', { class: 'inp', onchange: (e) => { f.role = e.target.value; } },
-      [['viewer', 'Viewer: read-only'], ['operator', 'Operator: deploy, restart, cancel'], ['admin', 'Admin: everything, including hooks (root-equivalent)']].map(([v, l]) => h('option', { value: v, selected: f.role === v }, l))));
     const draw = () => {
-      clear(body).append(h('div', { class: 'seg' }, h('button', { type: 'button', class: mode === 'sso' ? 'on' : '', onclick: () => { mode = 'sso'; draw(); } }, icon('mail'), 'Invite by email (SSO)'),
-        h('button', { type: 'button', class: mode === 'local' ? 'on' : '', onclick: () => { mode = 'local'; draw(); } }, icon('lock'), 'Local account')));
-      if (mode === 'sso') {
-        body.append(boot.providers.length ? null : h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'No SSO provider is configured yet; the invite works once one is. See System Settings.')),
-          field('email', 'Email', { type: 'email', placeholder: 'alex@company.com' }), roleSel(), h('div', { class: 'hint' }, 'Binds on first sign-in with a provider that reports this email as verified.'));
-      } else {
-        body.append(h('div', { class: 'fgrid' }, field('login', 'Username', { autocomplete: 'off' }), field('name', 'Display name')), field('password', 'Initial password (10+ chars)', { type: 'password', autocomplete: 'new-password' }), roleSel());
-      }
+      clear(body).append(
+        h('div', { class: 'f' }, 'Role', h('div', { class: 'um-roles' }, ['viewer', 'operator', 'admin'].map((r) => h('button', { type: 'button', class: 'um-role ' + r + (f.role === r ? ' on' : ''), onclick: () => { f.role = r; draw(); } },
+          icon(ROLE_INFO[r][1]), h('b', {}, ROLE_INFO[r][0].replace(/s$/, '')), h('span', {}, ROLE_INFO[r][2]))))),
+        h('div', { class: 'f' }, 'Ways to sign in', h('div', { class: 'um-roles' }, methods.map((m) => h('button', { type: 'button', class: 'um-role' + (on.has(m.id) ? ' on' : ''), onclick: () => { if (on.has(m.id)) on.delete(m.id); else on.add(m.id); draw(); } },
+          icon(methodIcon(m.id)), h('b', {}, m.label), h('span', {}, m.id === 'password' ? 'Username and password you set now' : 'Links on their first ' + m.label + ' sign-in'))))),
+        h('div', { class: 'fgrid' }, field('name', 'Display name'), field('email', 'Email' + ([...on].some((x) => x !== 'password') ? ' (required)' : ''), { type: 'email', placeholder: 'alex@company.com' })),
+        on.has('password') ? h('div', { class: 'fgrid' }, field('login', 'Username', { autocomplete: 'off' }), field('password', 'Initial password (10+)', { type: 'password', autocomplete: 'new-password' })) : null,
+        !boot.providers.length ? h('div', { class: 'hint' }, 'No SSO provider is configured, so only password sign-in is available. Add one in System Settings.') : null);
     };
     draw();
-    modal({ title: 'Add user', body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
-      const b = mode === 'sso' ? { email: f.email.trim(), role: f.role } : { login: f.login.trim(), name: f.name.trim(), password: f.password, role: f.role };
-      await api('POST', '/api/users', b); toast('User added'); route();
+    modal({ title: 'Add user', sub: 'Pick a role and every way they may sign in. You can change both later.', wide: true, body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
+      if (!on.size) throw new Error('Choose at least one way to sign in');
+      await api('POST', '/api/users', { login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), role: f.role, password: f.password, methods: [...on] });
+      toast('User added'); route();
     } }] });
   };
-  main.append(pageHeader([{ label: 'admin' }, { label: 'users' }], 'Users & Roles', { sub: 'Viewer: read-only · Operator: deploy & cancel · Admin: configure (root-equivalent).',
-    actions: [h('button', { class: 'btn go', type: 'button', onclick: invite }, icon('plus'), 'Add user')] }),
-  h('div', { class: 'tbl-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Sign-in'), h('th', {}, 'Role'), h('th', {}, 'Status'), h('th', {}, 'Last login'), h('th', {}, 'Created'), h('th', { class: 'num' }, ''))),
-    h('tbody', {}, users.map((u) => {
-      const me = u.id === boot.user.id;
-      const roleSel = h('select', { class: 'inp sm', style: { width: '120px' }, disabled: me, title: me ? 'You cannot change your own role' : '', onchange: async (e) => {
-        try { await api('PUT', '/api/users/' + u.id, { role: e.target.value }); toast(u.login + ' is now ' + e.target.value); } catch (x) { fail(x); e.target.value = u.role; }
-      } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
-      const acts = [];
-      if (u.provider === 'local') acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => {
-        const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
-        modal({ title: 'Reset password for ' + u.login, sub: 'All of their sessions are signed out.', body: h('label', { class: 'f' }, 'New password (10+ chars)', pw),
-          actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset password', kind: 'primary', run: async () => { await api('PUT', '/api/users/' + u.id, { password: pw.value }); toast('Password reset'); } }] });
-      } }, 'Reset password'));
-      if (!me) acts.push(h('button', { class: 'btn xs danger', type: 'button', onclick: async () => {
-        if (!(await confirmDialog('Remove ' + (u.name || u.login) + '?', 'Their sessions and API tokens are revoked immediately.', { danger: true, ok: 'Remove user' }))) return;
-        try { await api('DELETE', '/api/users/' + u.id); toast('User removed'); route(); } catch (e) { fail(e); }
-      } }, 'Remove'));
-      return h('tr', {},
-        h('td', {}, h('div', { class: 'flex' }, h('span', { class: 'avatar', style: { cursor: 'default' } }, initials(u)),
-          h('div', {}, h('div', { class: 'cell-title' }, (u.name || u.login) + (me ? ' (you)' : '')), h('span', { class: 'cell-sub' }, u.email || u.login)))),
-        h('td', {}, h('span', { class: 'tag' }, u.invited ? 'invited' : u.provider === 'local' ? 'password' : u.provider)),
-        h('td', {}, roleSel),
-        h('td', {}, u.invited ? h('span', { class: 'badge warn' }, 'pending') : h('span', { class: 'badge ok' }, 'active')),
-        h('td', { class: 'm mute' }, isZero(u.lastLogin) ? 'never' : ago(u.lastLogin)), h('td', { class: 'm mute' }, fmtDate(u.created)),
-        h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } }, acts)));
-    })))));
+  const pending = users.filter((u) => u.invited);
+  const groups = [['admin'], ['operator'], ['viewer']].map(([r]) => [r, users.filter((u) => u.role === r && !u.invited)]);
+  const noWay = users.filter((u) => !(u.signIn || []).some((m) => m.allowed && m.configured));
+  main.append(pageHeader([{ label: 'admin' }, { label: 'users' }], 'Users & Roles', { sub: 'Who can do what, and every way each person may sign in.',
+    actions: [h('button', { class: 'btn primary', type: 'button', onclick: invite }, icon('plus'), 'Add user')] }),
+  h('div', { class: 'grid g4' },
+    ['admin', 'operator', 'viewer'].map((r) => kpi({ tone: r === 'admin' ? 'info' : null, ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r).length, sub: ROLE_INFO[r][2] })),
+    kpi({ tone: pending.length || noWay.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, sub: noWay.length ? noWay.length + ' with no working method' : pending.length ? 'invites not used yet' : 'everyone has signed in' })));
+  const userCard = (u) => {
+    const me = u.id === boot.user.id;
+    const roleSel = h('select', { class: 'inp sm', disabled: me, title: me ? 'You cannot change your own role' : 'Change role', onchange: async (e) => {
+      try { await api('PUT', '/api/users/' + u.id, { role: e.target.value }); toast((u.name || u.login) + ' is now ' + e.target.value); route(); } catch (x) { fail(x); e.target.value = u.role; }
+    } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
+    const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
+    return h('div', { class: 'card um-card' + (me ? ' me' : '') },
+      h('div', { class: 'um-top' }, h('span', { class: 'avatar um-av ' + u.role }, initials(u)),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
+        roleSel),
+      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn)),
+      h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
+        h('div', { class: 'flex' },
+          h('button', { class: 'btn xs', type: 'button', onclick: () => editMethods(u, route) }, icon('shield'), 'Sign-in methods'),
+          pwOn ? h('button', { class: 'btn xs ghost', type: 'button', onclick: () => {
+            const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
+            modal({ title: 'Reset password for ' + (u.name || u.login), sub: 'All of their sessions are signed out.', body: h('label', { class: 'f' }, 'New password (10+ chars)', pw),
+              actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset password', kind: 'primary', run: async () => { await api('PUT', '/api/users/' + u.id, { password: pw.value }); toast('Password reset'); route(); } }] });
+          } }, 'Reset password') : null,
+          me ? null : h('button', { class: 'btn xs danger', type: 'button', title: 'Remove user', onclick: async () => {
+            if (!(await confirmDialog('Remove ' + (u.name || u.login) + '?', 'Their sessions and API tokens are revoked immediately.', { danger: true, ok: 'Remove user' }))) return;
+            try { await api('DELETE', '/api/users/' + u.id); toast('User removed'); route(); } catch (e) { fail(e); }
+          } }, icon('trash')))));
+  };
+  const group = (id, title, ic, sub, list, bad) => {
+    if (!list.length) return null;
+    const closed = usersClosed.has(id);
+    const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (bad ? ' has-bad' : '') });
+    const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
+      const now = !card.classList.contains('closed'); card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
+      if (now) usersClosed.add(id); else usersClosed.delete(id);
+    } }, icon('down', 'bg-chev'), h('span', { class: 'bg-title' }, icon(ic), h('b', {}, title), h('span', { class: 'bg-n' }, list.length + (list.length === 1 ? ' person' : ' people'))),
+    h('span', { class: 'bg-stats' }, h('span', { class: 'm faint' }, sub)));
+    card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, h('div', { class: 'um-grid' }, list.map(userCard)))));
+    return card;
+  };
+  main.append(h('div', { class: 'bg-wrap', style: { marginTop: '18px' } },
+    group('pending', 'Waiting for first sign-in', 'mail', 'They appear in their role once they sign in', pending, false),
+    groups.map(([r, list]) => group(r, ROLE_INFO[r][0], ROLE_INFO[r][1], ROLE_INFO[r][2], list, false))));
 }
 
 async function githubCard() {
   let g;
   try { g = await api('GET', '/api/github'); } catch (e) { return h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, 'GitHub App: ' + e.message)); }
   const body = h('div', { class: 'card-b stack' });
-  const card = h('div', { class: 'card', id: 'github-app' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('git'), 'GitHub App'),
+  githubCard.last = g;
+  const card = h('div', { class: 'card', id: 'github-app-card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('git'), 'GitHub App'),
     h('div', { class: 'sub' }, 'Repository access, push-to-deploy and Sign in with GitHub, through one app that belongs to this Dockup.')),
     h('span', { class: 'badge ' + (g.connected ? 'ok' : 'mute') }, g.connected ? 'connected' : 'not connected')), body);
   const noHttps = g.https ? null : h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'Not on a public HTTPS address. '),
@@ -1751,60 +2375,153 @@ async function pageSettings() {
   const hq = new URLSearchParams(location.hash.split('?')[1] || '');
   if (hq.get('github_error')) toast(hq.get('github_error'), 'bad');
   else if (hq.get('github') === 'installed') toast('GitHub App installed: pick a repository when you create a project');
-  if (hq.toString()) history.replaceState(null, '', location.pathname + '#/settings');
+  const jump = hq.get('sec');
   let d, gcard;
   try { [d, gcard] = await Promise.all([api('GET', '/api/settings'), githubCard()]); } catch (e) { fail(e); return; }
+  const g = githubCard.last || {};
   const st = d.settings;
-  const allow = h('textarea', { class: 'inp', rows: '3', placeholder: '@company.com\nalex@partner.io', spellcheck: 'false' });
+  const allow = h('textarea', { class: 'inp', rows: '4', placeholder: '@company.com\nalex@partner.io', spellcheck: 'false' });
   allow.value = (st.allowedEmail || []).join('\n');
   const signup = h('input', { type: 'checkbox', checked: st.allowSignup });
   const role = h('select', { class: 'inp' }, [['viewer', 'Viewer'], ['operator', 'Operator']].map(([v, l]) => h('option', { value: v, selected: st.defaultRole === v }, l)));
-  const warn = [];
-  if (!boot.tls) warn.push(h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'Not served over HTTPS. '), 'Put Caddy, nginx or Traefik with TLS in front, then set DOCKUP_URL=https://… and DOCKUP_TRUST_PROXY=1.')));
-  if (d.providers.length && !d.publicUrl) warn.push(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'SSO is enabled but DOCKUP_URL is not set: callback URLs are derived from the request Host header.')));
-  const provs = [['github', 'GitHub', 'the GitHub App below, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
-  main.append(pageHeader([{ label: 'admin' }, { label: 'settings' }], 'System Settings', { sub: 'GitHub, single sign-on, sign-up policy and instance information.' }), warn, gcard,
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'SSO & OAuth providers'), h('div', { class: 'sub' }, 'Configured with environment variables on the hub (restart after changes), or through the GitHub App.'))),
-      h('div', { class: 'card-b stack' }, provs.map(([k, l, envs]) => {
-        const on = d.providers.includes(k);
-        return h('div', { class: 'flex between wrap', style: { gap: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--line-soft)' } },
-          h('div', {}, h('div', { class: 'flex' }, h('b', {}, l), h('span', { class: 'badge ' + (on ? 'ok' : 'mute') }, on ? 'enabled' : 'not configured')), h('div', { class: 'hint m' }, envs)),
-          on ? h('div', { class: 'code-box', style: { maxWidth: '520px', flex: 1 } }, h('code', {}, d.callbacks[k]), copyBtn(d.callbacks[k], 'Callback URL')) : null);
-      }))),
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('users'), 'Auto sign-up'), h('div', { class: 'sub' }, 'Let people from your organisation create their own account on first SSO sign-in.'))),
-      h('div', { class: 'card-b stack' },
-        h('label', { class: 'check' }, signup, h('div', {}, h('b', {}, 'Allow auto sign-up'), h('span', { class: 'hint' }, 'Only verified emails that match the allow-list. Without sign-up, admins invite people by email.'))),
+  const provs = [['github', 'GitHub', 'git', 'Through the GitHub App, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'globe', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'shield', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
+  // the body of the GitHub card, without its own frame
+  const ghBody = gcard.querySelector('.card-b') || gcard;
+  const items = [
+    { id: 'github-app', title: 'GitHub App', icon: 'git', sub: 'Repository access, push-to-deploy and Sign in with GitHub, through one app that belongs to this Dockup.',
+      state: () => g.connected ? (g.error ? 'warn' : 'done') : 'opt', stateText: () => g.connected ? (g.error ? 'error' : 'connected') : 'not connected',
+      summary: () => g.connected ? ((g.app && (g.app.name || g.app.slug)) || 'connected') + ' · ' + (g.installations || []).length + ' installation' + ((g.installations || []).length === 1 ? '' : 's') : 'not connected', body: [ghBody] },
+    { id: 'sso', title: 'Sign-in providers', icon: 'shield', sub: 'Configured with environment variables on the hub (restart after changes), or through the GitHub App. Which person may use which provider is set per user under Users & Roles.',
+      state: () => d.providers.length ? (d.publicUrl ? 'done' : 'warn') : 'opt', stateText: () => d.providers.length + ' of 3 on',
+      summary: () => d.providers.length ? provs.filter(([k]) => d.providers.includes(k)).map(([, l]) => l.split(' ')[0]).join(', ') : 'password only',
+      body: [d.providers.length && !d.publicUrl ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'DOCKUP_URL is not set: callback URLs are derived from the request Host header.')) : null,
+        h('div', { class: 'pc-list' }, h('div', { class: 'pc-item ok' }, h('div', { class: 'ic' }, icon('lock')), h('div', { class: 'grow' }, h('b', {}, 'Password'), h('span', {}, 'Always available; turned on per user.'))),
+          provs.map(([k, l, ic, envs]) => {
+            const on = d.providers.includes(k);
+            return h('div', { class: 'pc-item ' + (on ? 'ok' : '') }, h('div', { class: 'ic' }, icon(on ? 'check' : ic)),
+              h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, l, ' ', h('span', { class: 'badge ' + (on ? 'ok' : 'mute') }, on ? 'enabled' : 'not configured')),
+                on ? h('div', { class: 'code-box', style: { marginTop: '8px' } }, h('code', {}, d.callbacks[k]), copyBtn(d.callbacks[k], 'Callback URL')) : h('span', { class: 'm' }, envs)));
+          })),
+        h('div', { class: 'flex' }, h('a', { class: 'btn', href: '#/users' }, icon('users'), 'Choose who signs in how'))] },
+    { id: 'signup', title: 'Auto sign-up', icon: 'users', sub: 'Let people from your organisation create their own account on first SSO sign-in.',
+      state: () => st.allowSignup ? 'done' : 'opt', stateText: () => st.allowSignup ? 'on' : 'off',
+      summary: () => st.allowSignup ? (st.allowedEmail || []).length + ' rule' + ((st.allowedEmail || []).length === 1 ? '' : 's') + ' · as ' + (st.defaultRole || 'viewer') : 'off: admins invite people',
+      body: [h('label', { class: 'check' }, signup, h('div', {}, h('b', {}, 'Allow auto sign-up'), h('span', { class: 'hint' }, 'Only verified emails that match the allow-list. Without sign-up, admins add people under Users & Roles.'))),
         h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Allowed emails / domains (one per line)', allow), h('label', { class: 'f' }, 'Role for new accounts', role, h('span', { class: 'hint' }, 'Admin can never be granted automatically.'))),
         h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-          try { await api('PUT', '/api/settings', { allowSignup: signup.checked, allowedEmail: allow.value.split('\n').map((s) => s.trim()).filter(Boolean), defaultRole: role.value }); toast('Settings saved'); } catch (e) { fail(e); }
-        } }, icon('check'), 'Save sign-up policy')))),
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('info'), 'Instance')),
-      h('div', { class: 'card-b' }, h('div', { class: 'agent', style: { border: 0, padding: 0, background: 'none' } }, h('dl', { style: { maxWidth: '520px' } },
-        h('dt', {}, 'Version'), h('dd', {}, d.version), h('dt', {}, 'Public URL'), h('dd', {}, d.publicUrl || '(from request)'),
-        h('dt', {}, 'Behind trusted proxy'), h('dd', {}, d.trustProxy ? 'yes' : 'no'),
-        h('dt', {}, 'Server file access'), h('dd', {}, !d.host || !d.host.container ? h('span', { class: 'okc' }, 'all paths (runs on the host)')
-          : d.host.mounted ? h('span', { class: 'okc' }, 'host filesystem, read-only (' + d.host.root + ')')
-          : h('span', { class: 'warnc' }, 'only folders mounted into the container: add ', h('code', {}, '- /:/host:ro'), ' to its volumes so env files anywhere are found')), h('dt', {}, 'Transport'), h('dd', { class: boot.tls ? 'okc' : 'warnc' }, boot.tls ? 'HTTPS' : 'HTTP'))))));
+          const body = { allowSignup: signup.checked, allowedEmail: allow.value.split('\n').map((x) => x.trim()).filter(Boolean), defaultRole: role.value };
+          try { await api('PUT', '/api/settings', body); Object.assign(st, body); rp.refresh(); toast('Sign-up policy saved'); } catch (e) { fail(e); }
+        } }, icon('check'), 'Save sign-up policy'))] },
+    { id: 'instance', title: 'Instance', icon: 'info', sub: 'Version, address and how this hub reaches files and the network.',
+      state: () => boot.tls && d.publicUrl ? 'done' : 'warn', stateText: () => boot.tls ? (d.publicUrl ? 'HTTPS' : 'no DOCKUP_URL') : 'HTTP',
+      summary: () => d.version + ' · ' + (d.publicUrl || 'address from request').replace(/^https?:\/\//, ''),
+      body: [!boot.tls ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'Not served over HTTPS. '), 'Put Caddy, nginx or Traefik with TLS in front, then set DOCKUP_URL=https://… and DOCKUP_TRUST_PROXY=1.')) : null,
+        h('div', { class: 'in-grid' },
+          [['Version', d.version, 'box'], ['Public URL', d.publicUrl || '(from request)', 'globe'], ['Transport', boot.tls ? 'HTTPS' : 'HTTP', 'lock', boot.tls ? 'ok' : 'warn'],
+            ['Behind trusted proxy', d.trustProxy ? 'yes' : 'no', 'shield'],
+            ['Server file access', !d.host || !d.host.container ? 'all paths (runs on the host)' : d.host.mounted ? 'host filesystem, read-only (' + d.host.root + ')' : 'only folders mounted into the container', 'file',
+              d.host && d.host.container && !d.host.mounted ? 'warn' : 'ok']].map(([k, v, ic, tone]) =>
+            h('div', { class: 'in-cell' + (tone ? ' ' + tone : '') }, h('span', { class: 'in-k' }, icon(ic), k), h('b', { class: 'm' }, v)))),
+        d.host && d.host.container && !d.host.mounted ? h('div', { class: 'hint' }, 'Add ', h('code', {}, '- /:/host:ro'), ' to the container\'s volumes so env files anywhere on the server are found.') : null] },
+  ];
+  const rp = railPage(items, { base: '#/settings' });
+  main.append(pageHeader([{ label: 'admin' }, { label: 'settings' }], 'System Settings', { sub: 'GitHub, sign-in providers, sign-up policy and instance information.' }), rp.el);
+  rp.open(jump && items.some((x) => x.id === jump) ? jump : items[0].id);
 }
 
+// Audit log: grouped by user, operation or day, like Builds & Logs. Each
+// group is a collapsible card with its own summary; the column a group is
+// keyed on is left out of its table.
+const AUDIT_OPS = {
+  login: ['Sign-in', 'lock'], setup: ['Sign-in', 'lock'], session: ['Sessions', 'user'], user: ['Users', 'users'], token: ['API tokens', 'key'],
+  build: ['Builds', 'terminal'], project: ['Projects', 'folder'], server: ['Servers', 'server'], credential: ['Credentials', 'key'],
+  github: ['GitHub', 'git'], settings: ['Settings', 'sliders'],
+};
+const opOf = (a) => (AUDIT_OPS[a.split('.')[0]] || [a.split('.')[0]])[0];
+const AUDIT_GROUPS = [['user', 'User', 'user'], ['op', 'Operation', 'activity'], ['day', 'Day', 'clock'], ['none', 'None', 'list']];
+let auditGroup = (() => { try { return localStorage.getItem('dockup-audit-group') || 'user'; } catch (e) { return 'user'; } })();
+const auditClosed = new Set(), auditOpenAll = new Set();
 async function pageAudit() {
   const main = shell('audit'); if (adminOnly(main)) return;
-  const slot = h('div');
-  const q = h('input', { class: 'inp', placeholder: 'Search actor, action, target, IP…' });
-  let t = null;
+  const slot = h('div', { class: 'bg-wrap au' }), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  const q = h('input', { class: 'inp', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
+  let t = null, list = [], op = '';
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   const exp = h('a', { class: 'btn', href: '/api/audit?format=csv' }, icon('download'), 'Export CSV');
-  main.append(pageHeader([{ label: 'admin' }, { label: 'audit' }], 'Security & Audit Log', { sub: 'Who did what, when and from where. Keeps the latest 5,000 events.', actions: [exp] }), h('div', { class: 'filters' }, q), slot);
+  main.append(pageHeader([{ label: 'admin' }, { label: 'audit' }], 'Security & Audit Log', { sub: 'Who did what, when and from where. Keeps the latest 5,000 events.', actions: [exp] }),
+    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, q), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
+    chips, slot);
+  // pink: denied, failed or destructive; indigo: sign-in; green: builds
   const color = (a) => /failed|denied|delete|revoke|rotate/.test(a) ? 'bad' : /login|setup/.test(a) ? 'run' : /build/.test(a) ? 'ok' : 'mute';
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const dayLabel = (k) => {
+    if (k === dayKey(Date.now())) return 'Today';
+    if (k === dayKey(Date.now() - 864e5)) return 'Yesterday';
+    const [y, m, d] = k.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
+  };
+  const keyOf = (a) => auditGroup === 'user' ? (a.user || 'system') : auditGroup === 'op' ? opOf(a.action) : auditGroup === 'day' ? dayKey(a.time) : 'all';
+  const table = (rows) => {
+    const showU = auditGroup !== 'user';
+    return h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, auditGroup === 'day' ? 'Time' : 'When'), showU ? h('th', {}, 'Actor') : null, h('th', {}, 'Action'), h('th', {}, 'Target'), h('th', {}, 'IP address'))),
+      h('tbody', {}, rows.map((a) => h('tr', {},
+        h('td', { class: 'm mute', title: new Date(a.time).toLocaleString() }, auditGroup === 'day' ? new Date(a.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ago(a.time)),
+        showU ? h('td', { class: 'm' }, a.user) : null,
+        h('td', {}, h('span', { class: 'badge ' + color(a.action) }, a.action.replace(/\./g, '_'))),
+        h('td', { class: 'm', title: a.target || '' }, a.target || '–'), h('td', { class: 'm mute' }, a.ip || '–')))));
+  };
+  const draw = () => {
+    // operation chips filter the list; their counts follow the search
+    const ops = [...new Set(list.map((a) => opOf(a.action)))].sort();
+    if (op && !ops.includes(op)) op = '';
+    clear(chips).append([''].concat(ops).map((o) => h('button', { type: 'button', class: 'pc-chip' + (op === o ? ' on' : ''), onclick: () => { op = o; draw(); } },
+      o ? icon((Object.values(AUDIT_OPS).find(([l]) => l === o) || [0, 'list'])[1]) : null, o || 'All', h('span', {}, o ? list.filter((a) => opOf(a.action) === o).length : list.length))));
+    clear(groupSeg).append(AUDIT_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: auditGroup === k ? 'on' : '',
+      onclick: () => { auditGroup = k; try { localStorage.setItem('dockup-audit-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
+    const rows = list.filter((a) => !op || opOf(a.action) === op);
+    if (!rows.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('list', 'No events', q.value || op ? 'Nothing matches.' : 'Actions are recorded here.'))); return; }
+    if (auditGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(rows))); return; }
+    const groups = new Map();
+    for (const a of rows) { const k = keyOf(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
+    let keys = [...groups.keys()];
+    if (auditGroup === 'day') keys.sort().reverse();
+    else keys.sort((a, b) => new Date(groups.get(b)[0].time) - new Date(groups.get(a)[0].time)); // most recently active first
+    clear(slot).append(keys.map((k) => {
+      const g = groups.get(k), id = auditGroup + ':' + k;
+      const bad = g.filter((a) => color(a.action) === 'bad').length;
+      const fails = g.filter((a) => /login\.(failed|denied)/.test(a.action)).length;
+      const others = auditGroup === 'user' ? new Set(g.map((a) => opOf(a.action))) : new Set(g.map((a) => a.user));
+      const ips = new Set(g.map((a) => a.ip).filter(Boolean));
+      const closed = auditClosed.has(id);
+      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (fails ? ' has-bad' : '') });
+      const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
+        const now = !card.classList.contains('closed');
+        card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
+        if (now) auditClosed.add(id); else auditClosed.delete(id);
+      } },
+        icon('down', 'bg-chev'),
+        h('span', { class: 'bg-title' },
+          auditGroup === 'user' ? h('span', { class: 'avatar sm' }, (k[0] || '?').toUpperCase()) : auditGroup === 'op' ? icon((Object.values(AUDIT_OPS).find(([l]) => l === k) || [0, 'list'])[1]) : null,
+          h('b', {}, auditGroup === 'day' ? dayLabel(k) : k), h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' event' : ' events'))),
+        h('span', { class: 'bg-stats' },
+          fails ? h('span', { class: 'badge bad', title: 'Failed or denied sign-ins' }, fails + ' failed sign-in' + (fails > 1 ? 's' : '')) : null,
+          bad - fails > 0 ? h('span', { class: 'badge warn', title: 'Deletes, revokes and rotations' }, (bad - fails) + ' sensitive') : null,
+          h('span', { class: 'badge mute' }, others.size + (auditGroup === 'user' ? (others.size === 1 ? ' operation' : ' operations') : (others.size === 1 ? ' person' : ' people'))),
+          ips.size ? h('span', { class: 'm faint', title: [...ips].join(', ') }, ips.size + ' IP' + (ips.size > 1 ? 's' : '')) : null,
+          h('span', { class: 'm faint', title: new Date(g[0].time).toLocaleString() }, '· latest ' + ago(g[0].time))));
+      const all = auditOpenAll.has(id), cut = !all && g.length > 8;
+      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 8) : g),
+        g.length > 8 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (all) auditOpenAll.delete(id); else auditOpenAll.add(id); draw(); } },
+          all ? 'Show the latest 8' : 'Show all ' + g.length + ' events', icon(all ? 'down' : 'right')) : null)));
+      return card;
+    }));
+  };
   async function load() {
     try {
-      const list = await api('GET', '/api/audit?q=' + encodeURIComponent(q.value.trim()));
+      list = await api('GET', '/api/audit?q=' + encodeURIComponent(q.value.trim()));
       exp.href = '/api/audit?format=csv&q=' + encodeURIComponent(q.value.trim());
-      clear(slot).append(h('div', { class: 'tbl-wrap' }, list.length ? h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Timestamp'), h('th', {}, 'Actor'), h('th', {}, 'Action'), h('th', {}, 'Target'), h('th', {}, 'IP address'))),
-        h('tbody', {}, list.map((a) => h('tr', {}, h('td', { class: 'm mute nowrap' }, new Date(a.time).toLocaleString()), h('td', { class: 'm' }, a.user),
-          h('td', {}, h('span', { class: 'badge ' + color(a.action) }, a.action.replace(/\./g, '_'))), h('td', { class: 'm ellip', style: { maxWidth: '360px' } }, a.target || '–'), h('td', { class: 'm mute' }, a.ip || '–')))))
-        : emptyState('list', 'No events', q.value ? 'Nothing matches.' : 'Actions are recorded here.')));
+      draw();
     } catch (e) { fail(e); }
   }
   await load();
@@ -1816,7 +2533,13 @@ async function pageAudit() {
 async function pageAccount() {
   const main = shell('account');
   const u = boot.user;
-  const [sessions, tokens] = await Promise.all([api('GET', '/api/me/sessions').catch(() => []), api('GET', '/api/tokens').catch(() => [])]);
+  const [sessions, tokens, meInfo] = await Promise.all([api('GET', '/api/me/sessions').catch(() => []), api('GET', '/api/tokens').catch(() => []), api('GET', '/api/me').catch(() => ({}))]);
+  const aq = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (aq.get('link_error')) toast(aq.get('link_error'), 'bad');
+  else if (aq.get('linked')) toast(((boot.providers.find((x) => x.id === aq.get('linked')) || {}).name || aq.get('linked')) + ' is now linked to your account');
+  if (aq.toString()) history.replaceState(null, '', location.pathname + '#/account');
+  const sig = (meInfo.signIn || []).filter((m) => m.allowed || m.ready);
+  const pwOn = sig.some((m) => m.id === 'password' && m.allowed && m.ready);
   const cur = h('input', { class: 'inp', type: 'password', autocomplete: 'current-password' });
   const nw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
   const nw2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
@@ -1834,15 +2557,21 @@ async function pageAccount() {
   main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, password, active sessions and API tokens.' }),
     h('div', { class: 'grid g2', style: { alignItems: 'start' } },
       h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }, initials(u)),
-        h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + u.role }, u.role), h('span', { class: 'tag' }, u.provider === 'local' ? 'password sign-in' : u.provider + ' sign-in'))))),
-      u.provider === 'local' ? h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('lock'), 'Change password')),
+        h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + u.role }, u.role)))),
+        h('div', { class: 'um-sec', style: { marginTop: '16px' } }, h('span', { class: 'um-lbl' }, 'Ways to sign in'),
+          h('div', { class: 'pc-list' }, sig.map((m) => h('div', { class: 'pc-item ' + (!m.allowed ? '' : m.ready ? 'ok' : 'warn') },
+            h('div', { class: 'ic' }, icon(m.ready && m.allowed ? 'check' : methodIcon(m.id))),
+            h('div', { class: 'grow' }, h('b', {}, m.label), h('span', {}, !m.allowed ? 'Turned off by an admin' : m.id === 'password' ? (m.ready ? 'Password set' : 'No password yet: ask an admin to set one') : m.ready ? 'Linked to your account' : 'Allowed, not linked yet')),
+            m.allowed && !m.ready && m.id !== 'password' && m.configured ? h('a', { class: 'btn sm primary', href: '/auth/' + m.id + '/login?link=1' }, icon('plus'), 'Link ' + m.label) : null))),
+          h('div', { class: 'hint' }, 'An admin chooses which ways you may sign in, under Users & Roles.'))),
+      pwOn ? h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('lock'), 'Change password')),
         h('form', { class: 'card-b stack', onsubmit: async (e) => {
           e.preventDefault();
           if (nw.value !== nw2.value) return toast('New passwords do not match', 'bad');
           try { await api('PUT', '/api/me/password', { current: cur.value, new: nw.value }); toast('Password changed: other sessions were signed out'); cur.value = nw.value = nw2.value = ''; } catch (x) { fail(x); }
         } }, h('label', { class: 'f' }, 'Current password', cur), h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', nw), h('label', { class: 'f' }, 'Confirm', nw2)),
         h('div', {}, h('button', { class: 'btn primary', type: 'submit' }, 'Update password'))))
-        : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in with ' + u.provider + '. Password and MFA are managed there.'))),
+        : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in through ' + (sig.filter((m) => m.allowed && m.ready).map((m) => m.label).join(' or ') || 'a provider') + '. Password and MFA are managed there.'))),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'), h('div', { class: 'sub' }, 'Browsers signed in to your account.')),
       sessions.length > 1 ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { const r = await api('DELETE', '/api/me/sessions/others'); toast(r.revoked + ' session(s) signed out'); route(); } catch (e) { fail(e); } } }, 'Sign out other sessions') : null),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP'), h('th', {}, 'Signed in'), h('th', {}, 'Last active'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
@@ -2168,6 +2897,382 @@ async function pageWelcome(step) {
 }
 
 // =====================================================================
+//  guide & tutorial
+// =====================================================================
+// Small builders for documentation pages. Text supports `code` and **bold**.
+const md = (t) => richBold(t);
+const dP = (t) => h('p', {}, md(t));
+const dList = (items) => h('ul', { class: 'doc-list' }, items.map((t) => h('li', {}, md(t))));
+const dSteps = (items) => h('ol', { class: 'doc-steps' }, items.map((t) => h('li', {}, Array.isArray(t) ? [h('b', { class: 'st-t' }, md(t[0])), h('div', {}, md(t[1]))] : md(t))));
+const dCode = (label, text) => h('div', { class: 'doc-code' }, h('div', { class: 'doc-code-h' }, h('span', {}, label), copyBtn(text, label)), h('pre', { class: 'code' }, text));
+const dNote = (kind, t) => h('div', { class: 'callout' + (kind ? ' ' + kind : '') }, icon(kind === 'info' ? 'info' : kind === 'bad' ? 'alert' : 'shield'), h('div', {}, md(t)));
+const dTable = (head, rows) => h('div', { class: 'tbl-wrap' }, h('table', { class: 'doc-tbl' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))),
+  h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, md(c))))))));
+const dH = (t) => h('h3', { class: 'doc-h3' }, t);
+
+const SAMPLE_COMPOSE = `services:
+  web:
+    build: .                      # or: image: ghcr.io/acme/web:1.4.2
+    restart: unless-stopped
+    env_file: .env                # Dockup writes .env for git projects
+    ports:
+      - "\${WEB_PORT:-8080}:8080"
+    volumes:
+      - ./conf/firebase.json:/code/conf/firebase.json:ro   # a required file
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 10s
+    depends_on: [db]
+
+  db:
+    image: postgres:16            # pin versions, never :latest in production
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: \${DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+volumes:
+  db-data:`;
+const SAMPLE_ENV = `# Server .env file or Dockup's encrypted variables
+WEB_PORT=8080
+DB_PASSWORD=change-me
+# only if your code reads a file's location from a variable (any name it uses):
+GOOGLE_APPLICATION_CREDENTIALS=/code/conf/firebase.json`;
+const SAMPLE_GITIGNORE = `.env
+secrets/
+*.pem`;
+
+const READY = [
+  ['compose', 'The compose file is committed and runs with `docker compose up` on a clean machine'],
+  ['secrets', 'No secrets in the repository: values are in a server .env file, encrypted variables or required files'],
+  ['pinned', 'Images are pinned to versions (no `:latest` for production services)'],
+  ['data', 'Persistent data lives in named volumes or host paths that are backed up'],
+  ['health', 'A health check URL is set, so a broken release fails the deploy'],
+  ['check', 'The pre-deploy check shows no problems'],
+  ['first', 'The first deploy succeeded and the app answers'],
+  ['auto', 'Deploys are automated: webhook, GitHub App or schedule'],
+  ['notify', 'Failure notifications go to Slack, Discord or a webhook'],
+  ['rollback', 'A rollback has been tried once, so the team knows how'],
+  ['https', 'Dockup is behind HTTPS and `DOCKUP_URL` is set'],
+  ['backup', 'Dockup\'s data folder is backed up, including `secret.key`'],
+];
+
+// dCards: small tone cards for side-by-side ideas. tone carries meaning as
+// everywhere else: ok, bad, warn, info, live, or none.
+const dCards = (items) => h('div', { class: 'doc-cards' }, items.map(([ic, t, d, tone]) =>
+  h('div', { class: 'doc-card' + (tone ? ' tone-' + tone : '') }, h('span', { class: 'ic' }, icon(ic)), h('b', {}, t), h('div', {}, md(d)))));
+
+// Animated diagrams. Each one is a short sequence driven by one step clock
+// (seq): step k marks the parts with data-s <= k as "on", holds the finished
+// picture, then starts over, so every loop stays in order. The clock only
+// runs while the diagram is on screen; reduced-motion users see the end state.
+function seq(el, total, opts) {
+  el._seq = Object.assign({ total, dt: 750, hold: 4, step: null }, opts || {});
+  return el;
+}
+const ANIM = {
+  // the path one deploy takes, lighting each stage in turn
+  pipeline() {
+    const st = ['Checkout', 'Prepare', 'Pre hook', 'Pull', 'Compose up', 'Health', 'Post hook'];
+    const token = h('span', { class: 'an-token' });
+    const el = h('div', { class: 'anim an-pipe', style: { '--n': st.length } },
+      h('div', { class: 'an-pipe-row' }, st.map((x, i) => h('div', { class: 'an-st', dataset: { s: i + 1 } }, h('i', {}, icon('check')), h('span', {}, x))),
+        h('div', { class: 'an-st live', dataset: { s: st.length + 1 } }, h('i', {}, icon('rocket')), h('span', {}, 'Live'))),
+      h('div', { class: 'an-track' }, token),
+      h('div', { class: 'an-cap' }, 'One deploy: every stage must pass before the next starts. A failure stops the run where it happened.'));
+    return seq(el, st.length + 1, { dt: 700, step: (k, n) => { token.style.left = Math.min(1, k / n) * 100 + '%'; token.classList.toggle('on', k > 0); } });
+  },
+  // agents dial out to the hub; jobs flow down, logs flow back
+  agent() {
+    const el = h('div', { class: 'anim an-agent' },
+      h('div', { class: 'an-box hub' }, icon('grid'), h('b', {}, 'Hub'), h('span', {}, 'this web app')),
+      h('div', { class: 'an-wire' },
+        h('div', { class: 'an-lane', dataset: { s: 1 } }, h('span', { class: 'an-pkt dial left' }), h('em', {}, '1. the agent connects out')),
+        h('div', { class: 'an-lane', dataset: { s: 2 } }, h('span', { class: 'an-pkt job right' }, 'job'), h('em', {}, '2. a deploy job goes down')),
+        h('div', { class: 'an-lane', dataset: { s: 4 } }, h('span', { class: 'an-pkt log left' }, 'log'), h('em', {}, '4. live log and result come back'))),
+      h('div', { class: 'an-box srv' }, icon('server'), h('b', {}, 'Server'), h('span', {}, 'agent + Docker'),
+        h('div', { class: 'an-ctr', dataset: { s: 3 } }, h('i'), h('i'), h('i')), h('em', { class: 'an-ctr-t', dataset: { s: 3 } }, '3. containers start')),
+      h('div', { class: 'an-cap' }, 'No inbound ports on your servers: the agent opens the connection, the hub sends work down it.'));
+    return seq(el, 4, { dt: 1300, hold: 2 });
+  },
+  // a failed release and the way back
+  rollback() {
+    const c = [['#13', 'ok', 'passed'], ['#14', 'ok', 'passed'], ['#15', 'ok', 'passed'], ['#16', 'bad', 'failed'], ['#17', 'back', 'rollback of #15']];
+    const live = h('div', { class: 'an-live' }, icon('rocket'), 'live');
+    const el = h('div', { class: 'anim an-roll' },
+      h('div', { class: 'an-line' }, c.map(([n, t, l], i) => h('div', { class: 'an-c ' + t, dataset: { s: i === 4 ? 6 : i + 1 } }, h('i'), h('b', {}, n), h('span', {}, l)))),
+      h('div', { class: 'an-arc', dataset: { s: 5 } }), live,
+      h('div', { class: 'an-cap' }, '#16 failed, so production keeps running #15. "Roll back to #15" redeploys that exact commit as a new build, #17.'));
+    // where "live" sits after each step: the newest passed build
+    const at = [null, 0, 1, 2, 2, 2, 4];
+    return seq(el, 6, { dt: 1000, hold: 3, step: (k) => { const x = at[Math.min(k, 6)]; live.classList.toggle('on', x !== null); if (x !== null) live.style.left = (10 + x * 20) + '%'; } });
+  },
+  // how the stage view fills in, build by build
+  stages() {
+    const rows = [['#9', 'ok', [1, 1, 1, 1, 1]], ['#8', 'bad', [1, 1, 1, 2, 0]], ['#7', 'ok', [1, 1, 3, 1, 1]]];
+    let n = 0;
+    const el = h('div', { class: 'anim an-sv' },
+      h('div', { class: 'an-sv-g' }, h('span'), ['Checkout', 'Pull', 'Up', 'Health', 'Post'].map((x) => h('span', { class: 'hd' }, x)),
+        rows.slice().reverse().map(([b, t, cells]) => { // oldest build first in time, shown newest on top
+          const start = n; n += 6;
+          return { b, t, cells, start };
+        }).reverse().map(({ b, t, cells, start }) => [h('span', { class: 'bn ' + t, dataset: { s: start + 1 } }, b),
+          cells.map((c, i) => h('span', { class: 'cl ' + ['none', 'ok', 'bad', 'slow'][c], dataset: { s: start + 2 + i } }, c === 2 ? 'failed' : c === 3 ? 'slow' : ''))])),
+      h('div', { class: 'an-cap' }, 'Rows are builds (newest on top), columns are stages. Green passed, deeper green "slow" took much longer than usual, pink failed, empty was never reached.'));
+    return seq(el, n, { dt: 260, hold: 10 });
+  },
+  // the colour language
+  colors() {
+    return dCards([['check', 'Green', 'Healthy. Passed. Nothing to do.', 'ok'], ['alert', 'Pink', 'Failing **now**. Look here first.', 'bad'],
+      ['clock', 'Yellow', 'Needs attention soon: a server offline, a low pass rate.', 'warn'], ['activity', 'Indigo', 'Running, or plain information.', 'info'],
+      ['grid', 'Lime', 'Where you are in the sidebar.', 'live']]);
+  },
+};
+// run each diagram's step clock while it is on screen
+function playWhenSeen(root) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const set = (el, k) => {
+    const q = el._seq;
+    el.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s <= k));
+    if (q.step) q.step(k, q.total);
+  };
+  const timers = new Map();
+  const start = (el) => {
+    if (timers.has(el)) return;
+    let k = 0;
+    set(el, 0);
+    timers.set(el, setInterval(() => { k = k >= el._seq.total + el._seq.hold ? 0 : k + 1; set(el, Math.min(k, el._seq.total)); }, el._seq.dt));
+  };
+  const stop = (el) => { clearInterval(timers.get(el)); timers.delete(el); };
+  const all = [...root.querySelectorAll('.anim')].filter((a) => a._seq);
+  if (reduce || !('IntersectionObserver' in window)) { all.forEach((a) => set(a, a._seq.total)); return; }
+  const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? start(e.target) : stop(e.target))), { threshold: 0.3 });
+  all.forEach((a) => { set(a, a._seq.total); io.observe(a); });
+  onCleanup(() => { io.disconnect(); timers.forEach((t) => clearInterval(t)); timers.clear(); });
+}
+
+const GUIDE = [
+  { id: 'overview', title: 'How Dockup works', icon: 'activity', lead: 'Four ideas, and the path every deploy takes.', body: () => [
+    dCards([
+      ['grid', 'Hub', 'This web app. It stores projects, runs the queue and keeps every build log.', 'info'],
+      ['server', 'Server', 'A machine with Docker that runs stacks: the hub\'s own, or a remote one running the Dockup agent.', null],
+      ['folder', 'Project', 'One Docker Compose stack on one server, from a git repository or a folder on the server.', null],
+      ['terminal', 'Build', 'One run of an action on a project (deploy, restart, pull, stop, down, rollback), with its own log.', null],
+    ]),
+    dH('How the hub and your servers talk'),
+    ANIM.agent(),
+    dH('What a deploy does'),
+    ANIM.pipeline(),
+    dP('Each stage is folded in the build console, with secrets masked. If a stage fails, the deploy stops there and the console explains the most likely fix.'),
+    dH('Who can do what'),
+    dCards([
+      ['eye', 'Viewer', 'See projects, builds and logs.', null],
+      ['rocket', 'Operator', 'Everything a viewer can, plus deploy, restart, stop and roll back to an earlier successful commit.', null],
+      ['shield', 'Admin', 'Everything, including project settings, credentials, servers, users and system settings. Hooks and compose files run with full privileges, so only admins edit projects.', null],
+    ]),
+  ] },
+  { id: 'screens', title: 'Find your way around', icon: 'grid', lead: 'Where everything lives, and how to read the colours.', body: () => [
+    dH('Colour means status'),
+    ANIM.colors(),
+    dP('Big coloured cards are reserved for headline numbers; tables, logs and forms stay calm. A failure only turns a card pink while it is still the latest result: once a later build passes, the card says **Fixed since**.'),
+    dH('The sidebar'),
+    dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
+    dTable(['Section', 'Inside'], [
+      ['**Dashboard**', '**Overview**: headline cards and every project as a card. **Activity**: the live build queue and the latest deployments.'],
+      ['**Projects**', 'All projects as cards, filtered by folder chips; then each project by name, and New project.'],
+      ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running and Failed shortcuts.'],
+      ['**Servers**', 'The hub and every agent, and Add server.'],
+      ['**System Settings**', 'GitHub App, SSO providers, auto sign-up and instance information.'],
+    ]),
+    dH('A project page'),
+    dCards([
+      ['grid', 'Overview', 'Last good build, whether it is failing now, stack health, average time, and the latest stage view.', null],
+      ['columns', 'Stage view', 'The pipeline grid: one row per build, one column per stage.', null],
+      ['history', 'Build control', 'Every build with its console, re-run and roll back.', null],
+      ['box', 'Configuration', 'The settings, read-only, with an Edit link per section for admins.', null],
+    ]),
+    dH('Reading the stage view'),
+    ANIM.stages(),
+  ] },
+  { id: 'prepare', n: 1, title: 'Prepare your repository', icon: 'git', lead: 'A stack that deploys cleanly anywhere is the whole trick. Do this before you open Dockup.', body: () => [
+    dList([
+      '**Commit a compose file**: `compose.yaml` or `docker-compose.yml` at the repository root, or anywhere you then point Dockup to.',
+      '**Keep secrets out of git.** Refer to them as `${VARIABLES}` and give the values to Dockup (step 4). Add `.env` to `.gitignore`.',
+      '**Pin image versions** (`postgres:16`, `ghcr.io/acme/web:1.4.2`). `:latest` changes under you and makes rollbacks meaningless.',
+      '**Store data in named volumes** (or host paths you back up). Containers are recreated on every deploy.',
+      '**Add a health endpoint** such as `/healthz` that answers 200 only when the app really works.',
+      '**Use relative paths** for bind mounts and build contexts: they are resolved from the compose file\'s folder.',
+      'Set `restart: unless-stopped`, so services come back after a server reboot.',
+    ]),
+    dCode('compose.yaml (example)', SAMPLE_COMPOSE),
+    dCode('.gitignore', SAMPLE_GITIGNORE),
+    dNote('info', 'Test it once on any machine: `docker compose config` must print the stack without errors, and `docker compose up` must start it from a fresh clone.'),
+  ] },
+  { id: 'server', n: 2, title: 'Pick the server', icon: 'server', lead: 'Where the stack will run.', body: () => [
+    dList([
+      '**This server**: works when the hub can reach Docker (the `/var/run/docker.sock` socket, or Docker installed for the .deb).',
+      '**Another server**: open **Servers → Add server**, copy the install command and run it there. The agent appears online within seconds; it needs Docker with the compose plugin, and no inbound ports.',
+    ]),
+    dNote('', 'When Dockup itself runs in a container, any folder it must use on the host (compose folders, checkout folders) has to be mounted **at the same path inside and outside** the container, for example `- /opt/stacks:/opt/stacks`. Compose hands absolute paths to the host\'s Docker daemon.'),
+  ] },
+  { id: 'source', n: 3, title: 'Connect the source', icon: 'folder', lead: 'Projects → New compose project → General and Source & Compose.', body: () => [
+    dTable(['Choose', 'When', 'Dockup will'], [
+      ['**Git repository**', 'The stack lives in git (recommended).', 'Clone it, check out the branch on every deploy and record the commit, so you can roll back.'],
+      ['**Compose path on server**', 'The stack is a folder you manage on the server.', 'Run compose in that folder as it is. No commits, so no rollback.'],
+    ]),
+    dH('Git access'),
+    dList([
+      '**Public repository**: nothing to set up.',
+      '**GitHub**: connect the **GitHub App** under System Settings, install it on the repositories, then pick the repository from the list. Dockup uses short-lived tokens limited to that repository, and pushes deploy without a webhook.',
+      '**Any other host**: add a credential under **Credentials**: a token for `https://` URLs, or a deploy key (SSH private key) for `git@` URLs. Never put a token in the URL.',
+    ]),
+    dNote('', 'Code is only fetched over **https://** or **SSH**. Plain `http://` and `git://` repositories are refused, because anyone on the way could change the code you deploy. On a closed network, `DOCKUP_ALLOW_INSECURE=1` lifts this.'),
+    dH('The other fields'),
+    dList([
+      '**Branch**: what gets deployed, usually `main` or `production`.',
+      '**Compose file**: leave it on auto for a root `compose.yaml`; otherwise give the path from the repository root, such as `deploy/docker-compose.prod.yml`. The pre-deploy check lists the compose files it finds, ready to pick.',
+      '**Checkout folder** (optional): where the repository is cloned on the server. Empty uses Dockup\'s data folder. A chosen folder must be new or empty.',
+      '**Name**: also decides the Compose project name, fixed when the project is created. Renaming later never orphans the running containers; two projects whose names would give the same Compose name on one server are refused.',
+    ]),
+  ] },
+  { id: 'env', n: 4, title: 'Environment, secrets & files', icon: 'key', lead: 'Configuration Dockup supplies at deploy time, so nothing secret sits in git.', body: () => [
+    dTable(['Mechanism', 'Use it for', 'How it reaches the stack'], [
+      ['**Server .env file**', 'Values already kept in a file on the server.', 'Fills `${VARS}` in the compose file. For git projects it is also written as `.env` beside the compose file during the run, for `env_file: .env`.'],
+      ['**Encrypted variables**', 'Secrets and settings you manage in Dockup.', 'Stored encrypted (AES-256-GCM); added after the server file, so they win. Masked in logs.'],
+      ['**Deploy parameters**', 'Values chosen per deploy, such as `RUN_MIGRATIONS=yes`.', 'Asked on "Deploy with parameters" and exported as environment variables. Mark secret ones as secret.'],
+      ['**Required files**', 'Files: a service-account `.json`, a TLS `.pem`, a license.', 'Copied from the server path to a path beside the compose file before every deploy, and kept for the containers.'],
+    ]),
+    dCode('.env (example)', SAMPLE_ENV),
+    dH('Using a required file'),
+    dSteps([
+      ['Put the file on the server', 'For example `/etc/dockup/app/firebase.json`, readable by Dockup.'],
+      ['Mount it in the compose file, as usual', '`- ./conf/firebase.json:/code/conf/firebase.json:ro`. The left side is relative to the compose file; the right side is wherever your app looks.'],
+      ['Add it under Required files', 'Server path `/etc/dockup/app/firebase.json`, destination `conf/firebase.json`: the left side of that volume line. Dockup puts the file exactly there before every deploy, so the compose file needs no change and no variable.'],
+      ['Need the path in .env?', 'The Required files panel shows it, ready to copy: `./conf/firebase.json`, relative to the compose file. Use it as the value of whichever variable your compose file reads (for example in a volume line). If your app itself reads the location, give it the path **inside** the container (`/code/conf/firebase.json`).'],
+    ]),
+    dNote('info', 'A container sees a file only once it is mounted with a volume line. The destination uses the same base as compose\'s `./` paths: the compose file\'s folder.'),
+  ] },
+  { id: 'lifecycle', n: 5, title: 'Health check & hooks', icon: 'shield', lead: 'Build Steps & Lifecycle: make a bad release fail loudly instead of quietly.', body: () => [
+    dList([
+      '**Health check URL**: polled after deploy, rollback and restart until it answers below 400, for up to the timeout (60 seconds by default). If it never does, the build fails and you are notified.',
+      '**Pre-deploy command**: runs in the compose folder before images are pulled and built; a failure stops the deploy. Good for backups or migrations that must run first.',
+      '**Post-deploy command**: runs after a successful deploy, for example `docker image prune -f`.',
+      '**Pull images before deploy** fetches newer images for services with an `image:`; **Build without cache** rebuilds from scratch.',
+    ]),
+    dNote('', 'When Dockup runs in a container, `localhost` is Dockup, not your app. Use the server\'s address or the published port, for example `http://172.17.0.1:8080/healthz`.'),
+  ] },
+  { id: 'deploy', n: 6, title: 'Check, then deploy', icon: 'rocket', lead: 'Catch mistakes before they cost a failed deploy.', body: () => [
+    dSteps([
+      ['Run the pre-deploy check', 'In the project form, click **Check configuration**. It tests the server, repository access and branch, the compose file, env file and required files, and offers one-click fixes. Nothing is deployed.'],
+      ['Create the project', 'Fix anything marked as a problem, then **Create project**.'],
+      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; **Dashboard → Activity** shows it live too.'],
+      ['Confirm', 'Open the app. The project page shows the commit that is live, its duration and the health result.'],
+    ]),
+    ANIM.pipeline(),
+    dNote('info', 'If a deploy fails, open its console: the failing stage is expanded, and a hint under the error says what to change. **Check configuration** on that page re-runs the check with your current settings.'),
+  ] },
+  { id: 'automate', n: 7, title: 'Automate deploys', icon: 'webhook', lead: 'Deploy on push, on a schedule, or from CI.', body: () => [
+    dH('Webhook from your git host'),
+    dSteps([
+      ['Copy the URL and secret', 'Project → **Webhook** tab: Payload URL and Secret.'],
+      ['GitHub or Gitea', 'Repository Settings → Webhooks → Add webhook. Content type `application/json`, the secret, and "Just the push event". Dockup verifies the HMAC-SHA256 signature.'],
+      ['GitLab', 'Settings → Webhooks. Put the secret in **Secret token** and tick Push events.'],
+      ['Push', 'Only pushes to the project\'s branch deploy. Repositories connected through the GitHub App need no webhook at all.'],
+    ]),
+    dH('Schedule'),
+    dP('Triggers & Scheduling → **Schedule**, in cron format (`0 3 * * *` is every day at 03:00 server time). Tick **Poll git** to deploy only when the branch has new commits.'),
+    dH('From CI or scripts'),
+    dCode('API trigger', 'curl -X POST -H "Authorization: Bearer dk_YOUR_TOKEN" -H "Content-Type: application/json" \\\n  -d \'{"action":"deploy"}\' ' + location.origin + '/api/projects/PROJECT_ID/builds'),
+    dP('Create the token under **Account → API tokens**. Actions: `deploy`, `restart`, `pull`, `stop`, `down`, and `rollback` with `"commit"`.'),
+  ] },
+  { id: 'operate', n: 8, title: 'Operate day to day', icon: 'terminal', lead: 'What the actions do, and staying informed.', body: () => [
+    dH('When a deploy fails'),
+    ANIM.rollback(),
+    dP('A failed build\'s page leads with **Roll back to #N**, the last commit that deployed successfully, as long as the failure is still the latest result. You can only roll back to commits this project already deployed successfully, so nobody can ship an unreviewed branch this way.'),
+    dH('The actions'),
+    dTable(['Action', 'What happens'], [
+      ['**Deploy**', 'Checkout, build and `docker compose up -d`, then the health check and hooks.'],
+      ['**Roll back**', 'Redeploys the commit of an earlier successful build (Build control → Rollback here). The branch is not changed; the next normal deploy returns to its head.'],
+      ['**Restart**', 'Restarts the running containers without rebuilding, then runs the health check.'],
+      ['**Pull**', 'Fetches newer images.'],
+      ['**Stop / Down**', 'Stop keeps the containers; Down removes them (volumes are kept).'],
+    ]),
+    dList([
+      '**Notifications**: Retention & Alerts → paste Slack, Discord or any JSON webhook URLs, and choose every build, failures only, or status changes.',
+      '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
+      '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
+      '**History**: keep 50 builds per project by default; older logs are removed.',
+      '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
+    ]),
+  ] },
+  { id: 'ready', title: 'Readiness checklist', icon: 'check', lead: 'Tick these off before you call a project production ready. Your ticks are saved in this browser.', body: () => {
+    let st = {};
+    try { st = JSON.parse(localStorage.getItem('dockup.guide.ready') || '{}'); } catch (e) { st = {}; }
+    const count = h('b');
+    const bar = h('i');
+    const upd = () => { const n = READY.filter(([k]) => st[k]).length; count.textContent = n + ' of ' + READY.length; bar.style.width = Math.round(n / READY.length * 100) + '%'; };
+    const list = h('div', { class: 'doc-ready' }, READY.map(([k, t]) => {
+      const el = h('input', { type: 'checkbox', checked: !!st[k] });
+      el.addEventListener('change', () => { st[k] = el.checked; localStorage.setItem('dockup.guide.ready', JSON.stringify(st)); upd(); });
+      return h('label', { class: 'check' }, el, h('div', {}, md(t)));
+    }));
+    upd();
+    return [h('div', { class: 'flex between' }, h('span', { class: 'hint' }, count, ' done'), h('div', { class: 'bar', style: { width: '200px' } }, bar)), list];
+  } },
+  { id: 'trouble', title: 'Troubleshooting', icon: 'alert', lead: 'The errors new projects hit most, and the fix.', body: () => [
+    dTable(['You see', 'Do this'], [
+      ['`no compose file found`', 'Set **Compose file** to the path shown in the error, or run the check and pick it from the list.'],
+      ['`git clone` fails / `Authentication failed`', 'Private repository: connect the GitHub App or add a credential and select it. SSH URLs need a deploy key, https URLs a token.'],
+      ['`branch not found`', 'Check the branch name; the check lists the branches it can see.'],
+      ['`env file not found`', 'Use an absolute path on the server. When Dockup runs in Docker, mount the host read-only: `- /:/host:ro`.'],
+      ['`required file ... not found`', 'Check the server path and that Dockup can read it (`chmod 644`, or 640 with Dockup\'s group).'],
+      ['`not mounted into the Dockup container`', 'Add the volume line from the error to Dockup\'s compose file, same path on both sides, then `docker compose up -d`.'],
+      ['`port is already allocated`', 'Another container or service uses that port. Change the published port in `.env` or stop the other service.'],
+      ['`bind source path does not exist`', 'A volume points at a host path that is missing. Create it, or fix the path (relative to the compose file).'],
+      ['Health check times out', 'Make sure the URL is reachable from Dockup (not `localhost` when Dockup runs in Docker), and raise the timeout for slow starts.'],
+      ['Agent offline', 'On that server: `systemctl status dockup-agent` or `docker logs dockup-agent`. Deploys wait in the queue for 5 minutes.'],
+      ['Agent stops with `DOCKUP_HUB uses plain http://`', 'Put the hub behind HTTPS and use that address. Localhost and Tailscale addresses are allowed; on a closed network set `DOCKUP_ALLOW_INSECURE=1` on the agent.'],
+      ['`repo must use https:// or ssh`', 'Change the repository URL to its `https://` or `git@` form.'],
+      ['`already uses the compose name`', 'Two projects on one server would share containers. Pick a more distinct project name.'],
+      ['`you can only roll back to a commit this project deployed successfully`', 'Pick a build marked SUCCESS in Build control. To deploy something new, push it to the project\'s branch.'],
+    ]),
+  ] },
+];
+
+async function pageGuide(sec) {
+  const main = shell('guide');
+  const toc = h('nav', { class: 'cfg-nav doc-toc' }, h('div', { class: 'nav-h' }, 'On this page'),
+    GUIDE.map((g) => h('a', { href: '#/guide/' + g.id, dataset: { sec: g.id }, onclick: (e) => { e.preventDefault(); history.replaceState(null, '', '#/guide/' + g.id); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title)));
+  const body = h('div', { class: 'doc' },
+    h('div', { class: 'doc-hero card' }, h('div', { class: 'card-b' },
+      h('h2', {}, icon('book'), 'Onboard a project, step by step'),
+      h('p', {}, 'Eight steps take a Compose stack from a repository to an automated, monitored deploy. Most projects are live in ten minutes; the checklist at the end covers what production needs.'),
+      h('div', { class: 'doc-path' }, GUIDE.filter((g) => g.n).map((g) => h('a', { href: '#/guide/' + g.id, onclick: (e) => { e.preventDefault(); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+        h('span', { class: 'doc-n' }, String(g.n)), g.title))))),
+    GUIDE.map((g) => h('section', { id: 'g-' + g.id, class: 'card doc-sec' },
+      h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title), g.lead ? h('div', { class: 'sub' }, g.lead) : null)),
+      h('div', { class: 'card-b doc-body' }, g.body()))));
+  main.append(pageHeader([{ label: 'help' }, { label: 'guide' }], 'Guide & tutorial', {
+    sub: 'How to onboard a Docker Compose project the right way, from repository to production.',
+    actions: [h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('download'), 'Print or save as PDF'),
+      can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
+  h('div', { class: 'cfg doc-wrap' }, toc, body));
+  playWhenSeen(body);
+  const spy = () => {
+    let cur = GUIDE[0].id;
+    for (const g of GUIDE) { const el = $('#g-' + g.id); if (el && el.getBoundingClientRect().top < 140) cur = g.id; }
+    toc.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
+  };
+  window.addEventListener('scroll', spy, { passive: true }); onCleanup(() => window.removeEventListener('scroll', spy));
+  if (sec && $('#g-' + sec)) requestAnimationFrame(() => { $('#g-' + sec).scrollIntoView({ block: 'start' }); spy(); });
+  else spy();
+}
+// "Learn more" link from a project-form section to the guide
+const guideLink = (sec) => h('a', { class: 'learn', href: '#/guide/' + sec, target: '_blank', rel: 'noopener' }, icon('book'), 'Learn more');
+
+// =====================================================================
 //  router
 // =====================================================================
 let leaveGuard = null;
@@ -2188,15 +3293,17 @@ async function route() {
     else if (a === 'projects' && b === 'new') await pageEdit(null);
     else if (a === 'projects' && c === 'edit') await pageEdit(b);
     else if (a === 'projects') await pageProject(b, c);
+    else if (a === 'activity') await pageActivity();
     else if (a === 'builds' && b) await pageBuild(b);
     else if (a === 'builds') await pageBuilds();
     else if (a === 'servers') await pageServers();
     else if (a === 'credentials') await pageCredentials();
     else if (a === 'users') await pageUsers();
-    else if (a === 'settings') await pageSettings();
+    else if (a === 'settings') await pageSettings(); // opens the section in ?sec=
     else if (a === 'audit') await pageAudit();
     else if (a === 'account') await pageAccount();
     else if (a === 'welcome') await pageWelcome(b);
+    else if (a === 'guide') await pageGuide(b);
     else { shell('').append(emptyState('alert', 'Page not found', 'That page does not exist.', h('a', { class: 'btn', href: '#/' }, 'Back to dashboard'))); }
   } catch (e) { if (e && e.status !== 401) { console.error(e); fail(e); } }
 }
