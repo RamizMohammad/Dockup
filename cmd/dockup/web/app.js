@@ -238,6 +238,171 @@ async function copy(text, what) {
 }
 const copyBtn = (text, what) => h('button', { class: 'btn sm', type: 'button', onclick: (e) => { e.stopPropagation(); copy(typeof text === 'function' ? text() : text, what); } }, icon('copy'), 'Copy');
 
+// ---------------------------------------------------------------------
+// Custom dropdowns. Every native <select> in the app is upgraded: the select
+// stays in the page (hidden) and keeps its value and change events, so form
+// code reads and listens to it as before; a themed button and list stand in
+// for it on screen. Keyboard: arrows, Home/End, Enter/Space, Esc, Tab and
+// type-ahead.
+// ---------------------------------------------------------------------
+let ddOpen = null;
+function ddClose(focus) {
+  if (!ddOpen) return;
+  const o = ddOpen; ddOpen = null;
+  o.menu.remove();
+  o.btn.setAttribute('aria-expanded', 'false');
+  o.btn.classList.remove('open');
+  document.removeEventListener('pointerdown', o.outside, true);
+  window.removeEventListener('resize', o.place);
+  window.removeEventListener('scroll', o.place, true);
+  if (focus && o.btn.isConnected) o.btn.focus();
+}
+let ddSeq = 0;
+function upgradeSelect(sel) {
+  if (sel.dataset.dd || sel.multiple || (sel.size && sel.size > 1)) return;
+  sel.dataset.dd = '1';
+  const id = 'dd' + (++ddSeq);
+  const label = h('span', { class: 'dd-label' });
+  const btn = h('button', { type: 'button', class: 'dd-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-list' }, label, icon('down', 'dd-chev'));
+  sel.classList.add('dd-native');
+  sel.tabIndex = -1;
+  sel.setAttribute('aria-hidden', 'true');
+  const opts = () => [...sel.options];
+  const sync = () => {
+    btn.className = 'dd-btn ' + [...sel.classList].filter((c) => c !== 'dd-native').join(' ') + (ddOpen && ddOpen.btn === btn ? ' open' : '');
+    btn.disabled = sel.disabled;
+    if (sel.title) btn.title = sel.title; else btn.removeAttribute('title');
+    const o = sel.options[sel.selectedIndex];
+    label.textContent = o ? o.textContent : '';
+    label.classList.toggle('ph', !o || o.value === '');
+    if (ddOpen && ddOpen.btn === btn) ddOpen.render();
+  };
+  // programmatic sel.value = … / selectedIndex = … update the button too
+  for (const k of ['value', 'selectedIndex']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, k);
+    Object.defineProperty(sel, k, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
+  }
+  new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, characterData: true });
+  sel.addEventListener('change', sync);
+  const choose = (i) => {
+    const o = sel.options[i];
+    if (!o || o.disabled) return;
+    if (sel.selectedIndex !== i) {
+      sel.selectedIndex = i;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    ddClose(true);
+  };
+  let typed = '', typedT = null;
+  const typeAhead = (ch, from) => {
+    clearTimeout(typedT); typedT = setTimeout(() => { typed = ''; }, 700);
+    typed += ch.toLowerCase();
+    const list = opts();
+    for (let n = 1; n <= list.length; n++) {
+      const i = (from + (typed.length > 1 ? 0 : n)) % list.length;
+      if (!list[i].disabled && list[i].textContent.trim().toLowerCase().startsWith(typed)) return i;
+    }
+    return -1;
+  };
+  const open = () => {
+    if (sel.disabled) return;
+    ddClose();
+    const menu = h('div', { class: 'dd-menu', id: id + '-list', role: 'listbox', tabindex: '-1' });
+    let active = Math.max(0, sel.selectedIndex);
+    const o = { btn, menu };
+    o.render = () => {
+      clear(menu);
+      let group = null;
+      opts().forEach((op, i) => {
+        const g = op.parentElement && op.parentElement.tagName === 'OPTGROUP' ? op.parentElement : null;
+        if (g && g !== group) { group = g; menu.append(h('div', { class: 'dd-group' }, g.label)); }
+        const on = i === sel.selectedIndex;
+        menu.append(h('div', { class: 'dd-opt' + (on ? ' on' : '') + (i === active ? ' act' : '') + (op.disabled ? ' off' : ''), role: 'option', id: id + '-o' + i,
+          'aria-selected': on ? 'true' : 'false', 'aria-disabled': op.disabled ? 'true' : null,
+          onpointermove: () => { if (active !== i && !op.disabled) { active = i; mark(); } },
+          onclick: () => choose(i) }, h('span', { class: 'dd-opt-t' }, op.textContent), on ? icon('check') : null));
+      });
+      if (!sel.options.length) menu.append(h('div', { class: 'dd-empty' }, 'Nothing to choose'));
+      mark();
+    };
+    const mark = () => {
+      menu.querySelectorAll('.dd-opt').forEach((el) => el.classList.toggle('act', el.id === id + '-o' + active));
+      const el = menu.querySelector('#' + id + '-o' + active);
+      btn.setAttribute('aria-activedescendant', el ? el.id : '');
+      if (el) { const t = el.offsetTop, b = t + el.offsetHeight; if (t < menu.scrollTop) menu.scrollTop = t - 4; else if (b > menu.scrollTop + menu.clientHeight) menu.scrollTop = b - menu.clientHeight + 4; }
+    };
+    o.move = (d) => {
+      const list = opts(); if (!list.length) return;
+      let i = active;
+      for (let n = 0; n < list.length; n++) { i = d === 'home' ? n : d === 'end' ? list.length - 1 - n : (i + d + list.length) % list.length; if (!list[i].disabled) break; }
+      active = i; mark();
+    };
+    o.pick = () => choose(active);
+    o.type = (ch) => { const i = typeAhead(ch, active); if (i >= 0) { active = i; mark(); } };
+    o.place = () => {
+      if (!btn.isConnected) { ddClose(); return; }
+      const r = btn.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+      const below = vh - r.bottom - 8, above = r.top - 8;
+      const want = Math.min(menu.scrollHeight + 2, 320);
+      const up = below < Math.min(want, 180) && above > below;
+      const maxH = Math.max(120, Math.min(320, up ? above : below));
+      menu.style.maxHeight = maxH + 'px';
+      const w = Math.min(Math.max(r.width, 180), vw - 16);
+      menu.style.minWidth = w + 'px';
+      menu.style.maxWidth = Math.max(w, Math.min(420, vw - 16)) + 'px';
+      const mw = menu.offsetWidth;
+      menu.style.left = Math.max(8, Math.min(r.left, vw - mw - 8)) + 'px';
+      menu.style.top = (up ? Math.max(8, r.top - Math.min(want, maxH) - 4) : r.bottom + 4) + 'px';
+      menu.classList.toggle('up', up);
+    };
+    o.outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) ddClose(); };
+    ddOpen = o;
+    o.render();
+    document.body.append(menu);
+    o.place();
+    mark();
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open');
+    document.addEventListener('pointerdown', o.outside, true);
+    window.addEventListener('resize', o.place);
+    window.addEventListener('scroll', o.place, true);
+  };
+  btn.addEventListener('click', () => { if (ddOpen && ddOpen.btn === btn) ddClose(); else open(); });
+  btn.addEventListener('keydown', (e) => {
+    const isOpen = ddOpen && ddOpen.btn === btn;
+    const k = e.key;
+    if (!isOpen) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ' || (k === 'ArrowDown' && e.altKey)) { e.preventDefault(); open(); return; }
+      if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const i = typeAhead(k, Math.max(0, sel.selectedIndex));
+        if (i >= 0 && i !== sel.selectedIndex) { sel.selectedIndex = i; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+      return;
+    }
+    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); ddClose(true); }
+    else if (k === 'Tab') ddClose();
+    else if (k === 'ArrowDown') { e.preventDefault(); ddOpen.move(1); }
+    else if (k === 'ArrowUp') { e.preventDefault(); ddOpen.move(-1); }
+    else if (k === 'Home' || k === 'PageUp') { e.preventDefault(); ddOpen.move('home'); }
+    else if (k === 'End' || k === 'PageDown') { e.preventDefault(); ddOpen.move('end'); }
+    else if (k === 'Enter' || k === ' ') { e.preventDefault(); ddOpen.pick(); }
+    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); ddOpen.type(k); }
+  });
+  // a label around the select opens the dropdown instead of the hidden select
+  const lab = sel.closest('label');
+  if (lab) lab.addEventListener('click', (e) => { if (e.target === lab || (!btn.contains(e.target) && !e.target.closest('input,textarea,button,a,select'))) { e.preventDefault(); btn.focus(); } });
+  sel.after(btn);
+  sync();
+}
+function upgradeSelects(root) {
+  if (root.tagName === 'SELECT') upgradeSelect(root);
+  else if (root.querySelectorAll) root.querySelectorAll('select').forEach(upgradeSelect);
+}
+new MutationObserver((muts) => { for (const m of muts) m.addedNodes.forEach((n) => { if (n.nodeType === 1) upgradeSelects(n); }); })
+  .observe(document.documentElement, { childList: true, subtree: true });
+window.addEventListener('hashchange', () => ddClose());
+
 let openMenuEl = null;
 function closeMenu() { if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; } }
 function menu(anchor, items) {
@@ -295,8 +460,7 @@ function modal(opts) {
   h('div', { class: 'modal-b' }, opts.body, errEl), foot);
   ov.append(form);
   document.body.append(ov);
-  const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b select,.modal-b textarea');
-  if (first) setTimeout(() => first.focus(), 30);
+  setTimeout(() => { const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea'); if (first) first.focus(); }, 30);
   return { close, el: form, foot };
 }
 
@@ -1820,15 +1984,44 @@ async function pageEdit(id) {
   const section = (sid, title, sub, ...content) => ({ sid, title, sub, content });
   const req = (t) => h('span', {}, t, h('span', { class: 'req', title: 'Required' }, ' *'));
 
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   // --- general
-  const serverSel = h('select', { class: 'inp', onchange: () => { f.serverId = serverSel.value; markDirty(); } },
-    servers.map((s) => h('option', { value: s.id, selected: s.id === f.serverId }, s.name + (s.hostname ? ' (' + s.hostname + ')' : '') + (s.online ? ' · online' : ' · offline') + (s.docker ? ', Docker ' + s.docker : ''))));
+  // target server: one selectable card per server
+  const serverPick = h('div', { class: 'sv-pick', role: 'radiogroup', 'aria-label': 'Target server' });
+  const drawServers = () => {
+    clear(serverPick);
+    servers.forEach((sv) => {
+      const on = sv.id === f.serverId;
+      const ready = sv.online && sv.docker;
+      const tone = ready ? 'ok' : sv.online ? 'warn' : 'bad';
+      serverPick.append(h('button', { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on || (!f.serverId && sv === servers[0]) ? '0' : '-1', class: 'sv-opt' + (on ? ' on' : '') + (ready ? '' : ' dim'),
+        onclick: () => { if (f.serverId === sv.id) return; f.serverId = sv.id; markDirty(); drawServers(); },
+        onkeydown: (e) => {
+          const i = servers.indexOf(sv), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+          if (!d || !servers.length) return;
+          e.preventDefault(); const n = servers[(i + d + servers.length) % servers.length];
+          f.serverId = n.id; markDirty(); drawServers(); const b = serverPick.querySelectorAll('.sv-opt')[servers.indexOf(n)]; if (b) b.focus();
+        } },
+        h('span', { class: 'sv-opt-h' },
+          h('span', { class: 'sv-opt-ic' }, icon(sv.local ? 'box' : 'server')),
+          h('span', { class: 'sv-opt-t' }, h('b', {}, sv.name), h('span', {}, [sv.hostname, sv.os].filter(Boolean).join(' · ') || (sv.local ? 'this machine' : 'agent not connected yet'))),
+          h('span', { class: 'sv-opt-check' }, icon('check'))),
+        h('span', { class: 'sv-opt-meta' },
+          h('span', { class: 'badge ' + tone }, h('span', { class: 'dot ' + tone }), sv.online ? (ready ? 'online' : 'no Docker') : 'offline'),
+          h('span', { class: 'sv-chip' }, icon('box'), sv.docker ? 'Docker ' + sv.docker : 'Docker –'),
+          h('span', { class: 'sv-chip' }, icon('activity'), sv.local ? 'built-in' : 'agent ' + (sv.version || '–')),
+          h('span', { class: 'sv-chip' }, icon('grid'), plural(sv.projects || 0, 'project')))));
+    });
+    if (can('admin')) serverPick.append(h('a', { class: 'sv-opt sv-add', href: '#/servers?add=1' }, h('span', { class: 'sv-opt-h' }, h('span', { class: 'sv-opt-ic' }, icon('plus')),
+      h('span', { class: 'sv-opt-t' }, h('b', {}, 'Add a server'), h('span', {}, 'Run the agent on another machine')))));
+  };
+  drawServers();
   const folderInp = inp('folder', { list: 'dockup-folders', placeholder: 'e.g. Core Services (optional)' });
   const general = section('general', 'General', 'Project identity and the server that runs it.',
     h('div', { class: 'fgrid' }, h('label', { class: 'f' }, req('Project name'), inp('name', { required: true, maxlength: '80', placeholder: 'payments-api' })),
       h('label', { class: 'f' }, 'Folder', folderInp, h('datalist', { id: 'dockup-folders' }, folders.map((x) => h('option', { value: x })))),
       h('label', { class: 'f full' }, h('span', {}, 'Description ', h('span', { class: 'hint' }, '(optional)')), inp('desc', { tag: 'textarea', maxlength: '500', rows: '2', style: { minHeight: '52px', fontFamily: 'var(--font)' } })),
-      h('label', { class: 'f full' }, 'Target server (agent)', serverSel, h('span', { class: 'hint' }, 'Builds run on this server. Add servers on the Servers page.'))));
+      h('div', { class: 'f full' }, h('span', {}, req('Target server')), serverPick, h('span', { class: 'hint' }, 'Builds run on this server. A server needs to be online with Docker for the deploy to start.'))));
 
   // --- source
   const srcBody = h('div', { class: 'stack' });
@@ -2033,7 +2226,6 @@ async function pageEdit(id) {
     chk('pollScm', 'Poll git: only build if the branch changed', 'With a schedule on a git project, checks the remote head first and deploys only when it moved.'));
 
   // --- retention & alerts
-  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const notifyTa = h('textarea', { class: 'inp', rows: '3', placeholder: 'https://example.com/hooks/deploys', spellcheck: 'false' });
   notifyTa.value = f.notifyUrls.join('\n');
   notifyTa.addEventListener('input', () => { f.notifyUrls = notifyTa.value.split('\n').map((s) => s.trim()).filter(Boolean); markDirty(); });
