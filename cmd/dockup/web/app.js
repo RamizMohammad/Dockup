@@ -608,7 +608,7 @@ function syncTop() {
     s.pillQ = null;
     clear(s.top).append(
       h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-        h('div', { class: 'vsep' }), h('div', { class: 'instance' }, h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
+        h('div', { class: 'vsep' }), h('div', { class: 'instance', title: 'Hub online' }, h('i', { class: 'live-dot', 'aria-hidden': 'true' }), h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
       h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
       h('div', { class: 'right' }, s.pill,
         h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
