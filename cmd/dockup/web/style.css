@@ -1479,3 +1479,84 @@ a.ri-main:hover { text-decoration: none; }
 @media (max-width: 1100px) { .top .search-btn { width: 210px; } .instance .tag { display: none; } }
 @media (max-width: 860px) { .top .search-btn, .instance { display: none; } }
 @media (prefers-reduced-motion: reduce) { .instance .live-dot { animation: none; } .top .brand:hover .logo-mark, .top .avatar:hover { transform: none; } }
+
+/* =====================================================================
+   Semantic colours and elevation
+   Text uses three contrast levels (text-1 strongest) and never sits on a
+   fill of its own hue: each status has a text colour, a soft fill and a
+   line, tuned per theme so it reads clearly. Surfaces lift with four
+   shadow levels: e1 resting, e2 hover, e3 menus/popovers, e4 dialogs.
+   ===================================================================== */
+:root[data-theme="light"] {
+  --text-1: #111318; --text-2: #3F3E4D; --text-3: #5E5C6F; --text-on-accent: #FFFFFF; --text-on-fill: #111318;
+  --link: #4338CA; --link-h: #312E81;
+  --ok-text: #066B3B;  --ok-soft: #DDF7EA;  --ok-line: #A3E4C3;
+  --bad-text: #A50D6B; --bad-soft: #FFE4FA; --bad-line: #F3B0E8;
+  --warn-text: #765000; --warn-soft: #FFF4BF; --warn-line: #EDD36A;
+  --info-text: #3730A3; --info-soft: #E9E8FF; --info-line: #C3BFFA;
+  --fg: #1E1F27; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --ok: var(--ok-text); --bad: var(--bad-text); --warn: var(--warn-text); --run: var(--info-text); --accent: var(--link);
+  --e1: 0 1px 2px rgba(17, 19, 24, .06), 0 2px 6px rgba(17, 19, 24, .05);
+  --e2: 0 2px 4px rgba(17, 19, 24, .06), 0 10px 24px rgba(17, 19, 24, .10);
+  --e3: 0 4px 10px rgba(17, 19, 24, .08), 0 18px 40px rgba(17, 19, 24, .15);
+  --e4: 0 10px 24px rgba(17, 19, 24, .12), 0 32px 72px rgba(17, 19, 24, .22);
+  --card-shadow: var(--e1); --shadow: var(--e4);
+}
+:root[data-theme="dark"] {
+  --bg: #0B0D12; --panel: #16181F; --panel-2: #1B1D25; --raised: #20232B; --chip: #262932;
+  --text-1: #FFFFFF; --text-2: #D2D1DE; --text-3: #A7A5B9; --text-on-accent: #FFFFFF; --text-on-fill: #111318;
+  --link: #BCB8FF; --link-h: #DEDBFF;
+  --ok-text: #6CF0A6;  --ok-soft: #0E2C1E;  --ok-line: #23603F;
+  --bad-text: #FF9DF0; --bad-soft: #341330; --bad-line: #6E2A65;
+  --warn-text: #FFE36E; --warn-soft: #2F270A; --warn-line: #6B5718;
+  --info-text: #C7C3FF; --info-soft: #1F1C48; --info-line: #433D92;
+  --fg: #F4F4F8; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --ok: var(--ok-text); --bad: var(--bad-text); --warn: var(--warn-text); --run: var(--info-text); --accent: var(--link);
+  --e1: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 2px rgba(0, 0, 0, .45), 0 3px 10px rgba(0, 0, 0, .30);
+  --e2: inset 0 1px 0 rgba(255, 255, 255, .06), 0 4px 10px rgba(0, 0, 0, .45), 0 14px 30px rgba(0, 0, 0, .40);
+  --e3: inset 0 1px 0 rgba(255, 255, 255, .06), 0 8px 18px rgba(0, 0, 0, .50), 0 22px 48px rgba(0, 0, 0, .50);
+  --e4: inset 0 1px 0 rgba(255, 255, 255, .07), 0 16px 36px rgba(0, 0, 0, .60), 0 40px 90px rgba(0, 0, 0, .60);
+  --card-shadow: var(--e1); --shadow: var(--e4);
+}
+
+/* text */
+a { color: var(--link); }
+a:hover { color: var(--link-h); }
+h1, h2, h3, .card-h h2, .ed-title b, .cr-top b, .um-top b { color: var(--text-1); }
+.sub, .hint, .mute { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.okc { color: var(--ok-text); } .badc { color: var(--bad-text); } .warnc { color: var(--warn-text); } .runc { color: var(--info-text); }
+.btn.primary, .btn.danger.solid, .stat.tone-info, .um-av.admin { color: var(--text-on-accent); }
+.btn.go, .stat.tone-ok, .stat.tone-bad, .stat.tone-warn, .stat.tone-live { color: var(--text-on-fill); }
+
+/* status pills and notes: text on a soft fill of its own family, with a line */
+.badge { border: 1px solid transparent; }
+.badge.ok { color: var(--ok-text); background: var(--ok-soft); border-color: var(--ok-line); }
+.badge.bad { color: var(--bad-text); background: var(--bad-soft); border-color: var(--bad-line); }
+.badge.warn { color: var(--warn-text); background: var(--warn-soft); border-color: var(--warn-line); }
+.badge.run { color: var(--info-text); background: var(--info-soft); border-color: var(--info-line); }
+.badge.mute { color: var(--text-2); background: var(--chip); border-color: var(--line-2); }
+.callout { color: var(--text-1); background: var(--warn-soft); border-color: var(--warn-line); }
+.callout svg { color: var(--warn-text); }
+.callout.info { background: var(--info-soft); border-color: var(--info-line); } .callout.info svg { color: var(--info-text); }
+.callout.bad { background: var(--bad-soft); border-color: var(--bad-line); } .callout.bad svg { color: var(--bad-text); }
+.callout.ok { background: var(--ok-soft); border-color: var(--ok-line); } .callout.ok svg { color: var(--ok-text); }
+.err { color: var(--bad-text); font-weight: 500; }
+.um-chip.ok { background: var(--ok-soft); border-color: var(--ok-line); }
+.um-chip.wait { background: var(--warn-soft); border-color: var(--warn-line); }
+.um-chip.bad { background: var(--bad-soft); border-color: var(--bad-line); }
+.in-cell.warn { background: var(--warn-soft); border-color: var(--warn-line); }
+
+/* elevation */
+.card, .agent, .tbl-wrap, .stat, .pc, .feed-item, .ed-count, .ed-step, .choice, .gs-item, .in-cell, .um-role, .um-m, .cr-new { box-shadow: var(--e1); }
+.pc-item { box-shadow: var(--e1); }
+.ed-step.on, .um-role.on { box-shadow: inset 3px 0 0 var(--sel-bar), var(--e1); }
+:root .stat:hover, :root .pc:hover, :root .cr-card:hover, :root .um-card:hover, :root .choice:hover, :root a.gs-item:hover, :root .cr-new:hover,
+:root .ed-step:hover:not(.on), :root .um-role:hover:not(.on) { box-shadow: var(--e2); }
+.btn:not(.ghost):not(.link) { box-shadow: var(--e1); }
+.btn.primary:hover, .btn.go:hover, .btn.danger.solid:hover { box-shadow: var(--e2); }
+.menu, .palette, .toast { box-shadow: var(--e3); }
+.modal { box-shadow: var(--e4); }
+.top { box-shadow: var(--e1); }
+.inp:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent), var(--e1); }
+.auth-main .sso .btn:hover { box-shadow: var(--e2); }
