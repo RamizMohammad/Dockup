@@ -51,6 +51,8 @@ const ICONS = {
   eyeoff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
   alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  google: '<g stroke="none" transform="scale(.5)"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></g>',
+  github: '<path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-1.96c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>',
   git: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
@@ -338,7 +340,8 @@ function renderAuth() {
     clear(panel);
     const setup = mode === 'setup';
     panel.append(h('div', { class: 'auth-head' },
-      h('div', {}, h('h1', {}, setup ? 'Set up Dockup' : 'Sign in to Dockup'),
+      h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), setup ? 'First run' : 'Welcome back'),
+        h('h1', {}, setup ? 'Set up Dockup' : 'Sign in to Dockup'),
         h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
           : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
       themeBtn()));
@@ -355,13 +358,59 @@ function renderAuth() {
       h('span', {}, 'Self-hosted: your code and secrets stay on your servers')));
   };
   draw();
-  app.append(h('div', { class: 'auth' }, authBrand(), h('main', { class: 'auth-main' }, panel)));
+  const unbusy = (e) => { if (e.persisted) panel.querySelectorAll('.sso .btn.loading').forEach((a) => { a.classList.remove('loading'); a.removeAttribute('aria-busy'); }); };
+  window.addEventListener('pageshow', unbusy); onCleanup(() => window.removeEventListener('pageshow', unbusy));
+  app.append(h('div', { class: 'auth' }, authBrand(), h('main', { class: 'auth-main' }, h('div', { class: 'am-bg', 'aria-hidden': 'true' }), panel)));
+}
+
+// A button shows a spinner and a short label while its request runs.
+function busy(btn, on, label) {
+  if (on) {
+    if (btn._kids) return;
+    btn._kids = [...btn.childNodes]; btn.disabled = true; btn.classList.add('loading'); btn.setAttribute('aria-busy', 'true');
+    clear(btn).append(h('span', { class: 'btn-spin', 'aria-hidden': 'true' }), label);
+  } else if (btn._kids) {
+    clear(btn).append(...btn._kids); btn._kids = null; btn.disabled = false; btn.classList.remove('loading'); btn.removeAttribute('aria-busy');
+  }
+}
+const shake = (el) => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+
+// Decorative example of one push going live, looping on the brand half.
+function authDemo() {
+  const STAGES = [['github', 'Push'], ['box', 'Build'], ['server', 'Ship'], ['check', 'Healthy']];
+  const LINES = [['$', 'git push origin main'], ['dockup', 'webhook received, build queued'], ['build', 'docker compose build'],
+    ['ship', 'agent pulls the new images'], ['health', 'all services healthy']];
+  const AT = [0, 1, 1, 2, 3]; // stage each log line belongs to
+  const stages = STAGES.map(([ic, l]) => h('span', { class: 'ad-st' }, h('i', {}, icon(ic)), h('span', {}, l)));
+  const lines = LINES.map(([k, t], i) => h('div', { class: 'ad-ln' + (i === LINES.length - 1 ? ' ok' : '') }, h('span', { class: 'k' }, k), h('span', { class: 't' }, t)));
+  const el = h('div', { class: 'ab-demo', 'aria-hidden': 'true' },
+    h('div', { class: 'ad-bar' }, h('span', { class: 'ad-dots' }, h('i'), h('i'), h('i')), h('span', { class: 'ad-title' }, 'Example run'), h('span', { class: 'ad-tag' }, 'main')),
+    h('div', { class: 'ad-flow' }, h('span', { class: 'ad-track' }, h('b')), stages),
+    h('div', { class: 'ad-log' }, lines));
+  let n = 0, t = null;
+  const paint = () => {
+    const end = n === LINES.length, cur = n ? AT[n - 1] : -1;
+    stages.forEach((st, i) => { st.className = 'ad-st' + (end || i < cur ? ' done' : i === cur ? ' on' : ''); });
+    lines.forEach((ln, i) => { ln.classList.toggle('in', i < n); ln.classList.toggle('cur', i === n - 1 && !end); });
+    el.style.setProperty('--p', String(cur < 0 ? 0 : cur / (STAGES.length - 1)));
+    el.classList.toggle('end', end);
+  };
+  const tick = () => {
+    if (!el.isConnected) return;
+    n = n >= LINES.length ? 0 : n + 1; paint();
+    t = setTimeout(tick, n === LINES.length ? 2800 : n === 0 ? 600 : 1000);
+  };
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { n = LINES.length; paint(); }
+  else { paint(); t = setTimeout(tick, 1600); onCleanup(() => clearTimeout(t)); }
+  return el;
 }
 
 // Left half of the sign-in screen: always dark, in both themes.
 function authBrand() {
   const tile = (tone, k, v, s) => h('div', { class: 'ab-tile ' + tone }, h('span', { class: 'k' }, k), h('b', {}, v), h('span', { class: 's' }, s));
   return h('aside', { class: 'auth-brand' },
+    h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
+      h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
     h('div', { class: 'ab-top' },
       h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
       h('span', { class: 'ab-host', title: 'This instance' }, boot.instance || location.host)),
@@ -369,6 +418,7 @@ function authBrand() {
       h('p', { class: 'ab-was' }, h('del', {}, 'It runs on my machine.')),
       h('p', { class: 'ab-now' }, 'Now it runs on ', h('em', {}, 'everyone’s'), ' machine.'),
       h('p', { class: 'ab-sub' }, 'Self-hosted push-to-deploy for Docker Compose. Build on every push, ship to your servers through outbound-only agents and watch each log as it streams.'),
+      authDemo(),
       h('div', { class: 'ab-tiles' },
         tile('info', 'Agents', 'Outbound only', 'No open ports on your servers'),
         tile('ok', 'Secrets', 'AES-256', 'Credentials sealed at rest'),
@@ -390,16 +440,26 @@ function signinForm() {
       clear(eye).append(icon(show ? 'eyeoff' : 'eye'));
     } }, icon('eye'));
   const err = h('div', { class: 'err', role: 'alert' });
+  const caps = h('div', { class: 'caps hidden' }, icon('alert'), 'Caps Lock is on');
+  const capsCheck = (e) => { if (e.getModifierState) caps.classList.toggle('hidden', !e.getModifierState('CapsLock')); };
+  pw.addEventListener('keydown', capsCheck); pw.addEventListener('keyup', capsCheck);
+  pw.addEventListener('blur', () => caps.classList.add('hidden'));
   const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Sign in', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Signing in…');
     try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); }
-    catch (x) { err.textContent = x.message; pw.select(); } finally { btn.disabled = false; }
+    catch (x) { err.textContent = x.message; shake(f); pw.select(); } finally { busy(btn, false); }
   } },
-  h('label', { class: 'f' }, 'Username', login), h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap' }, pw, eye)), err, btn);
+  h('label', { class: 'f' }, 'Username', h('div', { class: 'inp-ic' }, icon('user'), login)),
+  h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn);
   if (!boot.providers.length) return [f];
-  return [h('div', { class: 'sso' }, boot.providers.map((p) => h('a', { class: 'btn', href: '/auth/' + encodeURIComponent(p.id) + '/login' },
-      icon(p.kind === 'github' ? 'git' : p.kind === 'google' ? 'globe' : 'shield'), 'Continue with ' + p.name))),
+  const provIcon = (k) => k === 'github' ? 'github' : k === 'google' ? 'google' : 'shield';
+  return [h('div', { class: 'sso' }, boot.providers.map((p) => {
+      const a = h('a', { class: 'btn sso-' + (p.kind || 'oidc'), href: '/auth/' + encodeURIComponent(p.id) + '/login',
+        onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; a.classList.add('loading'); a.setAttribute('aria-busy', 'true'); } },
+        h('span', { class: 'sso-ic' }, icon(provIcon(p.kind)), h('span', { class: 'btn-spin', 'aria-hidden': 'true' })), h('span', {}, 'Continue with ' + p.name), icon('right', 'go'));
+      return a;
+    })),
     h('div', { class: 'or' }, 'or sign in with a password'), f];
 }
 
@@ -416,12 +476,12 @@ function setupForm() {
     e.preventDefault(); err.textContent = '';
     if (pw.value !== pw2.value) { err.textContent = 'Passwords do not match'; return; }
     if (pw.value.length < 10) { err.textContent = 'Use at least 10 characters'; return; }
-    btn.disabled = true;
+    busy(btn, true, 'Creating account…');
     try {
       await api('POST', '/api/setup', { code: code.value, login: login.value.trim(), name: name.value.trim(), email: email.value.trim(), password: pw.value });
       history.replaceState(null, '', location.pathname + '#/welcome');
       await start();
-    } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }
+    } catch (x) { err.textContent = x.message; shake(err.closest('form') || err); } finally { busy(btn, false); }
   } },
   h('div', { class: 'callout info' }, icon('lock'), h('div', {}, 'Enter the one-time setup code printed in the hub log (',
     h('code', {}, 'journalctl -u dockup'), ' or ', h('code', {}, 'docker logs dockup'), ') and stored in ', h('code', {}, '<data dir>/setup-code'), '.')),
@@ -2336,7 +2396,7 @@ const ROLE_INFO = {
   operator: ['Operators', 'rocket', 'Deploy, restart, roll back and cancel. Cannot change configuration.'],
   viewer: ['Viewers', 'eye', 'Read-only: dashboards, builds and logs.'],
 };
-const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'git' : id === 'google' ? 'globe' : 'shield';
+const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'github' : id === 'google' ? 'google' : 'shield';
 // one chip per allowed method: green when it works, yellow while it waits
 // for its first sign-in (or a password)
 function methodChips(sig) {
@@ -2520,7 +2580,7 @@ async function pageSettings() {
   allow.value = (st.allowedEmail || []).join('\n');
   const signup = h('input', { type: 'checkbox', checked: st.allowSignup });
   const role = h('select', { class: 'inp' }, [['viewer', 'Viewer'], ['operator', 'Operator']].map(([v, l]) => h('option', { value: v, selected: st.defaultRole === v }, l)));
-  const provs = [['github', 'GitHub', 'git', 'Through the GitHub App, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'globe', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'shield', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
+  const provs = [['github', 'GitHub', 'github', 'Through the GitHub App, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'google', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'shield', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
   // the body of the GitHub card, without its own frame
   const ghBody = gcard.querySelector('.card-b') || gcard;
   const items = [
