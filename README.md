@@ -1,4 +1,4 @@
-<p align="center"><img src="branding/dockup-logo-dark.svg" alt="Dockup" height="64"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="branding/v2/svg/dockup-logo-on-dark.svg"><img src="branding/v2/svg/dockup-logo.svg" alt="Dockup" height="64"></picture></p>
 
 # Dockup
 
@@ -44,8 +44,8 @@ One build per project runs at a time; others queue. Repeated webhook/schedule tr
 
 ## What's new in 0.3.0
 
-- **New name and identity: Dockup** (formerly DeployHub). The mark is a "D" with an up-arrow cut out: *D + up*.
-  Logo files are in [`branding/`](branding/). The panel now ships self-hosted Inter and JetBrains Mono (no CDN).
+- **New name and identity: Dockup** (formerly DeployHub). The logo is Dockhand, a dock worker in a lime hard hat.
+  Logo files are in [`branding/v2/`](branding/v2/). The panel now ships self-hosted Inter and JetBrains Mono (no CDN).
 - **Guided first run**: after creating the admin, a four-step guide checks the host (Docker, Compose, HTTPS),
   picks a server (or onboards an agent and waits for it to connect), creates the first project (including a
   one-click **sample stack** that publishes no ports) and runs the first deploy live, ending in a celebration

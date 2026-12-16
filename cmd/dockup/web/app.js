@@ -87,17 +87,21 @@ function icon(name, cls) {
   return s;
 }
 
-// The Dockup mark: a "D" with an up-arrow cut out (D + up), on a gradient tile.
-const BRAND_GLYPH = 'M20 13h12a19 19 0 0 1 0 38H20a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3zM31 21.5 20.5 32H28v11h6V32h7.5z';
+// The Dockup logo: Dockhand, a dock worker in a lime hard hat. The square
+// mark (his head on an ink tile) is for small sizes; the round badge is for
+// places with room (48 px and up). Constant markup only.
+const BRAND_MARK = '<rect width="64" height="64" rx="15" fill="#111318"/><circle cx="32" cy="39" r="15" fill="#F2C29B"/><path d="M15 32A17 17 0 0 1 49 32Z" fill="#B4F02C"/><rect x="10" y="30" width="44" height="6" rx="3" fill="#B4F02C"/><path d="M28 22l4-4 4 4" fill="none" stroke="#111318" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26.5" cy="43" r="2.4" fill="#111318"/><circle cx="37.5" cy="43" r="2.4" fill="#111318"/><path d="M27 48.5Q32 52 37 48.5" fill="none" stroke="#111318" stroke-width="2.4" stroke-linecap="round"/>';
+const BRAND_BADGE = '<defs><clipPath id="CID"><circle cx="64" cy="64" r="56"/></clipPath></defs><circle class="o" cx="64" cy="64" r="63" fill="#111318"/><circle cx="64" cy="64" r="60" fill="#111318"/><circle cx="64" cy="64" r="56" fill="#F3FBDF"/><g clip-path="url(#CID)"><rect x="0" y="96" width="128" height="40" fill="#4F46E5" opacity=".18"/><path d="M22 132C22 104 38 92 64 92S106 104 106 132Z" fill="#4F46E5"/><path d="M48 94L56 132H48L40 98ZM80 94L72 132H80L88 98Z" fill="#B4F02C"/><path d="M57 92H71L64 102Z" fill="#F2C29B"/><rect x="57" y="80" width="14" height="14" rx="4" fill="#F2C29B"/><circle cx="64" cy="64" r="22" fill="#F2C29B"/><circle cx="42.5" cy="66" r="4" fill="#F2C29B"/><circle cx="85.5" cy="66" r="4" fill="#F2C29B"/><circle cx="56" cy="66" r="2.8" fill="#111318"/><circle cx="72" cy="66" r="2.8" fill="#111318"/><circle cx="51" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><circle cx="77" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><path d="M57 74Q64 80.5 71 74" fill="none" stroke="#111318" stroke-width="3" stroke-linecap="round"/><path d="M40 56A24 24 0 0 1 88 56Z" fill="#B4F02C"/><rect x="34" y="53" width="60" height="7" rx="3.5" fill="#B4F02C" stroke="#111318" stroke-width="2"/><path d="M40 56A24 24 0 0 1 88 56" fill="none" stroke="#111318" stroke-width="2"/><path d="M58 46l6-6 6 6" fill="none" stroke="#111318" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>';
+let brandSeq = 0;
 function brandMark(cls) {
+  const big = /(^| )badge( |$)/.test(cls || '');
   const tile = document.createElement('span');
-  tile.className = 'logo-mark' + (cls ? ' ' + cls : '');
+  tile.className = (big ? 'logo-badge' : 'logo-mark') + (cls ? ' ' + cls : '');
   tile.setAttribute('aria-hidden', 'true');
   const s = document.createElementNS(SVGNS, 'svg');
-  s.setAttribute('viewBox', '0 0 64 64');
-  const p = document.createElementNS(SVGNS, 'path');
-  p.setAttribute('fill', '#fff'); p.setAttribute('fill-rule', 'evenodd'); p.setAttribute('d', BRAND_GLYPH);
-  s.append(p); tile.append(s);
+  s.setAttribute('viewBox', big ? '0 0 128 128' : '0 0 64 64');
+  s.innerHTML = big ? BRAND_BADGE.replace(/CID/g, 'dh-clip-' + (++brandSeq)) : BRAND_MARK;
+  tile.append(s);
   return tile;
 }
 const wordmark = (cls) => h('span', { class: 'wordmark' + (cls ? ' ' + cls : '') }, 'dock', h('span', {}, 'up'));
@@ -583,6 +587,7 @@ function authBrand() {
       h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
       h('span', { class: 'ab-host', title: 'This instance' }, boot.instance || location.host)),
     h('div', { class: 'ab-hero' },
+      brandMark('badge ab-badge'),
       h('p', { class: 'ab-was' }, h('del', {}, 'It runs on my machine.')),
       h('p', { class: 'ab-now' }, 'Now it runs on ', h('em', {}, 'everyone’s'), ' machine.'),
       h('p', { class: 'ab-sub' }, 'Self-hosted push-to-deploy for Docker Compose. Build on every push, ship to your servers through outbound-only agents and watch each log as it streams.'),
@@ -3343,7 +3348,7 @@ async function pageWelcome(step) {
     ];
     mount();
     body.append(
-      h('div', { class: 'ob-hero' }, brandMark('xl'), h('div', {},
+      h('div', { class: 'ob-hero' }, brandMark('badge xl'), h('div', {},
         h('h1', {}, 'Welcome to Dockup, ' + ((boot.user.name || boot.user.login).split(' ')[0]) + '.'),
         h('p', { class: 'lead' }, 'Push-to-deploy for Docker Compose. Let’s get your first stack live; it takes about two minutes.'))),
       h('div', { class: 'ob-features' },

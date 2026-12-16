@@ -2,7 +2,7 @@
 
 The logo is Dockhand, a friendly dock worker in a lime hard hat and hi-vis vest, in a round badge next to the "dockup" wordmark.
 For favicons, app icons and anything under 48 px, use the square mark: Dockhand's head on an ink tile.
-The app still uses the old logo in `cmd/dockup/web/brand/`; nothing here is wired in yet.
+The app uses these files from `cmd/dockup/web/brand/`.
 
 ![Brand sheet](brand-sheet.png)
 
