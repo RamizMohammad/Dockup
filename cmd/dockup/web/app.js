@@ -333,47 +333,74 @@ function renderAuth() {
   const q = new URLSearchParams(location.search).get('error');
   if (q) history.replaceState(null, '', location.pathname + location.hash);
   let mode = boot.needSetup ? 'setup' : 'signin';
-  const card = h('div', { class: 'card' });
+  const panel = h('div', { class: 'auth-panel' });
   const draw = () => {
-    clear(card);
+    clear(panel);
+    const setup = mode === 'setup';
+    panel.append(h('div', { class: 'auth-head' },
+      h('div', {}, h('h1', {}, setup ? 'Set up Dockup' : 'Sign in to Dockup'),
+        h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
+          : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
+      themeBtn()));
     if (boot.needSetup && boot.providers.length) { // sign-in only makes sense for an invited SSO admin
-      card.append(h('div', { class: 'seg', style: { width: '100%' } },
+      panel.append(h('div', { class: 'seg', style: { width: '100%' } },
         h('button', { type: 'button', class: mode === 'signin' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'signin'; draw(); } }, 'Sign in'),
-        h('button', { type: 'button', class: mode === 'setup' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'setup'; draw(); } }, 'First-run setup')));
+        h('button', { type: 'button', class: setup ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'setup'; draw(); } }, 'First-run setup')));
     }
-    if (q) card.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
-    if (mode === 'setup') card.append(setupForm()); else card.append(signinForm());
+    if (q) panel.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
+    panel.append(setup ? setupForm() : signinForm());
+    panel.append(h('div', { class: 'auth-foot' },
+      boot.tls ? h('span', { class: 'okc' }, icon('lock'), 'Encrypted connection')
+        : h('span', { class: 'warnc', title: 'Put a TLS reverse proxy in front and set DOCKUP_URL' }, icon('alert'), 'Not encrypted (http)'),
+      h('span', {}, 'Self-hosted: your code and secrets stay on your servers')));
   };
   draw();
-  app.append(h('div', { class: 'auth' }, themeBtn(),
-    h('div', { class: 'auth-card' },
-      h('div', { class: 'auth-head' }, brandMark('xl'),
-        h('div', {}, h('h1', {}, boot.needSetup ? 'Set up Dockup' : 'Sign in to Dockup'),
-          h('div', { class: 'sub' }, 'Self-hosted CI/CD and Docker Compose control plane'))),
-      card,
-      h('div', { class: 'auth-foot' }, h('span', {}, 'Instance: ', boot.instance || location.host),
-        h('span', {}, '•'), boot.tls ? h('span', { class: 'okc' }, 'TLS') : h('span', { class: 'warnc', title: 'Put a TLS reverse proxy in front and set DOCKUP_URL' }, 'not encrypted (http)'),
-        h('span', {}, '•'), h('span', {}, 'v' + (boot.version || 'dev'))))));
+  app.append(h('div', { class: 'auth' }, authBrand(), h('main', { class: 'auth-main' }, panel)));
+}
+
+// Left half of the sign-in screen: always dark, in both themes.
+function authBrand() {
+  const tile = (tone, k, v, s) => h('div', { class: 'ab-tile ' + tone }, h('span', { class: 'k' }, k), h('b', {}, v), h('span', { class: 's' }, s));
+  return h('aside', { class: 'auth-brand' },
+    h('div', { class: 'ab-top' },
+      h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+      h('span', { class: 'ab-host', title: 'This instance' }, boot.instance || location.host)),
+    h('div', { class: 'ab-hero' },
+      h('p', { class: 'ab-was' }, h('del', {}, 'It runs on my machine.')),
+      h('p', { class: 'ab-now' }, 'Now it runs on ', h('em', {}, 'everyone’s'), ' machine.'),
+      h('p', { class: 'ab-sub' }, 'Self-hosted push-to-deploy for Docker Compose. Build on every push, ship to your servers through outbound-only agents and watch each log as it streams.'),
+      h('div', { class: 'ab-tiles' },
+        tile('info', 'Agents', 'Outbound only', 'No open ports on your servers'),
+        tile('ok', 'Secrets', 'AES-256', 'Credentials sealed at rest'),
+        tile('warn', 'Access', '3 roles', 'Admin, operator, viewer, audited'))),
+    h('div', { class: 'ab-foot' },
+      h('span', {}, 'Protected by role-based access and outbound-only agent tunnels.'),
+      h('span', { class: 'ab-quip' }, 'Friday deploys: no longer a dare.')));
 }
 
 function signinForm() {
   const login = h('input', { class: 'inp', autocomplete: 'username', required: true, autofocus: true });
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'current-password', required: true });
-  const err = h('div', { class: 'err' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { height: '36px', width: '100%' } }, 'Continue with password');
+  const eye = h('button', { type: 'button', class: 'pw-eye', title: 'Show password', 'aria-label': 'Show password', 'aria-pressed': 'false',
+    onclick: () => {
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      eye.title = show ? 'Hide password' : 'Show password';
+      eye.setAttribute('aria-label', eye.title); eye.setAttribute('aria-pressed', String(show));
+      clear(eye).append(icon(show ? 'eyeoff' : 'eye'));
+    } }, icon('eye'));
+  const err = h('div', { class: 'err', role: 'alert' });
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Sign in', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; btn.disabled = true;
     try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); }
     catch (x) { err.textContent = x.message; pw.select(); } finally { btn.disabled = false; }
   } },
-  h('label', { class: 'f' }, 'Username', login), h('label', { class: 'f' }, 'Password', pw), err, btn);
-  const out = [f];
-  if (boot.providers.length) {
-    out.push(h('div', { class: 'or' }, 'or'));
-    out.push(h('div', { class: 'sso' }, boot.providers.map((p) => h('a', { class: 'btn', href: '/auth/' + encodeURIComponent(p.id) + '/login' },
-      icon(p.kind === 'github' ? 'git' : p.kind === 'google' ? 'globe' : 'shield'), 'Continue with ' + p.name))));
-  }
-  return out;
+  h('label', { class: 'f' }, 'Username', login), h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap' }, pw, eye)), err, btn);
+  if (!boot.providers.length) return [f];
+  return [h('div', { class: 'sso' }, boot.providers.map((p) => h('a', { class: 'btn', href: '/auth/' + encodeURIComponent(p.id) + '/login' },
+      icon(p.kind === 'github' ? 'git' : p.kind === 'google' ? 'globe' : 'shield'), 'Continue with ' + p.name))),
+    h('div', { class: 'or' }, 'or sign in with a password'), f];
 }
 
 function setupForm() {
@@ -384,7 +411,7 @@ function setupForm() {
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true, minlength: '10' });
   const pw2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true });
   const err = h('div', { class: 'err' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { height: '36px', width: '100%' } }, 'Create admin account', icon('right'));
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Create admin account', icon('right'));
   return h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
     if (pw.value !== pw2.value) { err.textContent = 'Passwords do not match'; return; }
