@@ -2623,28 +2623,41 @@ async function pageServers() {
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
   if (can('admin') && /[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/servers'); setTimeout(addServerFlow, 0); }
+  const actions = (s) => can('admin') && !s.local ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
+    e.stopPropagation();
+    menu(e.currentTarget, [{ header: s.name },
+      { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
+        if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
+        try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
+      } },
+      { label: 'Remove server', icon: 'trash', danger: true, run: async () => {
+        if (!(await confirmDialog('Remove ' + s.name + '?', 'Its token stops working. Servers that still have projects cannot be removed.', { danger: true, ok: 'Remove' }))) return;
+        try { await api('DELETE', '/api/servers/' + s.id); toast('Server removed'); route(); } catch (x) { fail(x); }
+      } }]);
+  } }, icon('more')) : null;
+  const fact = (label, value, cls) => h('div', { class: 'srv-fact' }, h('span', {}, label), h('b', { class: cls || '' }, value));
   const draw = (list) => {
-    clear(slot).append(h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Status'), h('th', {}, 'Server name'), h('th', {}, 'Host'), h('th', {}, 'OS'), h('th', {}, 'Docker engine'), h('th', {}, 'Agent version'), h('th', { class: 'num' }, 'Projects'), h('th', {}, 'Activity'), h('th', {}, 'Last seen'), h('th', { class: 'num' }, ''))),
-      h('tbody', {}, list.map((s) => h('tr', { style: s.online ? null : { opacity: '.75' } },
-        h('td', {}, h('span', { class: 'badge ' + (s.online ? 'ok' : 'bad') }, h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }), s.online ? 'online' : 'offline')),
-        h('td', {}, h('div', { class: 'flex gap4' }, h('span', { class: 'cell-title m' }, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null)),
-        h('td', { class: 'm' }, s.hostname || '–'), h('td', { class: 'mute' }, s.os || '–'), h('td', { class: 'm' }, s.docker ? 'v' + s.docker : h('span', { class: 'warnc' }, s.online ? 'not found' : '–')),
-        h('td', { class: 'm' }, s.version ? (s.version === boot.version ? s.version : h('span', { class: 'warnc', title: 'Hub runs ' + boot.version }, s.version + ' ⚠')) : '–'),
-        h('td', { class: 'num m' }, s.projects), h('td', {}, s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')),
-        h('td', { class: 'm ' + (s.online ? 'mute' : 'badc') }, s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen)),
-        h('td', { class: 'num' }, can('admin') && !s.local ? h('button', { class: 'btn xs ghost', type: 'button', 'aria-label': 'Server actions', onclick: (e) => {
-          e.stopPropagation();
-          menu(e.currentTarget, [{ header: s.name },
-            { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
-              if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
-              try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
-            } },
-            { label: 'Remove server', icon: 'trash', danger: true, run: async () => {
-              if (!(await confirmDialog('Remove ' + s.name + '?', 'Its token stops working. Servers that still have projects cannot be removed.', { danger: true, ok: 'Remove' }))) return;
-              try { await api('DELETE', '/api/servers/' + s.id); toast('Server removed'); route(); } catch (x) { fail(x); }
-            } }]);
-        } }, icon('more')) : null)))))));
+    clear(slot);
+    if (!list.length) { slot.append(emptyState('server', 'No servers yet', can('admin') ? 'Add a server to run deploys on another machine.' : 'An admin can add a server.')); return; }
+    slot.append(h('div', { class: 'srv-grid' }, list.map((s) => {
+      const tone = s.online ? 'ok' : 'bad';
+      const outdated = s.version && s.version !== boot.version;
+      return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
+        h('div', { class: 'srv-h' },
+          h('span', { class: 'sv-opt-ic' }, icon(s.local ? 'box' : 'server')),
+          h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null),
+            h('span', { class: 'srv-host', title: 'Host' }, s.hostname || '–')),
+          h('span', { class: 'badge ' + tone }, h('span', { class: 'dot sm ' + tone }), s.online ? 'online' : 'offline'),
+          actions(s)),
+        h('div', { class: 'srv-facts' },
+          fact('OS', s.os || '–', 'srv-plain'),
+          fact('Docker engine', s.docker ? 'v' + s.docker : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
+          fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
+          fact('Projects', String(s.projects)),
+          fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
+        h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
+          s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')));
+    })));
   };
   const load = async () => { try { draw(await api('GET', '/api/servers')); } catch (e) { fail(e); } };
   await refreshSummary(); refreshNav();
