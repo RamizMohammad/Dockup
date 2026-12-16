@@ -439,23 +439,168 @@ const NAV = [
     subs: () => GUIDE.map((g) => ({ href: '#/guide/' + g.id, label: (g.n ? g.n + '. ' : '') + g.title, icon: g.n ? null : g.icon })) },
 ];
 
+// The header and the side panel stay mounted while you move between pages.
+// Navigation updates them in place (selection, badges, open groups) and swaps
+// only <main>, so the side panel keeps its scroll position, its open groups
+// and any animation in flight. The frame is rebuilt only when it is gone
+// (sign-in screen, welcome flow).
 let shellEls = null;
+const navOpen = new Map();
+let lastOnEl = null, lastHere = null, routeGen = 0;
+
+function buildFrame() {
+  const nav = h('div'), cap = h('div', { class: 'capacity' });
+  const side = h('aside', { class: 'side' }, nav, cap);
+  const frame = h('div', { class: 'frame' }, side);
+  const top = h('header', { class: 'top' });
+  // the selected item zooms in once; drop the class after so it can replay
+  nav.addEventListener('animationend', (e) => { if (e.animationName === 'nav-pop') e.target.classList.remove('pop'); });
+  clear($('#app')).append(top, frame);
+  shellEls = { top, nav, cap, frame, main: null, pending: null, active: null, nodes: new Map(), topSig: null, capSig: null, pill: null, pillQ: null };
+  lastOnEl = null;
+}
+
 function shell(active) {
-  const nav = h('div');
-  let cur = null;
+  const fresh = !shellEls || !shellEls.frame || !shellEls.frame.isConnected;
+  if (fresh) buildFrame();
+  const s = shellEls;
   const here = location.hash || '#/';
-  const openNow = new Set();
+  // page content rises in on navigation only, not when a page re-renders itself
+  const enter = fresh || active !== s.active || here !== lastHere;
+  lastHere = here;
+  s.active = active;
+  syncChrome();
+  const main = h('main', { class: 'main' });
+  main._enter = enter;
+  if (s.pending) { clearTimeout(s.pending._timer); s.pending.remove(); s.pending = null; }
+  const old = s.main;
+  if (!old || !old.isConnected) { s.frame.append(main); s.main = main; showMain(main); return main; }
+  // keep the page you are leaving on screen until the new one is ready (or a
+  // moment has passed) instead of flashing an empty page while it loads
+  main.classList.add('pending');
+  main.style.left = old.offsetLeft + 'px'; main.style.width = old.offsetWidth + 'px';
+  old.before(main);
+  old.classList.add('leaving');
+  s.pending = main;
+  main._timer = setTimeout(() => revealMain(main), 1200);
+  return main;
+}
+function revealMain(main) {
+  const s = shellEls;
+  if (!s || s.pending !== main || !s.frame.isConnected) return;
+  clearTimeout(main._timer);
+  s.pending = null;
+  main.classList.remove('pending'); main.style.left = ''; main.style.width = '';
+  if (s.main && s.main !== main) s.main.remove();
+  s.main = main;
+  showMain(main);
+}
+function showMain(main) {
+  window.scrollTo(0, 0);
+  if (main._enter) { main.classList.add('enter'); setTimeout(() => main.classList.remove('enter'), 900); }
+}
+// called when the page function has finished its first render
+function settleShell() { if (shellEls && shellEls.pending) revealMain(shellEls.pending); }
+
+function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
+
+function syncTop() {
+  const s = shellEls, u = boot.user;
+  const sig = [u.name, u.login, u.email, u.role, boot.instance, boot.version].join('\u0001');
+  if (sig !== s.topSig) {
+    s.topSig = sig;
+    const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
+      e.stopPropagation();
+      menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
+        { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
+        can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
+        { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
+        '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
+    } }, initials(u));
+    s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
+    s.pillQ = null;
+    clear(s.top).append(
+      h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
+        h('div', { class: 'vsep' }), h('div', { class: 'instance' }, h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
+      h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
+      h('div', { class: 'right' }, s.pill,
+        h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
+        themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
+  }
+  const q = summary ? summary.stats.queued + summary.stats.running : 0;
+  if (q !== s.pillQ) { s.pillQ = q; clear(s.pill).append(h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'); }
+}
+
+function syncCap() {
+  const s = shellEls;
+  let sig = '';
+  if (summary) { const st = summary.stats; sig = [st.online, st.servers, st.running, st.queued, summary.servers.filter((x) => !x.online).map((x) => x.name).join(',')].join('|'); }
+  if (sig === s.capSig) return;
+  s.capSig = sig;
+  clear(s.cap);
+  if (!summary) return;
+  const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
+  const off = summary.servers.filter((x) => !x.online).map((x) => x.name);
+  s.cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
+    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
+    h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
+      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
+}
+
+// make parent's children exactly kids, in order, moving only what is out of
+// place (moving a node restarts its animations)
+function syncKids(parent, kids) {
+  kids.forEach((k, i) => { if (parent.children[i] !== k) parent.insertBefore(k, parent.children[i] || null); });
+  while (parent.children.length > kids.length) parent.lastElementChild.remove();
+}
+
+function syncNav(active) {
+  const s = shellEls, nodes = s.nodes, seen = new Set();
+  const here = location.hash || '#/';
+  const get = (key, make) => { seen.add(key); let el = nodes.get(key); if (!el) { el = make(); nodes.set(key, el); } return el; };
   const badge = (x) => {
+    if (x.live && x.live()) return ['live', () => h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))];
     const count = x.n ? x.n() : null;
-    return x.live && x.live() ? h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))
-      : count !== null && count !== undefined ? h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count) : null;
+    if (count !== null && count !== undefined) return ['n' + count, () => h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count)];
+    return ['', () => null];
   };
+  // one link, kept across renders; only the parts that changed are replaced
+  // (a ripple playing inside it is left alone)
+  const link = (key, x, on, lead, sub) => {
+    const a = get(key, () => h('a', { dataset: { nav: x.href } }));
+    if (a.getAttribute('href') !== x.href) { a.setAttribute('href', x.href); a.dataset.nav = x.href; }
+    a.classList.toggle('on', !!on);
+    if (sub && a.title !== x.label) a.title = x.label;
+    const b = badge(x);
+    const parts = [['lead', lead[0], lead[1]], ['label', x.label, () => h('span', sub ? { class: 'ellip' } : {}, x.label)], ['badge', b[0], b[1]]];
+    a._p = a._p || {};
+    let prev = null;
+    for (const [k, sig, make] of parts) {
+      let p = a._p[k];
+      if (!p || p.sig !== sig) {
+        const el = make() || document.createComment('');
+        if (p) p.el.replaceWith(el); else if (prev) prev.after(el); else a.prepend(el);
+        p = a._p[k] = { sig, el };
+      }
+      prev = p.el;
+    }
+    return a;
+  };
+  const top = [], lists = [];
+  let list = null;
   for (const n of NAV) {
     if (n.role && !can(n.role)) continue;
-    if (n.h) { nav.append(h('div', { class: 'nav-h' }, n.h)); cur = h('nav', { class: 'nav' }); nav.append(cur); continue; }
+    if (n.h) {
+      list = [];
+      top.push(get('h:' + n.h, () => h('div', { class: 'nav-h' }, n.h)));
+      const el = get('l:' + n.h, () => h('nav', { class: 'nav' }));
+      top.push(el); lists.push([el, list]);
+      continue;
+    }
     const mod = n.id === active || (n.id === 'dashboard' && active === 'activity');
     const subs = n.subs ? n.subs() : [];
-    if (!subs.length) { cur.append(h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n))); continue; }
+    const own = ['i' + n.icon, () => icon(n.icon)];
+    if (!subs.length) { list.push(link('i:' + n.id, n, mod, own)); continue; }
     // a module opens by itself while you are in it; the chevron opens or
     // closes any module by hand, and that choice is kept between pages
     const open = navOpen.has(n.id) ? navOpen.get(n.id) : mod;
@@ -466,79 +611,46 @@ function shell(active) {
       if (hit && (!best || x.href.length > best.href.length)) best = x;
     }
     if (!best && mod) best = subs.find((x) => x.href === n.href && !x.href.includes('?')) || null;
-    // opened since the last render (you just entered the module): start
-    // closed and open on the next frame, so it unfolds instead of popping in
-    const fresh = open && !navWasOpen.has(n.id);
-    if (open) openNow.add(n.id);
-    const group = h('div', { class: 'nav-group' + (open && !fresh ? ' open' : '') + (mod ? ' cur' : '') });
-    if (fresh) requestAnimationFrame(() => requestAnimationFrame(() => group.classList.add('open')));
-    const chev = h('button', { type: 'button', class: 'nav-chev', 'aria-label': (open ? 'Collapse ' : 'Expand ') + n.label, 'aria-expanded': open ? 'true' : 'false',
-      onclick: (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const now = !group.classList.contains('open');
-        navOpen.set(n.id, now); group.classList.toggle('open', now);
-        if (now) navWasOpen.add(n.id); else navWasOpen.delete(n.id);
-        chev.setAttribute('aria-expanded', now ? 'true' : 'false');
-      } }, icon('down'));
-    group.append(h('div', { class: 'nav-row' }, h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n)), chev),
-      h('div', { class: 'nav-sub' }, h('div', { class: 'nav-sub-in' }, subs.map((x) => h('a', { href: x.href, class: x === best ? 'on' : '', title: x.label, dataset: { nav: x.href } },
-        x.dot !== undefined ? h('span', { class: 'dot sm ' + x.dot }) : x.icon ? icon(x.icon) : h('span', { class: 'dot sm' }),
-        h('span', { class: 'ellip' }, x.label), badge(x))))));
-    cur.append(group);
+    const group = get('g:' + n.id, () => {
+      const g = h('div', { class: 'nav-group' });
+      const chev = h('button', { type: 'button', class: 'nav-chev',
+        onclick: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const now = !g.classList.contains('open');
+          navOpen.set(n.id, now); g._ui.want = now; g.classList.toggle('open', now);
+          chev.setAttribute('aria-expanded', now ? 'true' : 'false');
+          chev.setAttribute('aria-label', (now ? 'Collapse ' : 'Expand ') + n.label);
+        } }, icon('down'));
+      const row = h('div', { class: 'nav-row' }), subIn = h('div', { class: 'nav-sub-in' });
+      g.append(row, h('div', { class: 'nav-sub' }, subIn));
+      g._ui = { row, chev, subIn, fresh: true, want: false };
+      return g;
+    });
+    const ui = group._ui;
+    syncKids(ui.row, [link('r:' + n.id, n, mod, own), ui.chev]);
+    syncKids(ui.subIn, subs.map((x) => link('s:' + n.id + ':' + x.href, x, x === best,
+      x.dot !== undefined ? ['d' + x.dot, () => h('span', { class: 'dot sm ' + x.dot })] : x.icon ? ['i' + x.icon, () => icon(x.icon)] : ['d', () => h('span', { class: 'dot sm' })], true)));
+    group.classList.toggle('cur', mod);
+    ui.chev.setAttribute('aria-expanded', open ? 'true' : 'false');
+    ui.chev.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + n.label);
+    ui.want = open;
+    // a group that is open when it first appears starts closed and opens on
+    // the next frame, so it unfolds instead of popping in; after that the
+    // class just flips and the CSS transition does the rest
+    if (ui.fresh) { ui.fresh = false; if (open) requestAnimationFrame(() => requestAnimationFrame(() => group.classList.toggle('open', ui.want))); }
+    else group.classList.toggle('open', open);
+    list.push(group);
   }
-  const cap = h('div', { class: 'capacity' });
-  if (summary) {
-    const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
-    const off = summary.servers.filter((s) => !s.online).map((s) => s.name);
-    cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
-      h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
-      h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
-        off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
-  }
-  const q = summary ? summary.stats.queued + summary.stats.running : 0;
-  const u = boot.user;
-  const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
-    e.stopPropagation();
-    menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
-      { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
-      can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
-      { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
-      '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
-  } }, initials(u));
-  const top = h('header', { class: 'top' },
-    h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-      h('div', { class: 'vsep' }), h('div', { class: 'instance' }, h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
-    h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
-    h('div', { class: 'right' },
-      h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' }, h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'),
-      h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
-      themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
-  navWasOpen = openNow;
+  syncKids(s.nav, top);
+  lists.forEach(([el, kids]) => syncKids(el, kids));
+  for (const k of [...nodes.keys()]) if (!seen.has(k)) nodes.delete(k);
   // the selected item zooms in once, when the selection changes
-  const onHref = (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on') || {}).href || null;
-  if (onHref && onHref !== lastOnHref) (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on')).classList.add('pop');
-  lastOnHref = onHref;
-  // page content rises in on navigation only, not on the live refreshes
-  const main = h('main', { class: 'main' + (active !== (shellEls && shellEls.active) || here !== lastHere ? ' enter' : '') });
-  lastHere = here;
-  setTimeout(() => main.classList.remove('enter'), 900);
-  const app = clear($('#app'));
-  const side = h('aside', { class: 'side' }, nav, cap);
-  app.append(top, h('div', { class: 'frame' }, side, main));
-  // a click on a nav link rebuilds the shell: carry its ripple over to the
-  // new link so the effect plays through instead of vanishing mid-way
-  if (lastRipple && Date.now() - lastRipple.t < 550) {
-    const el = side.querySelector('[data-nav="' + CSS.escape(lastRipple.href) + '"]');
-    if (el) ripple(el, lastRipple.x, lastRipple.y, Date.now() - lastRipple.t);
-  }
-  shellEls = { main, active };
-  return main;
+  const onEl = s.nav.querySelector('.nav-sub a.on') || s.nav.querySelector('.nav a.on');
+  if (onEl && onEl !== lastOnEl) onEl.classList.add('pop');
+  lastOnEl = onEl || null;
 }
 
 // ---------- motion: ripple on press ----------
-const navOpen = new Map();
-let navWasOpen = new Set(), lastOnHref = null, lastHere = null;
-let lastRipple = null;
 function ripple(el, x, y, elapsed) {
   const r = el.getBoundingClientRect();
   const size = Math.max(r.width, r.height) * 2.2;
@@ -553,7 +665,6 @@ document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest(RIPPLE_ON);
   if (!el || el.disabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   ripple(el, e.clientX, e.clientY);
-  lastRipple = el.dataset.nav ? { href: el.dataset.nav, x: e.clientX, y: e.clientY, t: Date.now() } : null;
 }, true);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -848,14 +959,9 @@ async function pageDashboard() {
   draw();
   every(4000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
+// live data changed: update the header and side panel in place
 function refreshNav() {
-  if (!shellEls) return;
-  const main = shellEls.main;
-  const scroll = window.scrollY;
-  shell(shellEls.active);
-  $('.main').replaceWith(main);
-  shellEls.main = main;
-  window.scrollTo(0, scroll);
+  if (shellEls && shellEls.frame && shellEls.frame.isConnected) syncChrome();
 }
 // The Activity cards share one shape: a header with a count, a list of rows
 // and a footer link, so they line up whatever they hold. An empty list gets a
@@ -3284,8 +3390,10 @@ async function route() {
   runCleanups();
   if (!boot.user) return renderAuth();
   lastHash = location.hash;
+  const gen = ++routeGen;
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/').filter(Boolean);
-  window.scrollTo(0, 0);
+  // pages inside the frame scroll to the top when they are swapped in
+  if (parts[0] === 'welcome') window.scrollTo(0, 0);
   try {
     const [a, b, c] = parts;
     if (!a) await pageDashboard();
@@ -3306,6 +3414,7 @@ async function route() {
     else if (a === 'guide') await pageGuide(b);
     else { shell('').append(emptyState('alert', 'Page not found', 'That page does not exist.', h('a', { class: 'btn', href: '#/' }, 'Back to dashboard'))); }
   } catch (e) { if (e && e.status !== 401) { console.error(e); fail(e); } }
+  finally { if (gen === routeGen) settleShell(); }
 }
 window.addEventListener('hashchange', (e) => {
   if (leaveGuard) {
