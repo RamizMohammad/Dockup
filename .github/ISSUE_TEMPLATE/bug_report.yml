@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Dockup doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. For security problems, please use a private report instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a project from ...
+        2. Deploy ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dockup version
+      description: Shown by `dockup version`, or the image tag you run.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is it installed?
+      options:
+        - Docker (hub)
+        - Docker (agent)
+        - .deb package
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, CPU architecture, Docker and Compose versions, reverse proxy if any.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant hub or agent log lines, or the build console. Remove any secrets first.
+      render: shell

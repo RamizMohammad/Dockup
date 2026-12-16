@@ -2,8 +2,19 @@
 
 <p align="center"><b>Push-to-deploy for Docker Compose.</b><br>A self-hosted hub with a clean web UI, and a tiny agent for every other server.</p>
 
-Point Dockup at a git repository or a folder on a server, and it builds and deploys your Compose stack with live logs,
-one-click rollback, webhooks and schedules. Agents dial *out* to the hub, so remote servers need no open ports.
+<p align="center">
+  <a href="https://github.com/RamizMohammad/dockup/releases"><img src="https://img.shields.io/github/v/release/RamizMohammad/dockup?sort=semver" alt="Release"></a>
+  <a href="https://github.com/RamizMohammad/dockup/actions/workflows/ci.yml"><img src="https://github.com/RamizMohammad/dockup/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/RamizMohammad/dockup" alt="License: MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/RamizMohammad/dockup" alt="Go version"></a>
+  <a href="https://hub.docker.com/r/ramizmohammad/dockup"><img src="https://img.shields.io/docker/pulls/ramizmohammad/dockup" alt="Docker pulls"></a>
+</p>
+
+**Dockup is a self-hosted CI/CD tool for Docker Compose: push to GitHub, and it builds and deploys your stack.**
+Point it at a git repository or a folder on a server, and you get live logs, one-click rollback, webhooks and
+schedules. Agents dial *out* to the hub, so remote servers need no open ports.
+
+[Features](#features) · [Why Dockup](#why-dockup) · [Requirements](#requirements) · [Quick start](#quick-start) · [Docs](docs/README.md)
 
 ## Features
 
@@ -16,6 +27,14 @@ one-click rollback, webhooks and schedules. Agents dial *out* to the hub, so rem
 - **Alerts**: Telegram, Discord, Slack, email or any JSON webhook
 - **Team access**: local accounts or SSO (GitHub, Google, OIDC), admin / operator / viewer roles, audit log
 - **Secrets**: tokens, SSH keys and env encrypted at rest (AES-256-GCM)
+
+## Why Dockup
+
+- **Built for Compose**: no Kubernetes and no new file format. Your existing `docker-compose.yml` is the pipeline.
+- **One small binary**: the same image runs as the hub or as an agent, with zero third-party Go dependencies.
+- **No inbound ports on your servers**: agents connect out to the hub over one connection.
+- **Jenkins-style jobs without the weight**: build history, parameters, triggers, credentials and audit in one
+  clean UI. See the [feature comparison](docs/features.md).
 
 ## Requirements
 
@@ -55,4 +74,9 @@ security notes and the changelog.
 ## Contributing
 
 Bug reports and feature requests are welcome in [Issues](https://github.com/RamizMohammad/dockup/issues).
-Pull requests are welcome too; for larger changes, please open an issue first.
+Pull requests are welcome too; see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as
+[SECURITY.md](SECURITY.md) explains.
+
+## License
+
+Dockup is released under the [MIT License](LICENSE).
