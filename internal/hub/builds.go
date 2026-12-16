@@ -619,6 +619,7 @@ func (h *Hub) retain(p store.Project) {
 }
 
 func (h *Hub) notify(p store.Project, b store.Build, prev string) {
+	h.sendAlerts(p, b, prev)
 	if len(p.NotifyURLs) == 0 || b.Status == "cancelled" {
 		return
 	}

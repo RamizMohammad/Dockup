@@ -3,5 +3,4 @@ data/
 agent-data/
 *.test
 .env
-Claude Outputs
 scripts

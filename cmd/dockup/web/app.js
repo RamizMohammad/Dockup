@@ -51,6 +51,8 @@ const ICONS = {
   eyeoff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
   alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  google: '<g stroke="none" transform="scale(.5)"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></g>',
+  github: '<path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-1.96c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>',
   git: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
@@ -69,6 +71,10 @@ const ICONS = {
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+  telegram: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/>',
+  hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+  send: '<path d="M14.5 9.5 4 14l3 2 1.5 5 3-3.5L17 21l4-17-17 7.5 3 1.5"/>',
   mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
 };
 
@@ -232,6 +238,171 @@ async function copy(text, what) {
 }
 const copyBtn = (text, what) => h('button', { class: 'btn sm', type: 'button', onclick: (e) => { e.stopPropagation(); copy(typeof text === 'function' ? text() : text, what); } }, icon('copy'), 'Copy');
 
+// ---------------------------------------------------------------------
+// Custom dropdowns. Every native <select> in the app is upgraded: the select
+// stays in the page (hidden) and keeps its value and change events, so form
+// code reads and listens to it as before; a themed button and list stand in
+// for it on screen. Keyboard: arrows, Home/End, Enter/Space, Esc, Tab and
+// type-ahead.
+// ---------------------------------------------------------------------
+let ddOpen = null;
+function ddClose(focus) {
+  if (!ddOpen) return;
+  const o = ddOpen; ddOpen = null;
+  o.menu.remove();
+  o.btn.setAttribute('aria-expanded', 'false');
+  o.btn.classList.remove('open');
+  document.removeEventListener('pointerdown', o.outside, true);
+  window.removeEventListener('resize', o.place);
+  window.removeEventListener('scroll', o.place, true);
+  if (focus && o.btn.isConnected) o.btn.focus();
+}
+let ddSeq = 0;
+function upgradeSelect(sel) {
+  if (sel.dataset.dd || sel.multiple || (sel.size && sel.size > 1)) return;
+  sel.dataset.dd = '1';
+  const id = 'dd' + (++ddSeq);
+  const label = h('span', { class: 'dd-label' });
+  const btn = h('button', { type: 'button', class: 'dd-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-list' }, label, icon('down', 'dd-chev'));
+  sel.classList.add('dd-native');
+  sel.tabIndex = -1;
+  sel.setAttribute('aria-hidden', 'true');
+  const opts = () => [...sel.options];
+  const sync = () => {
+    btn.className = 'dd-btn ' + [...sel.classList].filter((c) => c !== 'dd-native').join(' ') + (ddOpen && ddOpen.btn === btn ? ' open' : '');
+    btn.disabled = sel.disabled;
+    if (sel.title) btn.title = sel.title; else btn.removeAttribute('title');
+    const o = sel.options[sel.selectedIndex];
+    label.textContent = o ? o.textContent : '';
+    label.classList.toggle('ph', !o || o.value === '');
+    if (ddOpen && ddOpen.btn === btn) ddOpen.render();
+  };
+  // programmatic sel.value = … / selectedIndex = … update the button too
+  for (const k of ['value', 'selectedIndex']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, k);
+    Object.defineProperty(sel, k, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
+  }
+  new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, characterData: true });
+  sel.addEventListener('change', sync);
+  const choose = (i) => {
+    const o = sel.options[i];
+    if (!o || o.disabled) return;
+    if (sel.selectedIndex !== i) {
+      sel.selectedIndex = i;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    ddClose(true);
+  };
+  let typed = '', typedT = null;
+  const typeAhead = (ch, from) => {
+    clearTimeout(typedT); typedT = setTimeout(() => { typed = ''; }, 700);
+    typed += ch.toLowerCase();
+    const list = opts();
+    for (let n = 1; n <= list.length; n++) {
+      const i = (from + (typed.length > 1 ? 0 : n)) % list.length;
+      if (!list[i].disabled && list[i].textContent.trim().toLowerCase().startsWith(typed)) return i;
+    }
+    return -1;
+  };
+  const open = () => {
+    if (sel.disabled) return;
+    ddClose();
+    const menu = h('div', { class: 'dd-menu', id: id + '-list', role: 'listbox', tabindex: '-1' });
+    let active = Math.max(0, sel.selectedIndex);
+    const o = { btn, menu };
+    o.render = () => {
+      clear(menu);
+      let group = null;
+      opts().forEach((op, i) => {
+        const g = op.parentElement && op.parentElement.tagName === 'OPTGROUP' ? op.parentElement : null;
+        if (g && g !== group) { group = g; menu.append(h('div', { class: 'dd-group' }, g.label)); }
+        const on = i === sel.selectedIndex;
+        menu.append(h('div', { class: 'dd-opt' + (on ? ' on' : '') + (i === active ? ' act' : '') + (op.disabled ? ' off' : ''), role: 'option', id: id + '-o' + i,
+          'aria-selected': on ? 'true' : 'false', 'aria-disabled': op.disabled ? 'true' : null,
+          onpointermove: () => { if (active !== i && !op.disabled) { active = i; mark(); } },
+          onclick: () => choose(i) }, h('span', { class: 'dd-opt-t' }, op.textContent), on ? icon('check') : null));
+      });
+      if (!sel.options.length) menu.append(h('div', { class: 'dd-empty' }, 'Nothing to choose'));
+      mark();
+    };
+    const mark = () => {
+      menu.querySelectorAll('.dd-opt').forEach((el) => el.classList.toggle('act', el.id === id + '-o' + active));
+      const el = menu.querySelector('#' + id + '-o' + active);
+      btn.setAttribute('aria-activedescendant', el ? el.id : '');
+      if (el) { const t = el.offsetTop, b = t + el.offsetHeight; if (t < menu.scrollTop) menu.scrollTop = t - 4; else if (b > menu.scrollTop + menu.clientHeight) menu.scrollTop = b - menu.clientHeight + 4; }
+    };
+    o.move = (d) => {
+      const list = opts(); if (!list.length) return;
+      let i = active;
+      for (let n = 0; n < list.length; n++) { i = d === 'home' ? n : d === 'end' ? list.length - 1 - n : (i + d + list.length) % list.length; if (!list[i].disabled) break; }
+      active = i; mark();
+    };
+    o.pick = () => choose(active);
+    o.type = (ch) => { const i = typeAhead(ch, active); if (i >= 0) { active = i; mark(); } };
+    o.place = () => {
+      if (!btn.isConnected) { ddClose(); return; }
+      const r = btn.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+      const below = vh - r.bottom - 8, above = r.top - 8;
+      const want = Math.min(menu.scrollHeight + 2, 320);
+      const up = below < Math.min(want, 180) && above > below;
+      const maxH = Math.max(120, Math.min(320, up ? above : below));
+      menu.style.maxHeight = maxH + 'px';
+      const w = Math.min(Math.max(r.width, 180), vw - 16);
+      menu.style.minWidth = w + 'px';
+      menu.style.maxWidth = Math.max(w, Math.min(420, vw - 16)) + 'px';
+      const mw = menu.offsetWidth;
+      menu.style.left = Math.max(8, Math.min(r.left, vw - mw - 8)) + 'px';
+      menu.style.top = (up ? Math.max(8, r.top - Math.min(want, maxH) - 4) : r.bottom + 4) + 'px';
+      menu.classList.toggle('up', up);
+    };
+    o.outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) ddClose(); };
+    ddOpen = o;
+    o.render();
+    document.body.append(menu);
+    o.place();
+    mark();
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open');
+    document.addEventListener('pointerdown', o.outside, true);
+    window.addEventListener('resize', o.place);
+    window.addEventListener('scroll', o.place, true);
+  };
+  btn.addEventListener('click', () => { if (ddOpen && ddOpen.btn === btn) ddClose(); else open(); });
+  btn.addEventListener('keydown', (e) => {
+    const isOpen = ddOpen && ddOpen.btn === btn;
+    const k = e.key;
+    if (!isOpen) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ' || (k === 'ArrowDown' && e.altKey)) { e.preventDefault(); open(); return; }
+      if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const i = typeAhead(k, Math.max(0, sel.selectedIndex));
+        if (i >= 0 && i !== sel.selectedIndex) { sel.selectedIndex = i; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+      return;
+    }
+    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); ddClose(true); }
+    else if (k === 'Tab') ddClose();
+    else if (k === 'ArrowDown') { e.preventDefault(); ddOpen.move(1); }
+    else if (k === 'ArrowUp') { e.preventDefault(); ddOpen.move(-1); }
+    else if (k === 'Home' || k === 'PageUp') { e.preventDefault(); ddOpen.move('home'); }
+    else if (k === 'End' || k === 'PageDown') { e.preventDefault(); ddOpen.move('end'); }
+    else if (k === 'Enter' || k === ' ') { e.preventDefault(); ddOpen.pick(); }
+    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); ddOpen.type(k); }
+  });
+  // a label around the select opens the dropdown instead of the hidden select
+  const lab = sel.closest('label');
+  if (lab) lab.addEventListener('click', (e) => { if (e.target === lab || (!btn.contains(e.target) && !e.target.closest('input,textarea,button,a,select'))) { e.preventDefault(); btn.focus(); } });
+  sel.after(btn);
+  sync();
+}
+function upgradeSelects(root) {
+  if (root.tagName === 'SELECT') upgradeSelect(root);
+  else if (root.querySelectorAll) root.querySelectorAll('select').forEach(upgradeSelect);
+}
+new MutationObserver((muts) => { for (const m of muts) m.addedNodes.forEach((n) => { if (n.nodeType === 1) upgradeSelects(n); }); })
+  .observe(document.documentElement, { childList: true, subtree: true });
+window.addEventListener('hashchange', () => ddClose());
+
 let openMenuEl = null;
 function closeMenu() { if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; } }
 function menu(anchor, items) {
@@ -289,8 +460,7 @@ function modal(opts) {
   h('div', { class: 'modal-b' }, opts.body, errEl), foot);
   ov.append(form);
   document.body.append(ov);
-  const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b select,.modal-b textarea');
-  if (first) setTimeout(() => first.focus(), 30);
+  setTimeout(() => { const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea'); if (first) first.focus(); }, 30);
   return { close, el: form, foot };
 }
 
@@ -333,47 +503,132 @@ function renderAuth() {
   const q = new URLSearchParams(location.search).get('error');
   if (q) history.replaceState(null, '', location.pathname + location.hash);
   let mode = boot.needSetup ? 'setup' : 'signin';
-  const card = h('div', { class: 'card' });
+  const panel = h('div', { class: 'auth-panel' });
   const draw = () => {
-    clear(card);
+    clear(panel);
+    const setup = mode === 'setup';
+    panel.append(h('div', { class: 'auth-head' },
+      h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), setup ? 'First run' : 'Welcome back'),
+        h('h1', {}, setup ? 'Set up Dockup' : 'Sign in to Dockup'),
+        h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
+          : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
+      themeBtn()));
     if (boot.needSetup && boot.providers.length) { // sign-in only makes sense for an invited SSO admin
-      card.append(h('div', { class: 'seg', style: { width: '100%' } },
+      panel.append(h('div', { class: 'seg', style: { width: '100%' } },
         h('button', { type: 'button', class: mode === 'signin' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'signin'; draw(); } }, 'Sign in'),
-        h('button', { type: 'button', class: mode === 'setup' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'setup'; draw(); } }, 'First-run setup')));
+        h('button', { type: 'button', class: setup ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'setup'; draw(); } }, 'First-run setup')));
     }
-    if (q) card.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
-    if (mode === 'setup') card.append(setupForm()); else card.append(signinForm());
+    if (q) panel.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
+    panel.append(setup ? setupForm() : signinForm());
+    panel.append(h('div', { class: 'auth-foot' },
+      boot.tls ? h('span', { class: 'okc' }, icon('lock'), 'Encrypted connection')
+        : h('span', { class: 'warnc', title: 'Put a TLS reverse proxy in front and set DOCKUP_URL' }, icon('alert'), 'Not encrypted (http)'),
+      h('span', {}, 'Self-hosted: your code and secrets stay on your servers')));
   };
   draw();
-  app.append(h('div', { class: 'auth' }, themeBtn(),
-    h('div', { class: 'auth-card' },
-      h('div', { class: 'auth-head' }, brandMark('xl'),
-        h('div', {}, h('h1', {}, boot.needSetup ? 'Set up Dockup' : 'Sign in to Dockup'),
-          h('div', { class: 'sub' }, 'Self-hosted CI/CD and Docker Compose control plane'))),
-      card,
-      h('div', { class: 'auth-foot' }, h('span', {}, 'Instance: ', boot.instance || location.host),
-        h('span', {}, '•'), boot.tls ? h('span', { class: 'okc' }, 'TLS') : h('span', { class: 'warnc', title: 'Put a TLS reverse proxy in front and set DOCKUP_URL' }, 'not encrypted (http)'),
-        h('span', {}, '•'), h('span', {}, 'v' + (boot.version || 'dev'))))));
+  const unbusy = (e) => { if (e.persisted) panel.querySelectorAll('.sso .btn.loading').forEach((a) => { a.classList.remove('loading'); a.removeAttribute('aria-busy'); }); };
+  window.addEventListener('pageshow', unbusy); onCleanup(() => window.removeEventListener('pageshow', unbusy));
+  app.append(h('div', { class: 'auth' }, authBrand(), h('main', { class: 'auth-main' }, h('div', { class: 'am-bg', 'aria-hidden': 'true' }), panel)));
+}
+
+// A button shows a spinner and a short label while its request runs.
+function busy(btn, on, label) {
+  if (on) {
+    if (btn._kids) return;
+    btn._kids = [...btn.childNodes]; btn.disabled = true; btn.classList.add('loading'); btn.setAttribute('aria-busy', 'true');
+    clear(btn).append(h('span', { class: 'btn-spin', 'aria-hidden': 'true' }), label);
+  } else if (btn._kids) {
+    clear(btn).append(...btn._kids); btn._kids = null; btn.disabled = false; btn.classList.remove('loading'); btn.removeAttribute('aria-busy');
+  }
+}
+const shake = (el) => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+
+// Decorative example of one push going live, looping on the brand half.
+function authDemo() {
+  const STAGES = [['github', 'Push'], ['box', 'Build'], ['server', 'Ship'], ['check', 'Healthy']];
+  const LINES = [['$', 'git push origin main'], ['dockup', 'webhook received, build queued'], ['build', 'docker compose build'],
+    ['ship', 'agent pulls the new images'], ['health', 'all services healthy']];
+  const AT = [0, 1, 1, 2, 3]; // stage each log line belongs to
+  const stages = STAGES.map(([ic, l]) => h('span', { class: 'ad-st' }, h('i', {}, icon(ic)), h('span', {}, l)));
+  const lines = LINES.map(([k, t], i) => h('div', { class: 'ad-ln' + (i === LINES.length - 1 ? ' ok' : '') }, h('span', { class: 'k' }, k), h('span', { class: 't' }, t)));
+  const el = h('div', { class: 'ab-demo', 'aria-hidden': 'true' },
+    h('div', { class: 'ad-bar' }, h('span', { class: 'ad-dots' }, h('i'), h('i'), h('i')), h('span', { class: 'ad-title' }, 'Example run'), h('span', { class: 'ad-tag' }, 'main')),
+    h('div', { class: 'ad-flow' }, h('span', { class: 'ad-track' }, h('b')), stages),
+    h('div', { class: 'ad-log' }, lines));
+  let n = 0, t = null;
+  const paint = () => {
+    const end = n === LINES.length, cur = n ? AT[n - 1] : -1;
+    stages.forEach((st, i) => { st.className = 'ad-st' + (end || i < cur ? ' done' : i === cur ? ' on' : ''); });
+    lines.forEach((ln, i) => { ln.classList.toggle('in', i < n); ln.classList.toggle('cur', i === n - 1 && !end); });
+    el.style.setProperty('--p', String(cur < 0 ? 0 : cur / (STAGES.length - 1)));
+    el.classList.toggle('end', end);
+  };
+  const tick = () => {
+    if (!el.isConnected) return;
+    n = n >= LINES.length ? 0 : n + 1; paint();
+    t = setTimeout(tick, n === LINES.length ? 2800 : n === 0 ? 600 : 1000);
+  };
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { n = LINES.length; paint(); }
+  else { paint(); t = setTimeout(tick, 1600); onCleanup(() => clearTimeout(t)); }
+  return el;
+}
+
+// Left half of the sign-in screen: always dark, in both themes.
+function authBrand() {
+  const tile = (tone, k, v, s) => h('div', { class: 'ab-tile ' + tone }, h('span', { class: 'k' }, k), h('b', {}, v), h('span', { class: 's' }, s));
+  return h('aside', { class: 'auth-brand' },
+    h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
+      h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
+    h('div', { class: 'ab-top' },
+      h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+      h('span', { class: 'ab-host', title: 'This instance' }, boot.instance || location.host)),
+    h('div', { class: 'ab-hero' },
+      h('p', { class: 'ab-was' }, h('del', {}, 'It runs on my machine.')),
+      h('p', { class: 'ab-now' }, 'Now it runs on ', h('em', {}, 'everyone’s'), ' machine.'),
+      h('p', { class: 'ab-sub' }, 'Self-hosted push-to-deploy for Docker Compose. Build on every push, ship to your servers through outbound-only agents and watch each log as it streams.'),
+      authDemo(),
+      h('div', { class: 'ab-tiles' },
+        tile('info', 'Agents', 'Outbound only', 'No open ports on your servers'),
+        tile('ok', 'Secrets', 'AES-256', 'Credentials sealed at rest'),
+        tile('warn', 'Access', '3 roles', 'Admin, operator, viewer, audited'))),
+    h('div', { class: 'ab-foot' },
+      h('span', {}, 'Protected by role-based access and outbound-only agent tunnels.'),
+      h('span', { class: 'ab-quip' }, 'Friday deploys: no longer a dare.')));
 }
 
 function signinForm() {
   const login = h('input', { class: 'inp', autocomplete: 'username', required: true, autofocus: true });
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'current-password', required: true });
-  const err = h('div', { class: 'err' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { height: '36px', width: '100%' } }, 'Continue with password');
+  const eye = h('button', { type: 'button', class: 'pw-eye', title: 'Show password', 'aria-label': 'Show password', 'aria-pressed': 'false',
+    onclick: () => {
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      eye.title = show ? 'Hide password' : 'Show password';
+      eye.setAttribute('aria-label', eye.title); eye.setAttribute('aria-pressed', String(show));
+      clear(eye).append(icon(show ? 'eyeoff' : 'eye'));
+    } }, icon('eye'));
+  const err = h('div', { class: 'err', role: 'alert' });
+  const caps = h('div', { class: 'caps hidden' }, icon('alert'), 'Caps Lock is on');
+  const capsCheck = (e) => { if (e.getModifierState) caps.classList.toggle('hidden', !e.getModifierState('CapsLock')); };
+  pw.addEventListener('keydown', capsCheck); pw.addEventListener('keyup', capsCheck);
+  pw.addEventListener('blur', () => caps.classList.add('hidden'));
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Sign in', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Signing in…');
     try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); }
-    catch (x) { err.textContent = x.message; pw.select(); } finally { btn.disabled = false; }
+    catch (x) { err.textContent = x.message; shake(f); pw.select(); } finally { busy(btn, false); }
   } },
-  h('label', { class: 'f' }, 'Username', login), h('label', { class: 'f' }, 'Password', pw), err, btn);
-  const out = [f];
-  if (boot.providers.length) {
-    out.push(h('div', { class: 'or' }, 'or'));
-    out.push(h('div', { class: 'sso' }, boot.providers.map((p) => h('a', { class: 'btn', href: '/auth/' + encodeURIComponent(p.id) + '/login' },
-      icon(p.kind === 'github' ? 'git' : p.kind === 'google' ? 'globe' : 'shield'), 'Continue with ' + p.name))));
-  }
-  return out;
+  h('label', { class: 'f' }, 'Username', h('div', { class: 'inp-ic' }, icon('user'), login)),
+  h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn);
+  if (!boot.providers.length) return [f];
+  const provIcon = (k) => k === 'github' ? 'github' : k === 'google' ? 'google' : 'shield';
+  return [h('div', { class: 'sso' }, boot.providers.map((p) => {
+      const a = h('a', { class: 'btn sso-' + (p.kind || 'oidc'), href: '/auth/' + encodeURIComponent(p.id) + '/login',
+        onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; a.classList.add('loading'); a.setAttribute('aria-busy', 'true'); } },
+        h('span', { class: 'sso-ic' }, icon(provIcon(p.kind)), h('span', { class: 'btn-spin', 'aria-hidden': 'true' })), h('span', {}, 'Continue with ' + p.name), icon('right', 'go'));
+      return a;
+    })),
+    h('div', { class: 'or' }, 'or sign in with a password'), f];
 }
 
 function setupForm() {
@@ -384,17 +639,17 @@ function setupForm() {
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true, minlength: '10' });
   const pw2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true });
   const err = h('div', { class: 'err' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { height: '36px', width: '100%' } }, 'Create admin account', icon('right'));
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Create admin account', icon('right'));
   return h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
     if (pw.value !== pw2.value) { err.textContent = 'Passwords do not match'; return; }
     if (pw.value.length < 10) { err.textContent = 'Use at least 10 characters'; return; }
-    btn.disabled = true;
+    busy(btn, true, 'Creating account…');
     try {
       await api('POST', '/api/setup', { code: code.value, login: login.value.trim(), name: name.value.trim(), email: email.value.trim(), password: pw.value });
       history.replaceState(null, '', location.pathname + '#/welcome');
       await start();
-    } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }
+    } catch (x) { err.textContent = x.message; shake(err.closest('form') || err); } finally { busy(btn, false); }
   } },
   h('div', { class: 'callout info' }, icon('lock'), h('div', {}, 'Enter the one-time setup code printed in the hub log (',
     h('code', {}, 'journalctl -u dockup'), ' or ', h('code', {}, 'docker logs dockup'), ') and stored in ', h('code', {}, '<data dir>/setup-code'), '.')),
@@ -439,23 +694,168 @@ const NAV = [
     subs: () => GUIDE.map((g) => ({ href: '#/guide/' + g.id, label: (g.n ? g.n + '. ' : '') + g.title, icon: g.n ? null : g.icon })) },
 ];
 
+// The header and the side panel stay mounted while you move between pages.
+// Navigation updates them in place (selection, badges, open groups) and swaps
+// only <main>, so the side panel keeps its scroll position, its open groups
+// and any animation in flight. The frame is rebuilt only when it is gone
+// (sign-in screen, welcome flow).
 let shellEls = null;
+const navOpen = new Map();
+let lastOnEl = null, lastHere = null, routeGen = 0;
+
+function buildFrame() {
+  const nav = h('div'), cap = h('div', { class: 'capacity' });
+  const side = h('aside', { class: 'side' }, nav, cap);
+  const frame = h('div', { class: 'frame' }, side);
+  const top = h('header', { class: 'top' });
+  // the selected item zooms in once; drop the class after so it can replay
+  nav.addEventListener('animationend', (e) => { if (e.animationName === 'nav-pop') e.target.classList.remove('pop'); });
+  clear($('#app')).append(top, frame);
+  shellEls = { top, nav, cap, frame, main: null, pending: null, active: null, nodes: new Map(), topSig: null, capSig: null, pill: null, pillQ: null };
+  lastOnEl = null;
+}
+
 function shell(active) {
-  const nav = h('div');
-  let cur = null;
+  const fresh = !shellEls || !shellEls.frame || !shellEls.frame.isConnected;
+  if (fresh) buildFrame();
+  const s = shellEls;
   const here = location.hash || '#/';
-  const openNow = new Set();
+  // page content rises in on navigation only, not when a page re-renders itself
+  const enter = fresh || active !== s.active || here !== lastHere;
+  lastHere = here;
+  s.active = active;
+  syncChrome();
+  const main = h('main', { class: 'main' });
+  main._enter = enter;
+  if (s.pending) { clearTimeout(s.pending._timer); s.pending.remove(); s.pending = null; }
+  const old = s.main;
+  if (!old || !old.isConnected) { s.frame.append(main); s.main = main; showMain(main); return main; }
+  // keep the page you are leaving on screen until the new one is ready (or a
+  // moment has passed) instead of flashing an empty page while it loads
+  main.classList.add('pending');
+  main.style.left = old.offsetLeft + 'px'; main.style.width = old.offsetWidth + 'px';
+  old.before(main);
+  old.classList.add('leaving');
+  s.pending = main;
+  main._timer = setTimeout(() => revealMain(main), 1200);
+  return main;
+}
+function revealMain(main) {
+  const s = shellEls;
+  if (!s || s.pending !== main || !s.frame.isConnected) return;
+  clearTimeout(main._timer);
+  s.pending = null;
+  main.classList.remove('pending'); main.style.left = ''; main.style.width = '';
+  if (s.main && s.main !== main) s.main.remove();
+  s.main = main;
+  showMain(main);
+}
+function showMain(main) {
+  window.scrollTo(0, 0);
+  if (main._enter) { main.classList.add('enter'); setTimeout(() => main.classList.remove('enter'), 900); }
+}
+// called when the page function has finished its first render
+function settleShell() { if (shellEls && shellEls.pending) revealMain(shellEls.pending); }
+
+function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
+
+function syncTop() {
+  const s = shellEls, u = boot.user;
+  const sig = [u.name, u.login, u.email, u.role, boot.instance, boot.version].join('\u0001');
+  if (sig !== s.topSig) {
+    s.topSig = sig;
+    const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
+      e.stopPropagation();
+      menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
+        { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
+        can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
+        { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
+        '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
+    } }, initials(u));
+    s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
+    s.pillQ = null;
+    clear(s.top).append(
+      h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
+        h('div', { class: 'vsep' }), h('div', { class: 'instance', title: 'Hub online' }, h('i', { class: 'live-dot', 'aria-hidden': 'true' }), h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
+      h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
+      h('div', { class: 'right' }, s.pill,
+        h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
+        themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
+  }
+  const q = summary ? summary.stats.queued + summary.stats.running : 0;
+  if (q !== s.pillQ) { s.pillQ = q; clear(s.pill).append(h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'); }
+}
+
+function syncCap() {
+  const s = shellEls;
+  let sig = '';
+  if (summary) { const st = summary.stats; sig = [st.online, st.servers, st.running, st.queued, summary.servers.filter((x) => !x.online).map((x) => x.name).join(',')].join('|'); }
+  if (sig === s.capSig) return;
+  s.capSig = sig;
+  clear(s.cap);
+  if (!summary) return;
+  const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
+  const off = summary.servers.filter((x) => !x.online).map((x) => x.name);
+  s.cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
+    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
+    h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
+      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
+}
+
+// make parent's children exactly kids, in order, moving only what is out of
+// place (moving a node restarts its animations)
+function syncKids(parent, kids) {
+  kids.forEach((k, i) => { if (parent.children[i] !== k) parent.insertBefore(k, parent.children[i] || null); });
+  while (parent.children.length > kids.length) parent.lastElementChild.remove();
+}
+
+function syncNav(active) {
+  const s = shellEls, nodes = s.nodes, seen = new Set();
+  const here = location.hash || '#/';
+  const get = (key, make) => { seen.add(key); let el = nodes.get(key); if (!el) { el = make(); nodes.set(key, el); } return el; };
   const badge = (x) => {
+    if (x.live && x.live()) return ['live', () => h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))];
     const count = x.n ? x.n() : null;
-    return x.live && x.live() ? h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))
-      : count !== null && count !== undefined ? h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count) : null;
+    if (count !== null && count !== undefined) return ['n' + count, () => h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count)];
+    return ['', () => null];
   };
+  // one link, kept across renders; only the parts that changed are replaced
+  // (a ripple playing inside it is left alone)
+  const link = (key, x, on, lead, sub) => {
+    const a = get(key, () => h('a', { dataset: { nav: x.href } }));
+    if (a.getAttribute('href') !== x.href) { a.setAttribute('href', x.href); a.dataset.nav = x.href; }
+    a.classList.toggle('on', !!on);
+    if (sub && a.title !== x.label) a.title = x.label;
+    const b = badge(x);
+    const parts = [['lead', lead[0], lead[1]], ['label', x.label, () => h('span', sub ? { class: 'ellip' } : {}, x.label)], ['badge', b[0], b[1]]];
+    a._p = a._p || {};
+    let prev = null;
+    for (const [k, sig, make] of parts) {
+      let p = a._p[k];
+      if (!p || p.sig !== sig) {
+        const el = make() || document.createComment('');
+        if (p) p.el.replaceWith(el); else if (prev) prev.after(el); else a.prepend(el);
+        p = a._p[k] = { sig, el };
+      }
+      prev = p.el;
+    }
+    return a;
+  };
+  const top = [], lists = [];
+  let list = null;
   for (const n of NAV) {
     if (n.role && !can(n.role)) continue;
-    if (n.h) { nav.append(h('div', { class: 'nav-h' }, n.h)); cur = h('nav', { class: 'nav' }); nav.append(cur); continue; }
+    if (n.h) {
+      list = [];
+      top.push(get('h:' + n.h, () => h('div', { class: 'nav-h' }, n.h)));
+      const el = get('l:' + n.h, () => h('nav', { class: 'nav' }));
+      top.push(el); lists.push([el, list]);
+      continue;
+    }
     const mod = n.id === active || (n.id === 'dashboard' && active === 'activity');
     const subs = n.subs ? n.subs() : [];
-    if (!subs.length) { cur.append(h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n))); continue; }
+    const own = ['i' + n.icon, () => icon(n.icon)];
+    if (!subs.length) { list.push(link('i:' + n.id, n, mod, own)); continue; }
     // a module opens by itself while you are in it; the chevron opens or
     // closes any module by hand, and that choice is kept between pages
     const open = navOpen.has(n.id) ? navOpen.get(n.id) : mod;
@@ -466,79 +866,46 @@ function shell(active) {
       if (hit && (!best || x.href.length > best.href.length)) best = x;
     }
     if (!best && mod) best = subs.find((x) => x.href === n.href && !x.href.includes('?')) || null;
-    // opened since the last render (you just entered the module): start
-    // closed and open on the next frame, so it unfolds instead of popping in
-    const fresh = open && !navWasOpen.has(n.id);
-    if (open) openNow.add(n.id);
-    const group = h('div', { class: 'nav-group' + (open && !fresh ? ' open' : '') + (mod ? ' cur' : '') });
-    if (fresh) requestAnimationFrame(() => requestAnimationFrame(() => group.classList.add('open')));
-    const chev = h('button', { type: 'button', class: 'nav-chev', 'aria-label': (open ? 'Collapse ' : 'Expand ') + n.label, 'aria-expanded': open ? 'true' : 'false',
-      onclick: (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const now = !group.classList.contains('open');
-        navOpen.set(n.id, now); group.classList.toggle('open', now);
-        if (now) navWasOpen.add(n.id); else navWasOpen.delete(n.id);
-        chev.setAttribute('aria-expanded', now ? 'true' : 'false');
-      } }, icon('down'));
-    group.append(h('div', { class: 'nav-row' }, h('a', { href: n.href, class: mod ? 'on' : '', dataset: { nav: n.href } }, icon(n.icon), h('span', {}, n.label), badge(n)), chev),
-      h('div', { class: 'nav-sub' }, h('div', { class: 'nav-sub-in' }, subs.map((x) => h('a', { href: x.href, class: x === best ? 'on' : '', title: x.label, dataset: { nav: x.href } },
-        x.dot !== undefined ? h('span', { class: 'dot sm ' + x.dot }) : x.icon ? icon(x.icon) : h('span', { class: 'dot sm' }),
-        h('span', { class: 'ellip' }, x.label), badge(x))))));
-    cur.append(group);
+    const group = get('g:' + n.id, () => {
+      const g = h('div', { class: 'nav-group' });
+      const chev = h('button', { type: 'button', class: 'nav-chev',
+        onclick: (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const now = !g.classList.contains('open');
+          navOpen.set(n.id, now); g._ui.want = now; g.classList.toggle('open', now);
+          chev.setAttribute('aria-expanded', now ? 'true' : 'false');
+          chev.setAttribute('aria-label', (now ? 'Collapse ' : 'Expand ') + n.label);
+        } }, icon('down'));
+      const row = h('div', { class: 'nav-row' }), subIn = h('div', { class: 'nav-sub-in' });
+      g.append(row, h('div', { class: 'nav-sub' }, subIn));
+      g._ui = { row, chev, subIn, fresh: true, want: false };
+      return g;
+    });
+    const ui = group._ui;
+    syncKids(ui.row, [link('r:' + n.id, n, mod, own), ui.chev]);
+    syncKids(ui.subIn, subs.map((x) => link('s:' + n.id + ':' + x.href, x, x === best,
+      x.dot !== undefined ? ['d' + x.dot, () => h('span', { class: 'dot sm ' + x.dot })] : x.icon ? ['i' + x.icon, () => icon(x.icon)] : ['d', () => h('span', { class: 'dot sm' })], true)));
+    group.classList.toggle('cur', mod);
+    ui.chev.setAttribute('aria-expanded', open ? 'true' : 'false');
+    ui.chev.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + n.label);
+    ui.want = open;
+    // a group that is open when it first appears starts closed and opens on
+    // the next frame, so it unfolds instead of popping in; after that the
+    // class just flips and the CSS transition does the rest
+    if (ui.fresh) { ui.fresh = false; if (open) requestAnimationFrame(() => requestAnimationFrame(() => group.classList.toggle('open', ui.want))); }
+    else group.classList.toggle('open', open);
+    list.push(group);
   }
-  const cap = h('div', { class: 'capacity' });
-  if (summary) {
-    const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
-    const off = summary.servers.filter((s) => !s.online).map((s) => s.name);
-    cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
-      h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
-      h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
-        off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
-  }
-  const q = summary ? summary.stats.queued + summary.stats.running : 0;
-  const u = boot.user;
-  const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
-    e.stopPropagation();
-    menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
-      { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
-      can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
-      { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
-      '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
-  } }, initials(u));
-  const top = h('header', { class: 'top' },
-    h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-      h('div', { class: 'vsep' }), h('div', { class: 'instance' }, h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
-    h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
-    h('div', { class: 'right' },
-      h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' }, h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'),
-      h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
-      themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
-  navWasOpen = openNow;
+  syncKids(s.nav, top);
+  lists.forEach(([el, kids]) => syncKids(el, kids));
+  for (const k of [...nodes.keys()]) if (!seen.has(k)) nodes.delete(k);
   // the selected item zooms in once, when the selection changes
-  const onHref = (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on') || {}).href || null;
-  if (onHref && onHref !== lastOnHref) (nav.querySelector('.nav-sub a.on') || nav.querySelector('.nav a.on')).classList.add('pop');
-  lastOnHref = onHref;
-  // page content rises in on navigation only, not on the live refreshes
-  const main = h('main', { class: 'main' + (active !== (shellEls && shellEls.active) || here !== lastHere ? ' enter' : '') });
-  lastHere = here;
-  setTimeout(() => main.classList.remove('enter'), 900);
-  const app = clear($('#app'));
-  const side = h('aside', { class: 'side' }, nav, cap);
-  app.append(top, h('div', { class: 'frame' }, side, main));
-  // a click on a nav link rebuilds the shell: carry its ripple over to the
-  // new link so the effect plays through instead of vanishing mid-way
-  if (lastRipple && Date.now() - lastRipple.t < 550) {
-    const el = side.querySelector('[data-nav="' + CSS.escape(lastRipple.href) + '"]');
-    if (el) ripple(el, lastRipple.x, lastRipple.y, Date.now() - lastRipple.t);
-  }
-  shellEls = { main, active };
-  return main;
+  const onEl = s.nav.querySelector('.nav-sub a.on') || s.nav.querySelector('.nav a.on');
+  if (onEl && onEl !== lastOnEl) onEl.classList.add('pop');
+  lastOnEl = onEl || null;
 }
 
 // ---------- motion: ripple on press ----------
-const navOpen = new Map();
-let navWasOpen = new Set(), lastOnHref = null, lastHere = null;
-let lastRipple = null;
 function ripple(el, x, y, elapsed) {
   const r = el.getBoundingClientRect();
   const size = Math.max(r.width, r.height) * 2.2;
@@ -553,7 +920,6 @@ document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest(RIPPLE_ON);
   if (!el || el.disabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   ripple(el, e.clientX, e.clientY);
-  lastRipple = el.dataset.nav ? { href: el.dataset.nav, x: e.clientX, y: e.clientY, t: Date.now() } : null;
 }, true);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -848,14 +1214,9 @@ async function pageDashboard() {
   draw();
   every(4000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
+// live data changed: update the header and side panel in place
 function refreshNav() {
-  if (!shellEls) return;
-  const main = shellEls.main;
-  const scroll = window.scrollY;
-  shell(shellEls.active);
-  $('.main').replaceWith(main);
-  shellEls.main = main;
-  window.scrollTo(0, scroll);
+  if (shellEls && shellEls.frame && shellEls.frame.isConnected) syncChrome();
 }
 // The Activity cards share one shape: a header with a count, a list of rows
 // and a footer link, so they line up whatever they hold. An empty list gets a
@@ -1030,7 +1391,8 @@ function projectConfig(p) {
         row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
-      card('alert', 'Notifications & retention', [row('Notify', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
+      card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
+        row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
       card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
         : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env')));
@@ -1486,12 +1848,59 @@ const richBold = (t) => String(t).split('**').map((part, i) => (i % 2 ? h('b', {
 // =====================================================================
 //  configure project
 // =====================================================================
+const ALERT_KINDS = {
+  telegram: { t: 'Telegram', ic: 'telegram', d: 'Bot token and one or more chat IDs' },
+  discord: { t: 'Discord', ic: 'chat', d: 'One or more channel webhooks' },
+  slack: { t: 'Slack', ic: 'hash', d: 'Incoming webhooks or a bot token' },
+  email: { t: 'Email', ic: 'mail', d: 'App password or your own SMTP host' },
+};
+const ALERT_EVENTS = [['success', 'Succeeded'], ['failed', 'Failed'], ['health', 'Health check failed'], ['recovered', 'Back to green'], ['cancelled', 'Cancelled']];
+const MAIL_PROVIDERS = [
+  ['gmail', 'Gmail', 'smtp.gmail.com : 587 · STARTTLS', 'Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords.'],
+  ['outlook', 'Outlook.com / Hotmail', 'smtp-mail.outlook.com : 587 · STARTTLS', 'Create an app password in your Microsoft account security settings (needs two-step verification).'],
+  ['office365', 'Microsoft 365 (work)', 'smtp.office365.com : 587 · STARTTLS', 'SMTP sign-in has to be allowed for the mailbox by your admin.'],
+  ['yahoo', 'Yahoo Mail', 'smtp.mail.yahoo.com : 465 · TLS', 'Generate an app password in your Yahoo account security settings.'],
+  ['zoho', 'Zoho Mail', 'smtp.zoho.com : 465 · TLS', 'Create an application-specific password in Zoho account security.'],
+  ['icloud', 'iCloud Mail', 'smtp.mail.me.com : 587 · STARTTLS', 'Create an app-specific password at appleid.apple.com.'],
+];
+// What each section of the project editor controls, and when to use it.
+const SEC_ABOUT = {
+  prep: ['Whether a server with Docker and access to your repository are ready, before you fill anything in.',
+    'Read it once at the start. If no server is ready you can still set the project up; the first deploy waits for one.'],
+  general: ['The project name, an optional folder that groups it in the side panel, a description, and the server whose Docker runs the stack.',
+    'Always. The compose project name comes from the first name, so renaming later does not touch running containers.'],
+  source: ['Where the compose file comes from: a git repository cloned on each deploy, or a folder that already sits on the server.',
+    'Git for deploy on push, history and rollback. A server path for a folder you manage by hand.'],
+  env: ['Values and files the stack needs at deploy time: a .env on the server, encrypted variables, files copied beside the compose file, compose profiles and parameters asked for on each run.',
+    'When the compose file uses ${VARS}, env_file, profiles or mounts that are not in the repository. Skip it if the stack runs as is.'],
+  steps: ['Commands that run before and after a deploy, image pull and cache options, and the health check that decides whether a deploy succeeded.',
+    'Hooks for migrations or cleanup. A health URL so a broken release counts as failed, can trigger an alert and can be rolled back.'],
+  triggers: ['What starts a deploy besides the Deploy button: the project webhook, a cron schedule, and git polling.',
+    'The webhook to deploy on every push, a schedule for nightly rebuilds, polling when the git host cannot reach this hub.'],
+  alerts: ['How many builds and logs to keep, and where Dockup sends a message when a build finishes: Telegram, Discord, Slack, email or any JSON webhook.',
+    'When others need to hear about deploys, or you want failures to reach you without watching the dashboard.'],
+  check: ['A read-back of your setup and an automated check of the server, repository, branch, compose file, env file and required files. Nothing is deployed.',
+    'Before the first deploy, and after you change the source, the env file or required files.'],
+  danger: ['Pausing automation and deleting the project.',
+    'Disable to ignore webhooks and schedules for a while. Delete only when the stack is gone; containers keep running.'],
+};
+const secAbout = (sid) => SEC_ABOUT[sid] ? h('div', { class: 'ed-about' }, h('span', { class: 'ed-about-ic' }, icon('info')),
+  h('div', { class: 'ed-about-t' }, h('div', {}, h('b', {}, 'What it controls'), h('span', {}, SEC_ABOUT[sid][0])), h('div', {}, h('b', {}, 'When to use it'), h('span', {}, SEC_ABOUT[sid][1])))) : null;
+function alertInputOf(a) {
+  const x = Object.assign({}, a, { events: (a.events || []).slice(), chatIds: (a.chatIds || []).slice(), channels: (a.channels || []).slice(),
+    email: a.email ? Object.assign({}, a.email, { to: (a.email.to || []).slice() }) : null, secret: null });
+  if (x.kind === 'telegram' && !x.chatIds.length) x.chatIds.push('');
+  if (x.kind === 'slack' && !x.channels.length) x.channels.push('');
+  if (x.email && !x.email.to.length) x.email.to.push('');
+  return x;
+}
 function projectInput(p) {
   return { name: p.name || '', desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
     source: Object.assign({ kind: 'path', path: '', repo: '', branch: 'main', credentialId: '', composeFile: '', installation: 0, checkoutDir: '' }, p.source || {}),
     envFile: p.envFile || '', files: (p.files || []).map((x) => Object.assign({}, x)), params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
-    notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled };
+    notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
+    alerts: (p.alerts || []).map(alertInputOf) };
 }
 function parseEnv(text) {
   const out = [];
@@ -1575,15 +1984,44 @@ async function pageEdit(id) {
   const section = (sid, title, sub, ...content) => ({ sid, title, sub, content });
   const req = (t) => h('span', {}, t, h('span', { class: 'req', title: 'Required' }, ' *'));
 
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   // --- general
-  const serverSel = h('select', { class: 'inp', onchange: () => { f.serverId = serverSel.value; markDirty(); } },
-    servers.map((s) => h('option', { value: s.id, selected: s.id === f.serverId }, s.name + (s.hostname ? ' (' + s.hostname + ')' : '') + (s.online ? ' · online' : ' · offline') + (s.docker ? ', Docker ' + s.docker : ''))));
+  // target server: one selectable card per server
+  const serverPick = h('div', { class: 'sv-pick', role: 'radiogroup', 'aria-label': 'Target server' });
+  const drawServers = () => {
+    clear(serverPick);
+    servers.forEach((sv) => {
+      const on = sv.id === f.serverId;
+      const ready = sv.online && sv.docker;
+      const tone = ready ? 'ok' : sv.online ? 'warn' : 'bad';
+      serverPick.append(h('button', { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on || (!f.serverId && sv === servers[0]) ? '0' : '-1', class: 'sv-opt' + (on ? ' on' : '') + (ready ? '' : ' dim'),
+        onclick: () => { if (f.serverId === sv.id) return; f.serverId = sv.id; markDirty(); drawServers(); },
+        onkeydown: (e) => {
+          const i = servers.indexOf(sv), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+          if (!d || !servers.length) return;
+          e.preventDefault(); const n = servers[(i + d + servers.length) % servers.length];
+          f.serverId = n.id; markDirty(); drawServers(); const b = serverPick.querySelectorAll('.sv-opt')[servers.indexOf(n)]; if (b) b.focus();
+        } },
+        h('span', { class: 'sv-opt-h' },
+          h('span', { class: 'sv-opt-ic' }, icon(sv.local ? 'box' : 'server')),
+          h('span', { class: 'sv-opt-t' }, h('b', {}, sv.name), h('span', {}, [sv.hostname, sv.os].filter(Boolean).join(' · ') || (sv.local ? 'this machine' : 'agent not connected yet'))),
+          h('span', { class: 'sv-opt-check' }, icon('check'))),
+        h('span', { class: 'sv-opt-meta' },
+          h('span', { class: 'badge ' + tone }, h('span', { class: 'dot ' + tone }), sv.online ? (ready ? 'online' : 'no Docker') : 'offline'),
+          h('span', { class: 'sv-chip' }, icon('box'), sv.docker ? 'Docker ' + sv.docker : 'Docker –'),
+          h('span', { class: 'sv-chip' }, icon('activity'), sv.local ? 'built-in' : 'agent ' + (sv.version || '–')),
+          h('span', { class: 'sv-chip' }, icon('grid'), plural(sv.projects || 0, 'project')))));
+    });
+    if (can('admin')) serverPick.append(h('a', { class: 'sv-opt sv-add', href: '#/servers?add=1' }, h('span', { class: 'sv-opt-h' }, h('span', { class: 'sv-opt-ic' }, icon('plus')),
+      h('span', { class: 'sv-opt-t' }, h('b', {}, 'Add a server'), h('span', {}, 'Run the agent on another machine')))));
+  };
+  drawServers();
   const folderInp = inp('folder', { list: 'dockup-folders', placeholder: 'e.g. Core Services (optional)' });
   const general = section('general', 'General', 'Project identity and the server that runs it.',
     h('div', { class: 'fgrid' }, h('label', { class: 'f' }, req('Project name'), inp('name', { required: true, maxlength: '80', placeholder: 'payments-api' })),
       h('label', { class: 'f' }, 'Folder', folderInp, h('datalist', { id: 'dockup-folders' }, folders.map((x) => h('option', { value: x })))),
       h('label', { class: 'f full' }, h('span', {}, 'Description ', h('span', { class: 'hint' }, '(optional)')), inp('desc', { tag: 'textarea', maxlength: '500', rows: '2', style: { minHeight: '52px', fontFamily: 'var(--font)' } })),
-      h('label', { class: 'f full' }, 'Target server (agent)', serverSel, h('span', { class: 'hint' }, 'Builds run on this server. Add servers on the Servers page.'))));
+      h('div', { class: 'f full' }, h('span', {}, req('Target server')), serverPick, h('span', { class: 'hint' }, 'Builds run on this server. A server needs to be online with Docker for the deploy to start.'))));
 
   // --- source
   const srcBody = h('div', { class: 'stack' });
@@ -1788,15 +2226,151 @@ async function pageEdit(id) {
     chk('pollScm', 'Poll git: only build if the branch changed', 'With a schedule on a git project, checks the remote head first and deploys only when it moved.'));
 
   // --- retention & alerts
-  const notifyTa = h('textarea', { class: 'inp', rows: '3', placeholder: 'https://hooks.slack.com/services/…\nhttps://discord.com/api/webhooks/…', spellcheck: 'false' });
+  const notifyTa = h('textarea', { class: 'inp', rows: '3', placeholder: 'https://example.com/hooks/deploys', spellcheck: 'false' });
   notifyTa.value = f.notifyUrls.join('\n');
   notifyTa.addEventListener('input', () => { f.notifyUrls = notifyTa.value.split('\n').map((s) => s.trim()).filter(Boolean); markDirty(); });
   const notifySel = h('select', { class: 'inp', onchange: () => { f.notifyOn = notifySel.value; markDirty(); } },
     [['always', 'Every build'], ['failure', 'Failures only'], ['change', 'When the status changes']].map(([v, l]) => h('option', { value: v, selected: f.notifyOn === v }, l)));
-  const alerts = section('alerts', 'Retention & Alerts', 'History size and notifications.',
-    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' })),
-      h('label', { class: 'f' }, 'Notify on', notifySel),
-      h('label', { class: 'f full' }, h('span', {}, 'Notification webhooks ', h('span', { class: 'hint' }, '(Slack, Discord or any JSON endpoint, one per line)')), notifyTa)));
+  const alertSlot = h('div', { class: 'al-list' });
+  const newAlert = (kind) => alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered'],
+    email: kind === 'email' ? { mode: 'app', provider: 'gmail', host: '', port: 0, security: 'starttls', username: '', from: '', to: [] } : null });
+  const freshKeys = (a) => ({ botToken: '', webhooks: a.kind === 'discord' || a.kind === 'slack' ? [''] : [], password: '' });
+  // a list of inputs with add / remove (chat IDs, webhooks, recipients)
+  const multi = (arr, ph, o) => {
+    o = o || {};
+    const box = h('div', { class: 'al-multi' });
+    const draw = () => {
+      clear(box);
+      arr.forEach((v, i) => {
+        const el = h('input', { class: 'inp' + (o.mono ? ' mono' : ''), type: o.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', value: v, placeholder: ph,
+          oninput: (e) => { arr[i] = e.target.value; markDirty(); } });
+        box.append(h('div', { class: 'al-mrow' }, el, arr.length > 1 ? h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { arr.splice(i, 1); markDirty(); draw(); } }, icon('x')) : null));
+      });
+      if (arr.length < (o.max || 10)) box.append(h('button', { type: 'button', class: 'btn xs ghost al-more', onclick: () => { arr.push(''); markDirty(); draw(); box.querySelectorAll('input')[arr.length - 1].focus(); } }, icon('plus'), arr.length ? (o.more || 'Add another') : (o.first || 'Add')));
+    };
+    draw();
+    return box;
+  };
+  const secretInp = (obj, key, ph) => {
+    const el = h('input', { class: 'inp mono', type: 'password', autocomplete: 'new-password', spellcheck: 'false', value: obj[key] || '', placeholder: ph, oninput: (e) => { obj[key] = e.target.value; markDirty(); } });
+    const eye = h('button', { type: 'button', class: 'icon-btn', title: 'Show / hide', onclick: () => { el.type = el.type === 'password' ? 'text' : 'password'; clear(eye).append(icon(el.type === 'password' ? 'eye' : 'eyeoff')); } }, icon('eye'));
+    return h('div', { class: 'al-mrow' }, el, eye);
+  };
+  const fl = (label, input, hint, cls) => h('label', { class: 'f' + (cls ? ' ' + cls : '') }, label, input, hint ? h('span', { class: 'hint' }, hint) : null);
+  const fd = (label, input, hint, cls) => h('div', { class: 'f' + (cls ? ' ' + cls : '') }, h('span', {}, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+  // saved keys stay on the hub: show what is saved, or the fields for new ones
+  const keysBox = (a, build) => {
+    const box = h('div', { class: 'al-keys' });
+    const draw = () => {
+      clear(box);
+      if (!a.secret) {
+        box.append(h('div', { class: 'al-saved' }, icon('lock'), h('span', { class: 'grow' }, h('b', {}, 'Keys saved'), ' · ' + (a.hint || 'encrypted on the hub')),
+          h('button', { type: 'button', class: 'btn xs', onclick: () => { a.secret = freshKeys(a); markDirty(); draw(); } }, icon('edit'), 'Replace')));
+        return;
+      }
+      box.append(build(a.secret));
+      if (a.hint) box.append(h('div', {}, h('button', { type: 'button', class: 'btn xs ghost', onclick: () => { a.secret = null; markDirty(); draw(); } }, icon('left'), 'Keep the saved keys')));
+    };
+    draw();
+    return box;
+  };
+  const alertBody = (a) => {
+    if (a.kind === 'telegram') return h('div', { class: 'fgrid' },
+      fd(req('Bot token'), keysBox(a, (sec) => secretInp(sec, 'botToken', '123456789:AAH…')), 'From @BotFather → /newbot. Add the bot to the group or channel first.', 'full'),
+      fd(req('Chat IDs'), multi(a.chatIds, '-1001234567890 or @channelname', { mono: true, max: 20, more: 'Add chat' }),
+        'A user, group or channel ID. For a forum topic: chat_id:topic_id. Send the bot a message, then open getUpdates to read the ID.', 'full'));
+    if (a.kind === 'discord') return h('div', { class: 'fgrid' },
+      fd(req('Webhook URLs'), keysBox(a, (sec) => multi(sec.webhooks, 'https://discord.com/api/webhooks/…', { mono: true, secret: true, more: 'Add webhook' })),
+        'Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. One per channel.', 'full'));
+    if (a.kind === 'slack') return h('div', { class: 'fgrid' },
+      fd('Incoming webhooks and bot token', keysBox(a, (sec) => h('div', { class: 'stack', style: { gap: '10px' } },
+        fd('Incoming webhook URLs', multi(sec.webhooks, 'https://hooks.slack.com/services/…', { mono: true, secret: true, more: 'Add webhook', first: 'Add webhook' }), 'Each webhook posts to the channel it was made for.'),
+        fd(h('span', {}, 'Bot token ', h('span', { class: 'hint' }, '(optional)')), secretInp(sec, 'botToken', 'xoxb-…'), 'With chat:write scope; posts to the channels below.'))),
+        'Use webhooks, a bot token, or both.', 'full'),
+      fd(h('span', {}, 'Channels for the bot ', h('span', { class: 'hint' }, '(bot token only)')), multi(a.channels, '#deploys or C0123456789', { mono: true, more: 'Add channel', first: 'Add channel' }),
+        'Invite the bot to each channel first.', 'full'));
+    // email
+    const e = a.email;
+    const mode = h('div', { class: 'seg' },
+      h('button', { type: 'button', class: e.mode === 'app' ? 'on' : '', onclick: () => { e.mode = 'app'; markDirty(); drawAlerts(); } }, icon('key'), 'App password'),
+      h('button', { type: 'button', class: e.mode === 'smtp' ? 'on' : '', onclick: () => { e.mode = 'smtp'; if (!e.port) e.port = 587; markDirty(); drawAlerts(); } }, icon('server'), 'SMTP host'));
+    const txt = (k, ph, attrs) => h('input', Object.assign({ class: 'inp' + (attrs && attrs.mono === false ? '' : ' mono'), value: e[k] || '', placeholder: ph, spellcheck: 'false', oninput: (ev) => { e[k] = attrs && attrs.type === 'number' ? (parseInt(ev.target.value, 10) || 0) : ev.target.value.trim(); markDirty(); } }, attrs && attrs.type ? { type: attrs.type, min: '1', max: '65535' } : {}));
+    const pw = (hint) => fd(e.mode === 'app' ? req('App password') : 'Password', keysBox(a, (sec) => secretInp(sec, 'password', e.mode === 'app' ? 'xxxx xxxx xxxx xxxx' : 'SMTP password')), hint);
+    const to = fd(req('Send to'), multi(e.to, 'team@example.com', { more: 'Add recipient', max: 20 }), 'One address per line.', 'full');
+    if (e.mode === 'app') {
+      const prov = MAIL_PROVIDERS.find((x) => x[0] === e.provider) || MAIL_PROVIDERS[0];
+      const sel = h('select', { class: 'inp', onchange: () => { e.provider = sel.value; markDirty(); drawAlerts(); } }, MAIL_PROVIDERS.map((x) => h('option', { value: x[0], selected: x[0] === prov[0] }, x[1])));
+      return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+        fl('Provider', sel, prov[2]),
+        fl(req('Email address'), txt('username', 'you@gmail.com', { mono: false }), 'You sign in with it, and alerts come from it.'),
+        pw(prov[3]),
+        fl(h('span', {}, 'From ', h('span', { class: 'hint' }, '(optional)')), txt('from', 'same as the email address', { mono: false }), 'Only if your provider lets you send as an alias.'),
+        to));
+    }
+    const sec = h('select', { class: 'inp', onchange: () => { e.security = sec.value; e.port = { starttls: 587, tls: 465, none: 25 }[sec.value]; markDirty(); drawAlerts(); } },
+      [['starttls', 'STARTTLS (usually 587)'], ['tls', 'TLS / SSL (usually 465)'], ['none', 'None (no sign-in)']].map(([v, l]) => h('option', { value: v, selected: e.security === v }, l)));
+    return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+      fl(req('SMTP host'), txt('host', 'smtp.example.com')),
+      fl('Port', txt('port', '587', { type: 'number' })),
+      fl('Security', sec),
+      fl(h('span', {}, 'Username ', h('span', { class: 'hint' }, '(empty: no sign-in)')), txt('username', 'alerts@example.com')),
+      pw('Needed when a username is set.'),
+      fl(req('From address'), txt('from', 'dockup@example.com', { mono: false })),
+      to));
+  };
+  const alertCard = (a, i) => {
+    const K = ALERT_KINDS[a.kind] || { t: a.kind, ic: 'alert' };
+    const status = h('div', { class: 'al-status' });
+    const testBtn = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      testBtn.disabled = true;
+      clear(status).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending a test…'));
+      try {
+        await api('POST', '/api/projects/alerts/test', { projectId: p ? p.id : '', name: f.name, alert: a });
+        clear(status).append(h('span', { class: 'okc' }, icon('check'), ' Test sent. Check ' + K.t + '.'));
+        toast('Test alert sent');
+      } catch (e) { clear(status).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); }
+      finally { testBtn.disabled = false; }
+    } }, icon('send'), 'Send test');
+    const card = h('div', { class: 'al-card' + (a.enabled ? '' : ' off') });
+    const en = h('input', { type: 'checkbox', checked: a.enabled, onchange: (ev) => { a.enabled = ev.target.checked; card.classList.toggle('off', !a.enabled); markDirty(); } });
+    const evs = h('div', { class: 'al-events' }, ALERT_EVENTS.map(([k, l]) => h('label', { class: 'al-ev' },
+      h('input', { type: 'checkbox', checked: a.events.includes(k), onchange: (ev) => { a.events = ev.target.checked ? a.events.concat(k) : a.events.filter((x) => x !== k); markDirty(); } }), h('span', {}, l))));
+    const name = h('input', { class: 'inp', value: a.name || '', maxlength: '60', placeholder: K.t + ' alert', oninput: (ev) => { a.name = ev.target.value; markDirty(); } });
+    card.append(
+      h('div', { class: 'al-head' }, h('span', { class: 'al-ic k-' + a.kind }, icon(K.ic)),
+        h('div', { class: 'al-head-t' }, h('b', {}, a.name || K.t), h('span', {}, a.secret ? (a.hint ? 'New keys, saved when you save' : 'Not saved yet') : a.hint || 'Keys saved')),
+        h('label', { class: 'al-on', title: 'Send alerts from this channel' }, en, h('span', {}, 'Active')),
+        testBtn,
+        h('button', { type: 'button', class: 'icon-btn', title: 'Remove channel', onclick: () => { f.alerts.splice(i, 1); markDirty(); drawAlerts(); } }, icon('trash'))),
+      h('div', { class: 'al-body' }, alertBody(a),
+        h('div', { class: 'fgrid' }, fl(h('span', {}, 'Label ', h('span', { class: 'hint' }, '(optional)')), name, 'Shown in this list and in errors.'),
+          fd('Send on', evs, 'Health check failed needs a health URL under Build Steps.')),
+        status));
+    return card;
+  };
+  const drawAlerts = () => {
+    clear(alertSlot);
+    f.alerts.forEach((a, i) => alertSlot.append(alertCard(a, i)));
+    if (!f.alerts.length) alertSlot.append(h('div', { class: 'al-empty' }, icon('alert'), h('span', {}, 'No alert channels yet. Builds still show on the dashboard; pick a service above to hear about them elsewhere.')));
+  };
+  drawAlerts();
+  const addTiles = h('div', { class: 'al-add' }, Object.entries(ALERT_KINDS).map(([k, K]) => h('button', { type: 'button', class: 'al-tile', onclick: () => {
+    f.alerts.push(Object.assign(newAlert(k), { secret: freshKeys({ kind: k }) })); markDirty(); drawAlerts();
+    const last = alertSlot.lastElementChild; if (last) { last.classList.add('al-new'); last.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); const i0 = last.querySelector('input'); if (i0) i0.focus({ preventScroll: true }); }
+  } }, h('span', { class: 'al-ic k-' + k }, icon(K.ic)), h('span', { class: 'al-tile-t' }, h('b', {}, K.t), h('span', {}, K.d)), h('span', { class: 'al-plus' }, icon('plus')))));
+  const generic = h('details', { class: 'al-card al-generic', open: f.notifyUrls.length ? true : null },
+    h('summary', { class: 'al-head' }, h('span', { class: 'al-ic k-webhook' }, icon('webhook')),
+      h('div', { class: 'al-head-t' }, h('b', {}, 'Generic JSON webhooks'), h('span', {}, f.notifyUrls.length ? plural(f.notifyUrls.length, 'webhook') : 'For any other service that takes a JSON POST')), icon('down')),
+    h('div', { class: 'al-body' }, h('div', { class: 'fgrid' },
+      fl(h('span', {}, 'Webhook URLs ', h('span', { class: 'hint' }, '(one per line)')), notifyTa, 'Gets text, content, project, build, status, action, commit, url and reason.', 'full'),
+      fl('Notify on', notifySel))));
+  const alerts = section('alerts', 'Retention & Alerts', 'History size and where build alerts go.',
+    h('div', { class: 'fgrid' }, fl('Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' }), 'Older builds and their logs are removed. Empty keeps 50.')),
+    h('div', {}, h('div', { class: 'ed-subh' }, 'Alert channels'),
+      h('div', { class: 'hint al-lead' }, 'Pick a service, enter only its keys, choose the events and press Send test. Keys are stored encrypted on the hub and never shown again.'),
+      addTiles),
+    alertSlot,
+    generic);
 
   // --- danger
   const danger = p ? section('danger', 'Danger zone', 'Disable automation or delete the project.',
@@ -1808,7 +2382,6 @@ async function pageEdit(id) {
       } }, icon('trash'), 'Delete project'))) : null;
 
   const srvName = () => (servers.find((x) => x.id === f.serverId) || {}).name || 'no server';
-  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   // what each section holds, in one line, for its folded card
   const SUMMARY = {
     general: () => (f.name.trim() || 'Not named yet') + ' · on ' + srvName() + (f.folder ? ' · in ' + f.folder : ''),
@@ -1819,7 +2392,7 @@ async function pageEdit(id) {
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
     steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : ''),
-    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + (f.notifyUrls.length ? plural(f.notifyUrls.length, 'webhook') + ', ' + ({ always: 'every build', failure: 'failures only', change: 'status changes' }[f.notifyOn] || f.notifyOn) : 'no notifications'),
+    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',
     danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
   };
@@ -1829,7 +2402,7 @@ async function pageEdit(id) {
     env: () => f.envFile || f.files.length || f.params.length || f.profiles || envRows || (p && p.hasEnv) ? 'done' : 'opt',
     steps: () => f.healthUrl || f.preCmd || f.postCmd ? 'done' : 'opt',
     triggers: () => f.cron ? 'done' : 'opt',
-    alerts: () => f.notifyUrls.length ? 'done' : 'opt',
+    alerts: () => f.notifyUrls.length || f.alerts.length ? 'done' : 'opt',
     check: () => checkState,
   };
   const STATE_TXT = { done: 'done', req: 'required', opt: 'optional', bad: 'problems', warn: 'warnings', none: 'not run' };
@@ -1925,7 +2498,7 @@ async function pageEdit(id) {
     const el = h('section', { id: 'sec-' + d.sid, class: 'card ed-card' + (d.sid === 'danger' ? ' ed-danger' : '') + (d.sid === 'prep' ? ' ed-prep' : '') },
       h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, d.title), d.sub ? h('span', { class: 'ed-sub' }, d.sub) : null),
         stateChip, SEC_GUIDE[d.sid] ? guideLink(SEC_GUIDE[d.sid]) : null),
-      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, d.content), foot));
+      h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, secAbout(d.sid), d.content), foot));
     cards[d.sid] = { el, num, stateChip, i };
   });
   updNav = () => {
@@ -2050,28 +2623,41 @@ async function pageServers() {
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
   if (can('admin') && /[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/servers'); setTimeout(addServerFlow, 0); }
+  const actions = (s) => can('admin') && !s.local ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
+    e.stopPropagation();
+    menu(e.currentTarget, [{ header: s.name },
+      { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
+        if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
+        try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
+      } },
+      { label: 'Remove server', icon: 'trash', danger: true, run: async () => {
+        if (!(await confirmDialog('Remove ' + s.name + '?', 'Its token stops working. Servers that still have projects cannot be removed.', { danger: true, ok: 'Remove' }))) return;
+        try { await api('DELETE', '/api/servers/' + s.id); toast('Server removed'); route(); } catch (x) { fail(x); }
+      } }]);
+  } }, icon('more')) : null;
+  const fact = (label, value, cls) => h('div', { class: 'srv-fact' }, h('span', {}, label), h('b', { class: cls || '' }, value));
   const draw = (list) => {
-    clear(slot).append(h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Status'), h('th', {}, 'Server name'), h('th', {}, 'Host'), h('th', {}, 'OS'), h('th', {}, 'Docker engine'), h('th', {}, 'Agent version'), h('th', { class: 'num' }, 'Projects'), h('th', {}, 'Activity'), h('th', {}, 'Last seen'), h('th', { class: 'num' }, ''))),
-      h('tbody', {}, list.map((s) => h('tr', { style: s.online ? null : { opacity: '.75' } },
-        h('td', {}, h('span', { class: 'badge ' + (s.online ? 'ok' : 'bad') }, h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }), s.online ? 'online' : 'offline')),
-        h('td', {}, h('div', { class: 'flex gap4' }, h('span', { class: 'cell-title m' }, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null)),
-        h('td', { class: 'm' }, s.hostname || '–'), h('td', { class: 'mute' }, s.os || '–'), h('td', { class: 'm' }, s.docker ? 'v' + s.docker : h('span', { class: 'warnc' }, s.online ? 'not found' : '–')),
-        h('td', { class: 'm' }, s.version ? (s.version === boot.version ? s.version : h('span', { class: 'warnc', title: 'Hub runs ' + boot.version }, s.version + ' ⚠')) : '–'),
-        h('td', { class: 'num m' }, s.projects), h('td', {}, s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')),
-        h('td', { class: 'm ' + (s.online ? 'mute' : 'badc') }, s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen)),
-        h('td', { class: 'num' }, can('admin') && !s.local ? h('button', { class: 'btn xs ghost', type: 'button', 'aria-label': 'Server actions', onclick: (e) => {
-          e.stopPropagation();
-          menu(e.currentTarget, [{ header: s.name },
-            { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
-              if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
-              try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
-            } },
-            { label: 'Remove server', icon: 'trash', danger: true, run: async () => {
-              if (!(await confirmDialog('Remove ' + s.name + '?', 'Its token stops working. Servers that still have projects cannot be removed.', { danger: true, ok: 'Remove' }))) return;
-              try { await api('DELETE', '/api/servers/' + s.id); toast('Server removed'); route(); } catch (x) { fail(x); }
-            } }]);
-        } }, icon('more')) : null)))))));
+    clear(slot);
+    if (!list.length) { slot.append(emptyState('server', 'No servers yet', can('admin') ? 'Add a server to run deploys on another machine.' : 'An admin can add a server.')); return; }
+    slot.append(h('div', { class: 'srv-grid' }, list.map((s) => {
+      const tone = s.online ? 'ok' : 'bad';
+      const outdated = s.version && s.version !== boot.version;
+      return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
+        h('div', { class: 'srv-h' },
+          h('span', { class: 'sv-opt-ic' }, icon(s.local ? 'box' : 'server')),
+          h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null),
+            h('span', { class: 'srv-host', title: 'Host' }, s.hostname || '–')),
+          h('span', { class: 'badge ' + tone }, h('span', { class: 'dot sm ' + tone }), s.online ? 'online' : 'offline'),
+          actions(s)),
+        h('div', { class: 'srv-facts' },
+          fact('OS', s.os || '–', 'srv-plain'),
+          fact('Docker engine', s.docker ? 'v' + s.docker : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
+          fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
+          fact('Projects', String(s.projects)),
+          fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
+        h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
+          s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')));
+    })));
   };
   const load = async () => { try { draw(await api('GET', '/api/servers')); } catch (e) { fail(e); } };
   await refreshSummary(); refreshNav();
@@ -2086,7 +2672,8 @@ function adminOnly(main) { if (!can('admin')) { main.append(emptyState('lock', '
 
 // A rail of sections on the left, one open at a time on the right: the
 // layout of the project editor, for pages made of distinct parts.
-// items: [{ id, title, icon, state() -> done|warn|bad|opt, summary(), body }]
+// items: [{ id, title, icon, num?, state() -> done|warn|bad|opt, summary(), body }]
+// opts: base (address kept as base?sec=id) or url(id), onOpen(id), top, noFoot
 function railPage(items, opts) {
   opts = opts || {};
   const pane = h('div', { class: 'ed-pane' }), rail = h('nav', { class: 'ed-rail', 'aria-label': 'Sections' });
@@ -2095,23 +2682,24 @@ function railPage(items, opts) {
   items.forEach((it, i) => {
     const stateChip = h('span', { class: 'ed-state' }), num = h('span', { class: 'ed-num' });
     const nx = items[i + 1], pv = items[i - 1];
-    cards[it.id] = { it, i, num, stateChip, el: h('section', { id: it.id, class: 'card ed-card' },
+    cards[it.id] = { it, i, num, stateChip, el: h('section', { id: it.id, class: 'card ed-card' + (it.cls ? ' ' + it.cls : '') },
       h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, it.title), it.sub ? h('span', { class: 'ed-sub' }, it.sub) : null), stateChip, it.guide ? guideLink(it.guide) : null),
       h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, it.body),
         opts.noFoot ? null : h('div', { class: 'ed-foot' }, pv ? h('button', { type: 'button', class: 'btn ghost', onclick: () => open(pv.id) }, icon('left'), pv.title) : h('span'),
           nx ? h('button', { type: 'button', class: 'btn', onclick: () => open(nx.id) }, nx.title, icon('right')) : h('span')))) };
   });
   const TXT = { done: 'done', warn: 'attention', bad: 'problem', opt: 'optional', off: 'off' };
+  const lead = (it, st) => st === 'done' ? icon('check') : it.num ? String(it.num) : icon(it.icon);
   const refresh = () => {
     clear(rail);
     items.forEach((it) => {
       const c = cards[it.id], st = it.state ? it.state() : 'opt';
-      clear(c.num).append(icon(st === 'done' ? 'check' : it.icon)); c.num.className = 'ed-num ' + st;
+      clear(c.num).append(lead(it, st)); c.num.className = 'ed-num ' + st;
       const txt = it.stateText ? it.stateText() : TXT[st];
       c.stateChip.className = 'ed-state badge ' + ({ done: 'ok', bad: 'bad', warn: 'warn' }[st] || 'mute') + (txt ? '' : ' hidden');
       c.stateChip.textContent = txt || '';
       rail.append(h('button', { type: 'button', class: 'ed-step ' + st + (active === it.id ? ' on' : ''), 'aria-current': active === it.id ? 'step' : null, onclick: () => open(it.id) },
-        h('span', { class: 'ed-num sm ' + st }, icon(st === 'done' ? 'check' : it.icon)),
+        h('span', { class: 'ed-num sm ' + st }, lead(it, st)),
         h('span', { class: 'ed-step-t' }, h('b', {}, it.title), h('span', {}, it.summary ? it.summary() : ''))));
     });
   };
@@ -2122,12 +2710,13 @@ function railPage(items, opts) {
     active = c.it.id;
     clear(pane).append(c.el);
     c.el.classList.remove('in', 'in-back'); void c.el.offsetWidth; c.el.classList.add(back ? 'in-back' : 'in');
-    if (opts.base) try { history.replaceState(null, '', opts.base + '?sec=' + active); } catch (e) { /* ignore */ }
+    if (opts.base || opts.url) try { history.replaceState(null, '', opts.url ? opts.url(active) : opts.base + '?sec=' + active); } catch (e) { /* ignore */ }
     const top = pane.getBoundingClientRect().top;
     if (top < 70) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
     refresh();
+    if (opts.onOpen) opts.onOpen(active, c.i);
   }
-  const el = h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, opts.top || null, rail), h('div', { class: 'ed-main' }, pane));
+  const el = h('div', { class: 'ed' + (opts.cls ? ' ' + opts.cls : '') }, h('aside', { class: 'ed-side' }, opts.top || null, rail), h('div', { class: 'ed-main' }, pane));
   return { el, open, refresh };
 }
 
@@ -2200,7 +2789,7 @@ const ROLE_INFO = {
   operator: ['Operators', 'rocket', 'Deploy, restart, roll back and cancel. Cannot change configuration.'],
   viewer: ['Viewers', 'eye', 'Read-only: dashboards, builds and logs.'],
 };
-const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'git' : id === 'google' ? 'globe' : 'shield';
+const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'github' : id === 'google' ? 'google' : 'shield';
 // one chip per allowed method: green when it works, yellow while it waits
 // for its first sign-in (or a password)
 function methodChips(sig) {
@@ -2384,7 +2973,7 @@ async function pageSettings() {
   allow.value = (st.allowedEmail || []).join('\n');
   const signup = h('input', { type: 'checkbox', checked: st.allowSignup });
   const role = h('select', { class: 'inp' }, [['viewer', 'Viewer'], ['operator', 'Operator']].map(([v, l]) => h('option', { value: v, selected: st.defaultRole === v }, l)));
-  const provs = [['github', 'GitHub', 'git', 'Through the GitHub App, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'globe', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'shield', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
+  const provs = [['github', 'GitHub', 'github', 'Through the GitHub App, or DOCKUP_GITHUB_CLIENT_ID / _SECRET'], ['google', 'Google Workspace', 'google', 'DOCKUP_GOOGLE_CLIENT_ID / _SECRET'], ['oidc', 'Corporate SSO (OIDC)', 'shield', 'DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME']];
   // the body of the GitHub card, without its own frame
   const ghBody = gcard.querySelector('.card-b') || gcard;
   const items = [
@@ -2647,7 +3236,7 @@ function gettingStarted(ob, onChange) {
 
 function celebrate() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = ['#3B82F6', '#22C55E', '#F59E0B', '#EC4899', '#8B5CF6', '#06B6D4'];
+  const colors = ['#B4F02C', '#10C26E', '#4F46E5', '#FFE135', '#FF63EA', '#A9A4FF'];
   const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
   for (let i = 0; i < 90; i++) {
     box.append(h('i', { style: { left: Math.random() * 100 + 'vw', background: colors[i % colors.length], animationDuration: (1.8 + Math.random() * 1.6) + 's',
@@ -2657,7 +3246,54 @@ function celebrate() {
   setTimeout(() => box.remove(), 4200);
 }
 
-const OB_STEPS = [['intro', 'Welcome'], ['server', 'Choose a server'], ['project', 'First project'], ['deploy', 'First deploy']];
+const OB_STEPS = [['intro', 'Welcome', 'A quick check of this hub.'], ['server', 'Choose a server', 'Where your first stack runs.'],
+  ['project', 'First project', 'A sample, a repo or a folder.'], ['deploy', 'First deploy', 'Watch it go live, stage by stage.']];
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const obFinish = async (to) => { await setDismissed(true); go(to || '#/'); };
+
+// The guide keeps its frame (brand rail, top bar) mounted between steps,
+// so only the step card slides in and out.
+let obEls = null;
+function obFrame() {
+  if (obEls && obEls.root.isConnected) return false;
+  const stepEls = OB_STEPS.map(([k, label, desc], i) => h('a', { href: '#/welcome/' + k, class: 'ob-step' },
+    h('i', {}, h('span', { class: 'num' }, String(i + 1)), icon('check')), h('div', { class: 'ob-step-t' }, h('b', {}, label), h('span', {}, desc))));
+  const fill = h('b');
+  const steps = h('nav', { class: 'ob-steps', 'aria-label': 'Setup steps' }, h('span', { class: 'ob-track', 'aria-hidden': 'true' }, fill), stepEls);
+  const count = h('span', { class: 'ob-count' });
+  const mini = h('b');
+  const stage = h('div', { class: 'ob-stage' });
+  const root = h('div', { class: 'ob' },
+    h('aside', { class: 'ob-rail' },
+      h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
+        h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
+      h('div', { class: 'ob-rail-top' }, h('a', { class: 'ab-logo', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
+        h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+      h('div', { class: 'ob-rail-mid' },
+        h('span', { class: 'ob-eyebrow' }, h('i', { 'aria-hidden': 'true' }), 'Guided setup'),
+        h('p', { class: 'ob-rail-h' }, 'Your first stack, ', h('em', {}, 'live'), ' in about two minutes.'),
+        steps),
+      h('div', { class: 'ob-rail-foot' }, h('span', {}, 'You can come back to this guide any time from the dashboard checklist.'),
+        h('span', { class: 'ab-quip' }, 'Friday deploys: no longer a dare.'))),
+    h('main', { class: 'ob-main' }, h('div', { class: 'am-bg', 'aria-hidden': 'true' }),
+      h('header', { class: 'ob-top' },
+        h('div', { class: 'ob-prog' }, count, h('span', { class: 'ob-mini', 'aria-hidden': 'true' }, mini)),
+        h('div', { class: 'flex' }, themeBtn(), h('button', { class: 'btn ghost', type: 'button', onclick: () => obFinish('#/') }, 'Skip setup'))),
+      h('div', { class: 'ob-wrap' }, stage)));
+  clear($('#app')).append(root);
+  obEls = { root, stepEls, fill, count, mini, stage, idx: -1 };
+  return true;
+}
+function obPaint(idx) {
+  const n = OB_STEPS.length;
+  obEls.stepEls.forEach((el, i) => {
+    el.classList.toggle('on', i === idx); el.classList.toggle('done', i < idx);
+    if (i === idx) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
+  });
+  obEls.fill.style.setProperty('--p', String(idx / (n - 1)));
+  obEls.mini.style.setProperty('--p', String((idx + 1) / n));
+  obEls.count.textContent = 'Step ' + (idx + 1) + ' of ' + n;
+}
 
 async function pageWelcome(step) {
   if (!can('admin')) return go('#/');
@@ -2666,20 +3302,28 @@ async function pageWelcome(step) {
   const idx = OB_STEPS.findIndex((s) => s[0] === step);
   const [ob] = await Promise.all([getOnboarding(), refreshSummary()]);
   if (!ob) return go('#/');
-  const finish = async (to) => { await setDismissed(true); go(to || '#/'); };
+  const fresh = obFrame();
+  const prev = fresh ? -1 : obEls.idx;
+  if (fresh) obPaint(idx);
+  const finish = obFinish;
   const body = h('div', { class: 'ob-card' });
-  const stepper = h('div', { class: 'ob-steps', role: 'list' });
-  OB_STEPS.forEach(([k, label], i) => {
-    if (i) stepper.append(h('span', { class: 'ob-line' + (i <= idx ? ' done' : '') }));
-    stepper.append(h('a', { href: '#/welcome/' + k, role: 'listitem', class: 'ob-step' + (i === idx ? ' on' : i < idx ? ' done' : ''), style: { textDecoration: 'none' } },
-      h('i', {}, i < idx ? icon('check') : String(i + 1)), h('span', {}, label)));
-  });
-  clear($('#app')).append(h('div', { class: 'ob' },
-    h('header', { class: 'ob-top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-      h('div', { class: 'flex' }, themeBtn(), h('button', { class: 'btn ghost', type: 'button', onclick: () => finish('#/') }, 'Skip setup'))),
-    h('div', { class: 'ob-wrap' }, stepper, body, h('div', { class: 'ob-foot' }, 'You can come back to this guide any time from the dashboard checklist.'))));
+  // swap the step card: the old one slides out while the new one slides in
+  const mount = () => {
+    const back = idx < prev;
+    obEls.idx = idx; obPaint(idx);
+    body.classList.add(prev < 0 ? 'in-first' : back ? 'in-back' : 'in');
+    const still = reducedMotion();
+    [...obEls.stage.children].forEach((old) => {
+      if (still || prev < 0) return old.remove();
+      old.classList.remove('in', 'in-back', 'in-first');
+      old.classList.add('leaving'); if (back) old.classList.add('back');
+      old.setAttribute('aria-hidden', 'true'); old.inert = true;
+      setTimeout(() => old.remove(), 260);
+    });
+    obEls.stage.append(body);
+  };
   const nav = (back, next) => h('div', { class: 'ob-actions' },
-    back ? h('a', { class: 'btn ghost', href: '#/welcome/' + back }, icon('left'), 'Back') : h('span'), next);
+    back ? h('a', { class: 'btn ghost lg ob-back', href: '#/welcome/' + back }, icon('left'), 'Back') : h('span'), next);
   const servers = summary ? summary.servers : [];
   const local = servers.find((s) => s.local);
   if (!wiz.serverId) wiz.serverId = local && local.docker ? local.id : ((servers.find((s) => !s.local && s.online) || local || {}).id);
@@ -2697,6 +3341,7 @@ async function pageWelcome(step) {
       hst.https ? ['ok', 'Secure connection', 'HTTPS']
         : ['warn', 'Secure connection', 'HTTP only', 'Fine for a first look. Before inviting your team, put Caddy, nginx or Traefik with TLS in front and set DOCKUP_URL.'],
     ];
+    mount();
     body.append(
       h('div', { class: 'ob-hero' }, brandMark('xl'), h('div', {},
         h('h1', {}, 'Welcome to Dockup, ' + ((boot.user.name || boot.user.login).split(' ')[0]) + '.'),
@@ -2705,7 +3350,7 @@ async function pageWelcome(step) {
         [['git', 'Git push → deploy', 'Webhooks, schedules and one-click rollback.'], ['terminal', 'Logs you can read', 'Every stage folded, failures explained.'], ['server', 'Agents, no open ports', 'Remote servers dial out to this hub.']]
           .map(([ic, t, d]) => h('div', { class: 'ob-feature' }, h('div', { class: 'ic' }, icon(ic)), h('b', {}, t), h('span', {}, d)))),
       h('div', { class: 'ob-h' }, 'System check'),
-      h('div', { class: 'checks' }, rows.map(([st, t, v, hint], i) => h('div', { class: 'check-row', style: { animationDelay: (120 + i * 140) + 'ms' } },
+      h('div', { class: 'checks' }, rows.map(([st, t, v, hint], i) => h('div', { class: 'check-row', style: { animationDelay: (380 + i * 110) + 'ms' } },
         h('span', { class: 'st ' + st }, icon(st === 'ok' ? 'check' : 'alert')), h('div', {}, h('b', {}, t), hint ? h('span', { class: 'hint' }, hint) : null), h('span', { class: 'v' }, v)))),
       nav(null, h('a', { class: 'btn primary lg', href: '#/welcome/server' }, 'Let’s go', icon('right'))));
     return;
@@ -2735,7 +3380,7 @@ async function pageWelcome(step) {
       const name = h('input', { class: 'inp', placeholder: 'prod-eu-1', maxlength: '60' });
       const btn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         if (!name.value.trim()) return toast('Give the server a name', 'bad');
-        btn.disabled = true;
+        busy(btn, true, 'Creating…');
         try {
           const res = await api('POST', '/api/servers', { name: name.value.trim() });
           clear(panel).append(h('div', { class: 'ob-panel' }, tokenPanel(res, true)));
@@ -2746,12 +3391,13 @@ async function pageWelcome(step) {
             if (s && s.online) { clearInterval(iv); toast(s.name + ' connected'); }
           }, 3000);
           onCleanup(() => clearInterval(iv));
-        } catch (e) { fail(e); btn.disabled = false; }
+        } catch (e) { fail(e); busy(btn, false); }
       } }, 'Create & get install command');
       panel.append(h('div', { class: 'ob-panel stack' }, h('label', { class: 'f' }, 'Name this server', h('div', { class: 'input-row' }, name, btn))));
       setTimeout(() => name.focus(), 30);
     };
     draw(); drawPanel();
+    mount();
     body.append(h('h1', {}, 'Where should Dockup deploy?'), h('p', { class: 'lead' }, 'Pick the Docker host for your first project. You can add more servers any time.'),
       h('div', { class: 'mt16' }, choices), panel,
       nav('intro', h('button', { class: 'btn primary lg', type: 'button', onclick: () => {
@@ -2800,7 +3446,7 @@ async function pageWelcome(step) {
     };
     drawChoices(); drawForm();
     const create = h('button', { class: 'btn primary lg', type: 'button', onclick: async () => {
-      create.disabled = true;
+      busy(create, true, 'Creating…');
       try {
         let p;
         if (wiz.kind === 'sample') p = await api('POST', '/api/onboarding/sample');
@@ -2810,8 +3456,9 @@ async function pageWelcome(step) {
         }
         wiz.projectId = p.id; toast('Project ' + p.name + ' created');
         go('#/welcome/deploy');
-      } catch (e) { fail(e); } finally { create.disabled = false; }
+      } catch (e) { fail(e); } finally { busy(create, false); }
     } }, 'Create project', icon('right'));
+    mount();
     body.append(h('h1', {}, 'Add your first project'), h('p', { class: 'lead' }, 'A project is one Docker Compose stack on ' + (target ? target.name === 'local' ? 'this server' : target.name : 'a server') + '. Start with the sample to see the whole flow, or bring your own.'),
       h('div', { class: 'mt16' }, choices), form, nav('server', create));
     return;
@@ -2830,6 +3477,7 @@ async function pageWelcome(step) {
       h('div', { class: 'cell-sub', style: { maxWidth: '520px' } }, p.source.kind === 'git' ? p.source.repo + ' @ ' + p.source.branch : p.source.path)),
     deployBtn);
   const result = h('div');
+  mount();
   body.append(h('h1', {}, 'Ship it'), h('p', { class: 'lead' }, 'Run the first deployment and watch every stage live. This is exactly what happens on each git push later.'),
     h('div', { class: 'mt16' }, hero), area, result);
   const showWin = (b) => {
@@ -2855,12 +3503,12 @@ async function pageWelcome(step) {
         h('a', { class: 'btn sm', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Edit project'),
         h('button', { class: 'btn sm primary', type: 'button', onclick: () => run() }, icon('refresh'), 'Try again'),
         h('button', { class: 'btn sm ghost', type: 'button', onclick: () => finish('#/') }, 'Finish later')))));
-    deployBtn.disabled = false;
+    busy(deployBtn, false);
   };
   const run = async () => {
-    deployBtn.disabled = true; clear(result);
+    busy(deployBtn, true, 'Deploying…'); clear(result);
     let b;
-    try { b = await api('POST', '/api/projects/' + p.id + '/builds', { action: 'deploy' }); } catch (e) { fail(e); deployBtn.disabled = false; return; }
+    try { b = await api('POST', '/api/projects/' + p.id + '/builds', { action: 'deploy' }); } catch (e) { fail(e); busy(deployBtn, false); return; }
     const stages = h('div', { class: 'mini-stages' });
     const con = h('div', { class: 'console mini' });
     const status = h('span', { class: 'm faint' }, 'queued…');
@@ -3199,7 +3847,7 @@ const GUIDE = [
       ['**Stop / Down**', 'Stop keeps the containers; Down removes them (volumes are kept).'],
     ]),
     dList([
-      '**Notifications**: Retention & Alerts → paste Slack, Discord or any JSON webhook URLs, and choose every build, failures only, or status changes.',
+      '**Notifications**: Retention & Alerts → add a Telegram, Discord, Slack or email channel, enter its keys, pick the events and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
       '**History**: keep 50 builds per project by default; older logs are removed.',
@@ -3240,34 +3888,64 @@ const GUIDE = [
   ] },
 ];
 
+// One section of the guide at a time, in the same rail-and-pane layout as the
+// project editor and System Settings. #/guide/<id> opens that section, and
+// the side panel's guide items follow the one that is open.
+let guideNav = null; // open guide page: switches sections without a reload
 async function pageGuide(sec) {
   const main = shell('guide');
-  const toc = h('nav', { class: 'cfg-nav doc-toc' }, h('div', { class: 'nav-h' }, 'On this page'),
-    GUIDE.map((g) => h('a', { href: '#/guide/' + g.id, dataset: { sec: g.id }, onclick: (e) => { e.preventDefault(); history.replaceState(null, '', '#/guide/' + g.id); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title)));
-  const body = h('div', { class: 'doc' },
-    h('div', { class: 'doc-hero card' }, h('div', { class: 'card-b' },
-      h('h2', {}, icon('book'), 'Onboard a project, step by step'),
-      h('p', {}, 'Eight steps take a Compose stack from a repository to an automated, monitored deploy. Most projects are live in ten minutes; the checklist at the end covers what production needs.'),
-      h('div', { class: 'doc-path' }, GUIDE.filter((g) => g.n).map((g) => h('a', { href: '#/guide/' + g.id, onclick: (e) => { e.preventDefault(); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-        h('span', { class: 'doc-n' }, String(g.n)), g.title))))),
-    GUIDE.map((g) => h('section', { id: 'g-' + g.id, class: 'card doc-sec' },
+  const readyDone = () => { let st = {}; try { st = JSON.parse(localStorage.getItem('dockup.guide.ready') || '{}'); } catch (e) { st = {}; } return READY.filter(([k]) => st[k]).length; };
+  const hero = h('div', { class: 'doc-hero card' }, h('div', { class: 'card-b' },
+    h('h2', {}, icon('book'), 'Onboard a project, step by step'),
+    h('p', {}, 'Eight steps take a Compose stack from a repository to an automated, monitored deploy. Most projects are live in ten minutes; the checklist at the end covers what production needs.'),
+    h('div', { class: 'doc-path' }, GUIDE.filter((g) => g.n).map((g) => h('a', { href: '#/guide/' + g.id, onclick: (e) => { e.preventDefault(); rp.open(g.id); } },
+      h('span', { class: 'doc-n' }, String(g.n)), g.title)))));
+  // bodies are built once, so animations keep playing and ticks stay put
+  // while you move between sections
+  const bodies = GUIDE.map((g) => h('div', { class: 'doc-body' }, g.id === 'overview' ? hero : null, g.body()));
+  playWhenSeen(h('div', {}, bodies));
+  const items = GUIDE.map((g, i) => {
+    const it = { id: g.id, title: g.title, icon: g.icon, num: g.n, sub: g.lead, cls: 'doc-sec', summary: () => g.lead || '', state: () => 'opt', stateText: () => '', body: [bodies[i]] };
+    if (g.id === 'ready') {
+      it.state = () => readyDone() === READY.length ? 'done' : 'opt';
+      it.stateText = it.summary = () => readyDone() + ' of ' + READY.length + ' done';
+      bodies[i].addEventListener('change', () => rp.refresh());
+    }
+    return it;
+  });
+  const count = h('div', { class: 'ed-count' });
+  const rp = railPage(items, { cls: 'doc-rail', top: count,
+    url: (id) => '#/guide/' + id,
+    onOpen: (id, i) => {
+      // the address changed in place: let the side panel select this section
+      lastHash = location.hash; refreshNav();
+      const g = GUIDE[i];
+      clear(count).append(h('div', { class: 'ed-bar' }, h('i', { style: { width: Math.round(100 * (i + 1) / GUIDE.length) + '%' } })),
+        h('span', {}, g.n ? 'Step ' + g.n + ' of ' + GUIDE.filter((x) => x.n).length : 'Section ' + (i + 1) + ' of ' + GUIDE.length));
+    } });
+  // printing gives the whole guide, not only the open section
+  const printAll = h('div', { class: 'doc doc-print' });
+  const fillPrint = () => {
+    clear(printAll).append(hero.cloneNode(true), GUIDE.map((g) => h('section', { class: 'card doc-sec' },
       h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title), g.lead ? h('div', { class: 'sub' }, g.lead) : null)),
       h('div', { class: 'card-b doc-body' }, g.body()))));
+    printAll.querySelectorAll('.anim [data-s]').forEach((x) => x.classList.add('on'));
+  };
+  const emptyPrint = () => clear(printAll);
+  window.addEventListener('beforeprint', fillPrint); window.addEventListener('afterprint', emptyPrint);
+  onCleanup(() => { window.removeEventListener('beforeprint', fillPrint); window.removeEventListener('afterprint', emptyPrint); });
   main.append(pageHeader([{ label: 'help' }, { label: 'guide' }], 'Guide & tutorial', {
-    sub: 'How to onboard a Docker Compose project the right way, from repository to production.',
+    sub: 'How to onboard a Docker Compose project the right way, from repository to production. Pick a section on the left.',
     actions: [h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('download'), 'Print or save as PDF'),
       can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
-  h('div', { class: 'cfg doc-wrap' }, toc, body));
-  playWhenSeen(body);
-  const spy = () => {
-    let cur = GUIDE[0].id;
-    for (const g of GUIDE) { const el = $('#g-' + g.id); if (el && el.getBoundingClientRect().top < 140) cur = g.id; }
-    toc.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
+  rp.el, printAll);
+  guideNav = (id) => {
+    const t = id && GUIDE.some((g) => g.id === id) ? id : GUIDE[0].id;
+    rp.open(t);
+    if (location.hash !== '#/guide/' + t) { history.replaceState(null, '', '#/guide/' + t); lastHash = location.hash; refreshNav(); }
   };
-  window.addEventListener('scroll', spy, { passive: true }); onCleanup(() => window.removeEventListener('scroll', spy));
-  if (sec && $('#g-' + sec)) requestAnimationFrame(() => { $('#g-' + sec).scrollIntoView({ block: 'start' }); spy(); });
-  else spy();
+  onCleanup(() => { guideNav = null; });
+  guideNav(sec);
 }
 // "Learn more" link from a project-form section to the guide
 const guideLink = (sec) => h('a', { class: 'learn', href: '#/guide/' + sec, target: '_blank', rel: 'noopener' }, icon('book'), 'Learn more');
@@ -3281,11 +3959,16 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 async function route() {
   closeMenu();
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
+  // another section of the guide while it is open: just switch the pane
+  const gp = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  if (boot.user && guideNav && gp[0] === 'guide') { lastHash = location.hash; guideNav(gp[1]); return; }
   runCleanups();
   if (!boot.user) return renderAuth();
   lastHash = location.hash;
+  const gen = ++routeGen;
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0] || '').split('/').filter(Boolean);
-  window.scrollTo(0, 0);
+  // pages inside the frame scroll to the top when they are swapped in
+  if (parts[0] === 'welcome') window.scrollTo(0, 0);
   try {
     const [a, b, c] = parts;
     if (!a) await pageDashboard();
@@ -3306,6 +3989,7 @@ async function route() {
     else if (a === 'guide') await pageGuide(b);
     else { shell('').append(emptyState('alert', 'Page not found', 'That page does not exist.', h('a', { class: 'btn', href: '#/' }, 'Back to dashboard'))); }
   } catch (e) { if (e && e.status !== 401) { console.error(e); fail(e); } }
+  finally { if (gen === routeGen) settleShell(); }
 }
 window.addEventListener('hashchange', (e) => {
   if (leaveGuard) {

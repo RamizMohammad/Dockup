@@ -63,6 +63,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/projects", h.auth("viewer", h.listProjects))
 	m.HandleFunc("POST /api/projects", h.auth("admin", h.saveProject))
 	m.HandleFunc("POST /api/projects/check", h.auth("admin", h.checkProject))
+	m.HandleFunc("POST /api/projects/alerts/test", h.auth("admin", h.testAlert))
 	m.HandleFunc("GET /api/projects/{id}", h.auth("viewer", h.getProject))
 	m.HandleFunc("PUT /api/projects/{id}", h.auth("admin", h.saveProject))
 	m.HandleFunc("DELETE /api/projects/{id}", h.auth("admin", h.deleteProject))
@@ -557,6 +558,7 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.EnvEnc = ""
 	v.Project.Webhook = ""
 	v.Project.Params = append([]store.Param{}, p.Params...)
+	v.Project.Alerts = alertView(p.Alerts, u.Role == "admin")
 	if u.Role == "admin" {
 		v.Webhook = p.Webhook
 		v.WebhookURL = h.baseURL(r) + "/hooks/" + p.ID
@@ -644,6 +646,7 @@ type projectInput struct {
 	PollSCM      bool          `json:"pollScm"`
 	NotifyURLs   []string      `json:"notifyUrls"`
 	NotifyOn     string        `json:"notifyOn"`
+	Alerts       []alertInput  `json:"alerts"`
 	Keep         int           `json:"keep"`
 	NoCache      bool          `json:"noCache"`
 	Pull         bool          `json:"pull"`
@@ -796,7 +799,7 @@ func validate(in *projectInput) error {
 	if in.NotifyOn == "" {
 		in.NotifyOn = "always"
 	}
-	return nil
+	return shapeAlerts(in.Alerts)
 }
 
 func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -864,6 +867,11 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 				return
 			}
 		}
+		alerts, aerr := h.resolveAlerts(in.Alerts, p.Alerts)
+		if aerr != nil {
+			err = aerr
+			return
+		}
 		if id == "" {
 			s.Projects = append(s.Projects, p)
 		}
@@ -872,6 +880,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.Files = in.Files
 		p.Params, p.Profiles, p.PreCmd, p.PostCmd = in.Params, in.Profiles, in.PreCmd, in.PostCmd
 		p.HealthURL, p.HealthSecs, p.Cron, p.PollSCM = in.HealthURL, in.HealthSecs, in.Cron, in.PollSCM
+		p.Alerts = alerts
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
 		if in.Env != nil {
 			p.EnvEnc = h.db.Seal(strings.TrimSpace(*in.Env))
