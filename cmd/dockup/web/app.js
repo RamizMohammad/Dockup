@@ -3236,7 +3236,7 @@ function gettingStarted(ob, onChange) {
 
 function celebrate() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = ['#3B82F6', '#22C55E', '#F59E0B', '#EC4899', '#8B5CF6', '#06B6D4'];
+  const colors = ['#B4F02C', '#10C26E', '#4F46E5', '#FFE135', '#FF63EA', '#A9A4FF'];
   const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
   for (let i = 0; i < 90; i++) {
     box.append(h('i', { style: { left: Math.random() * 100 + 'vw', background: colors[i % colors.length], animationDuration: (1.8 + Math.random() * 1.6) + 's',
@@ -3246,7 +3246,54 @@ function celebrate() {
   setTimeout(() => box.remove(), 4200);
 }
 
-const OB_STEPS = [['intro', 'Welcome'], ['server', 'Choose a server'], ['project', 'First project'], ['deploy', 'First deploy']];
+const OB_STEPS = [['intro', 'Welcome', 'A quick check of this hub.'], ['server', 'Choose a server', 'Where your first stack runs.'],
+  ['project', 'First project', 'A sample, a repo or a folder.'], ['deploy', 'First deploy', 'Watch it go live, stage by stage.']];
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const obFinish = async (to) => { await setDismissed(true); go(to || '#/'); };
+
+// The guide keeps its frame (brand rail, top bar) mounted between steps,
+// so only the step card slides in and out.
+let obEls = null;
+function obFrame() {
+  if (obEls && obEls.root.isConnected) return false;
+  const stepEls = OB_STEPS.map(([k, label, desc], i) => h('a', { href: '#/welcome/' + k, class: 'ob-step' },
+    h('i', {}, h('span', { class: 'num' }, String(i + 1)), icon('check')), h('div', { class: 'ob-step-t' }, h('b', {}, label), h('span', {}, desc))));
+  const fill = h('b');
+  const steps = h('nav', { class: 'ob-steps', 'aria-label': 'Setup steps' }, h('span', { class: 'ob-track', 'aria-hidden': 'true' }, fill), stepEls);
+  const count = h('span', { class: 'ob-count' });
+  const mini = h('b');
+  const stage = h('div', { class: 'ob-stage' });
+  const root = h('div', { class: 'ob' },
+    h('aside', { class: 'ob-rail' },
+      h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
+        h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
+      h('div', { class: 'ob-rail-top' }, h('a', { class: 'ab-logo', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
+        h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+      h('div', { class: 'ob-rail-mid' },
+        h('span', { class: 'ob-eyebrow' }, h('i', { 'aria-hidden': 'true' }), 'Guided setup'),
+        h('p', { class: 'ob-rail-h' }, 'Your first stack, ', h('em', {}, 'live'), ' in about two minutes.'),
+        steps),
+      h('div', { class: 'ob-rail-foot' }, h('span', {}, 'You can come back to this guide any time from the dashboard checklist.'),
+        h('span', { class: 'ab-quip' }, 'Friday deploys: no longer a dare.'))),
+    h('main', { class: 'ob-main' }, h('div', { class: 'am-bg', 'aria-hidden': 'true' }),
+      h('header', { class: 'ob-top' },
+        h('div', { class: 'ob-prog' }, count, h('span', { class: 'ob-mini', 'aria-hidden': 'true' }, mini)),
+        h('div', { class: 'flex' }, themeBtn(), h('button', { class: 'btn ghost', type: 'button', onclick: () => obFinish('#/') }, 'Skip setup'))),
+      h('div', { class: 'ob-wrap' }, stage)));
+  clear($('#app')).append(root);
+  obEls = { root, stepEls, fill, count, mini, stage, idx: -1 };
+  return true;
+}
+function obPaint(idx) {
+  const n = OB_STEPS.length;
+  obEls.stepEls.forEach((el, i) => {
+    el.classList.toggle('on', i === idx); el.classList.toggle('done', i < idx);
+    if (i === idx) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
+  });
+  obEls.fill.style.setProperty('--p', String(idx / (n - 1)));
+  obEls.mini.style.setProperty('--p', String((idx + 1) / n));
+  obEls.count.textContent = 'Step ' + (idx + 1) + ' of ' + n;
+}
 
 async function pageWelcome(step) {
   if (!can('admin')) return go('#/');
@@ -3255,20 +3302,28 @@ async function pageWelcome(step) {
   const idx = OB_STEPS.findIndex((s) => s[0] === step);
   const [ob] = await Promise.all([getOnboarding(), refreshSummary()]);
   if (!ob) return go('#/');
-  const finish = async (to) => { await setDismissed(true); go(to || '#/'); };
+  const fresh = obFrame();
+  const prev = fresh ? -1 : obEls.idx;
+  if (fresh) obPaint(idx);
+  const finish = obFinish;
   const body = h('div', { class: 'ob-card' });
-  const stepper = h('div', { class: 'ob-steps', role: 'list' });
-  OB_STEPS.forEach(([k, label], i) => {
-    if (i) stepper.append(h('span', { class: 'ob-line' + (i <= idx ? ' done' : '') }));
-    stepper.append(h('a', { href: '#/welcome/' + k, role: 'listitem', class: 'ob-step' + (i === idx ? ' on' : i < idx ? ' done' : ''), style: { textDecoration: 'none' } },
-      h('i', {}, i < idx ? icon('check') : String(i + 1)), h('span', {}, label)));
-  });
-  clear($('#app')).append(h('div', { class: 'ob' },
-    h('header', { class: 'ob-top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-      h('div', { class: 'flex' }, themeBtn(), h('button', { class: 'btn ghost', type: 'button', onclick: () => finish('#/') }, 'Skip setup'))),
-    h('div', { class: 'ob-wrap' }, stepper, body, h('div', { class: 'ob-foot' }, 'You can come back to this guide any time from the dashboard checklist.'))));
+  // swap the step card: the old one slides out while the new one slides in
+  const mount = () => {
+    const back = idx < prev;
+    obEls.idx = idx; obPaint(idx);
+    body.classList.add(prev < 0 ? 'in-first' : back ? 'in-back' : 'in');
+    const still = reducedMotion();
+    [...obEls.stage.children].forEach((old) => {
+      if (still || prev < 0) return old.remove();
+      old.classList.remove('in', 'in-back', 'in-first');
+      old.classList.add('leaving'); if (back) old.classList.add('back');
+      old.setAttribute('aria-hidden', 'true'); old.inert = true;
+      setTimeout(() => old.remove(), 260);
+    });
+    obEls.stage.append(body);
+  };
   const nav = (back, next) => h('div', { class: 'ob-actions' },
-    back ? h('a', { class: 'btn ghost', href: '#/welcome/' + back }, icon('left'), 'Back') : h('span'), next);
+    back ? h('a', { class: 'btn ghost lg ob-back', href: '#/welcome/' + back }, icon('left'), 'Back') : h('span'), next);
   const servers = summary ? summary.servers : [];
   const local = servers.find((s) => s.local);
   if (!wiz.serverId) wiz.serverId = local && local.docker ? local.id : ((servers.find((s) => !s.local && s.online) || local || {}).id);
@@ -3286,6 +3341,7 @@ async function pageWelcome(step) {
       hst.https ? ['ok', 'Secure connection', 'HTTPS']
         : ['warn', 'Secure connection', 'HTTP only', 'Fine for a first look. Before inviting your team, put Caddy, nginx or Traefik with TLS in front and set DOCKUP_URL.'],
     ];
+    mount();
     body.append(
       h('div', { class: 'ob-hero' }, brandMark('xl'), h('div', {},
         h('h1', {}, 'Welcome to Dockup, ' + ((boot.user.name || boot.user.login).split(' ')[0]) + '.'),
@@ -3294,7 +3350,7 @@ async function pageWelcome(step) {
         [['git', 'Git push → deploy', 'Webhooks, schedules and one-click rollback.'], ['terminal', 'Logs you can read', 'Every stage folded, failures explained.'], ['server', 'Agents, no open ports', 'Remote servers dial out to this hub.']]
           .map(([ic, t, d]) => h('div', { class: 'ob-feature' }, h('div', { class: 'ic' }, icon(ic)), h('b', {}, t), h('span', {}, d)))),
       h('div', { class: 'ob-h' }, 'System check'),
-      h('div', { class: 'checks' }, rows.map(([st, t, v, hint], i) => h('div', { class: 'check-row', style: { animationDelay: (120 + i * 140) + 'ms' } },
+      h('div', { class: 'checks' }, rows.map(([st, t, v, hint], i) => h('div', { class: 'check-row', style: { animationDelay: (380 + i * 110) + 'ms' } },
         h('span', { class: 'st ' + st }, icon(st === 'ok' ? 'check' : 'alert')), h('div', {}, h('b', {}, t), hint ? h('span', { class: 'hint' }, hint) : null), h('span', { class: 'v' }, v)))),
       nav(null, h('a', { class: 'btn primary lg', href: '#/welcome/server' }, 'Let’s go', icon('right'))));
     return;
@@ -3324,7 +3380,7 @@ async function pageWelcome(step) {
       const name = h('input', { class: 'inp', placeholder: 'prod-eu-1', maxlength: '60' });
       const btn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         if (!name.value.trim()) return toast('Give the server a name', 'bad');
-        btn.disabled = true;
+        busy(btn, true, 'Creating…');
         try {
           const res = await api('POST', '/api/servers', { name: name.value.trim() });
           clear(panel).append(h('div', { class: 'ob-panel' }, tokenPanel(res, true)));
@@ -3335,12 +3391,13 @@ async function pageWelcome(step) {
             if (s && s.online) { clearInterval(iv); toast(s.name + ' connected'); }
           }, 3000);
           onCleanup(() => clearInterval(iv));
-        } catch (e) { fail(e); btn.disabled = false; }
+        } catch (e) { fail(e); busy(btn, false); }
       } }, 'Create & get install command');
       panel.append(h('div', { class: 'ob-panel stack' }, h('label', { class: 'f' }, 'Name this server', h('div', { class: 'input-row' }, name, btn))));
       setTimeout(() => name.focus(), 30);
     };
     draw(); drawPanel();
+    mount();
     body.append(h('h1', {}, 'Where should Dockup deploy?'), h('p', { class: 'lead' }, 'Pick the Docker host for your first project. You can add more servers any time.'),
       h('div', { class: 'mt16' }, choices), panel,
       nav('intro', h('button', { class: 'btn primary lg', type: 'button', onclick: () => {
@@ -3389,7 +3446,7 @@ async function pageWelcome(step) {
     };
     drawChoices(); drawForm();
     const create = h('button', { class: 'btn primary lg', type: 'button', onclick: async () => {
-      create.disabled = true;
+      busy(create, true, 'Creating…');
       try {
         let p;
         if (wiz.kind === 'sample') p = await api('POST', '/api/onboarding/sample');
@@ -3399,8 +3456,9 @@ async function pageWelcome(step) {
         }
         wiz.projectId = p.id; toast('Project ' + p.name + ' created');
         go('#/welcome/deploy');
-      } catch (e) { fail(e); } finally { create.disabled = false; }
+      } catch (e) { fail(e); } finally { busy(create, false); }
     } }, 'Create project', icon('right'));
+    mount();
     body.append(h('h1', {}, 'Add your first project'), h('p', { class: 'lead' }, 'A project is one Docker Compose stack on ' + (target ? target.name === 'local' ? 'this server' : target.name : 'a server') + '. Start with the sample to see the whole flow, or bring your own.'),
       h('div', { class: 'mt16' }, choices), form, nav('server', create));
     return;
@@ -3419,6 +3477,7 @@ async function pageWelcome(step) {
       h('div', { class: 'cell-sub', style: { maxWidth: '520px' } }, p.source.kind === 'git' ? p.source.repo + ' @ ' + p.source.branch : p.source.path)),
     deployBtn);
   const result = h('div');
+  mount();
   body.append(h('h1', {}, 'Ship it'), h('p', { class: 'lead' }, 'Run the first deployment and watch every stage live. This is exactly what happens on each git push later.'),
     h('div', { class: 'mt16' }, hero), area, result);
   const showWin = (b) => {
@@ -3444,12 +3503,12 @@ async function pageWelcome(step) {
         h('a', { class: 'btn sm', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Edit project'),
         h('button', { class: 'btn sm primary', type: 'button', onclick: () => run() }, icon('refresh'), 'Try again'),
         h('button', { class: 'btn sm ghost', type: 'button', onclick: () => finish('#/') }, 'Finish later')))));
-    deployBtn.disabled = false;
+    busy(deployBtn, false);
   };
   const run = async () => {
-    deployBtn.disabled = true; clear(result);
+    busy(deployBtn, true, 'Deploying…'); clear(result);
     let b;
-    try { b = await api('POST', '/api/projects/' + p.id + '/builds', { action: 'deploy' }); } catch (e) { fail(e); deployBtn.disabled = false; return; }
+    try { b = await api('POST', '/api/projects/' + p.id + '/builds', { action: 'deploy' }); } catch (e) { fail(e); busy(deployBtn, false); return; }
     const stages = h('div', { class: 'mini-stages' });
     const con = h('div', { class: 'console mini' });
     const status = h('span', { class: 'm faint' }, 'queued…');
