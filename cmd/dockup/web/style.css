@@ -589,6 +589,11 @@ a.gs-item:hover { text-decoration: none; border-color: var(--faint); }
   a { color: #000; }
 }
 .doc-body > .doc-h3:first-child { margin-top: 0 !important; }
+/* the guide shows one section at a time in the editor's rail layout */
+.ed-body .doc-body { padding: 0; }
+.doc-rail .doc-hero { margin-bottom: 4px; }
+.doc-print { display: none; }
+@media print { .doc-rail { display: none !important; } .doc-print { display: block; } }
 
 /* =====================================================================
    Pulse: Dockup's card language (v0.4)

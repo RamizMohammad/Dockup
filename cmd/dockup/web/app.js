@@ -2192,7 +2192,8 @@ function adminOnly(main) { if (!can('admin')) { main.append(emptyState('lock', '
 
 // A rail of sections on the left, one open at a time on the right: the
 // layout of the project editor, for pages made of distinct parts.
-// items: [{ id, title, icon, state() -> done|warn|bad|opt, summary(), body }]
+// items: [{ id, title, icon, num?, state() -> done|warn|bad|opt, summary(), body }]
+// opts: base (address kept as base?sec=id) or url(id), onOpen(id), top, noFoot
 function railPage(items, opts) {
   opts = opts || {};
   const pane = h('div', { class: 'ed-pane' }), rail = h('nav', { class: 'ed-rail', 'aria-label': 'Sections' });
@@ -2201,23 +2202,24 @@ function railPage(items, opts) {
   items.forEach((it, i) => {
     const stateChip = h('span', { class: 'ed-state' }), num = h('span', { class: 'ed-num' });
     const nx = items[i + 1], pv = items[i - 1];
-    cards[it.id] = { it, i, num, stateChip, el: h('section', { id: it.id, class: 'card ed-card' },
+    cards[it.id] = { it, i, num, stateChip, el: h('section', { id: it.id, class: 'card ed-card' + (it.cls ? ' ' + it.cls : '') },
       h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, it.title), it.sub ? h('span', { class: 'ed-sub' }, it.sub) : null), stateChip, it.guide ? guideLink(it.guide) : null),
       h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, it.body),
         opts.noFoot ? null : h('div', { class: 'ed-foot' }, pv ? h('button', { type: 'button', class: 'btn ghost', onclick: () => open(pv.id) }, icon('left'), pv.title) : h('span'),
           nx ? h('button', { type: 'button', class: 'btn', onclick: () => open(nx.id) }, nx.title, icon('right')) : h('span')))) };
   });
   const TXT = { done: 'done', warn: 'attention', bad: 'problem', opt: 'optional', off: 'off' };
+  const lead = (it, st) => st === 'done' ? icon('check') : it.num ? String(it.num) : icon(it.icon);
   const refresh = () => {
     clear(rail);
     items.forEach((it) => {
       const c = cards[it.id], st = it.state ? it.state() : 'opt';
-      clear(c.num).append(icon(st === 'done' ? 'check' : it.icon)); c.num.className = 'ed-num ' + st;
+      clear(c.num).append(lead(it, st)); c.num.className = 'ed-num ' + st;
       const txt = it.stateText ? it.stateText() : TXT[st];
       c.stateChip.className = 'ed-state badge ' + ({ done: 'ok', bad: 'bad', warn: 'warn' }[st] || 'mute') + (txt ? '' : ' hidden');
       c.stateChip.textContent = txt || '';
       rail.append(h('button', { type: 'button', class: 'ed-step ' + st + (active === it.id ? ' on' : ''), 'aria-current': active === it.id ? 'step' : null, onclick: () => open(it.id) },
-        h('span', { class: 'ed-num sm ' + st }, icon(st === 'done' ? 'check' : it.icon)),
+        h('span', { class: 'ed-num sm ' + st }, lead(it, st)),
         h('span', { class: 'ed-step-t' }, h('b', {}, it.title), h('span', {}, it.summary ? it.summary() : ''))));
     });
   };
@@ -2228,12 +2230,13 @@ function railPage(items, opts) {
     active = c.it.id;
     clear(pane).append(c.el);
     c.el.classList.remove('in', 'in-back'); void c.el.offsetWidth; c.el.classList.add(back ? 'in-back' : 'in');
-    if (opts.base) try { history.replaceState(null, '', opts.base + '?sec=' + active); } catch (e) { /* ignore */ }
+    if (opts.base || opts.url) try { history.replaceState(null, '', opts.url ? opts.url(active) : opts.base + '?sec=' + active); } catch (e) { /* ignore */ }
     const top = pane.getBoundingClientRect().top;
     if (top < 70) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
     refresh();
+    if (opts.onOpen) opts.onOpen(active, c.i);
   }
-  const el = h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, opts.top || null, rail), h('div', { class: 'ed-main' }, pane));
+  const el = h('div', { class: 'ed' + (opts.cls ? ' ' + opts.cls : '') }, h('aside', { class: 'ed-side' }, opts.top || null, rail), h('div', { class: 'ed-main' }, pane));
   return { el, open, refresh };
 }
 
@@ -3346,34 +3349,64 @@ const GUIDE = [
   ] },
 ];
 
+// One section of the guide at a time, in the same rail-and-pane layout as the
+// project editor and System Settings. #/guide/<id> opens that section, and
+// the side panel's guide items follow the one that is open.
+let guideNav = null; // open guide page: switches sections without a reload
 async function pageGuide(sec) {
   const main = shell('guide');
-  const toc = h('nav', { class: 'cfg-nav doc-toc' }, h('div', { class: 'nav-h' }, 'On this page'),
-    GUIDE.map((g) => h('a', { href: '#/guide/' + g.id, dataset: { sec: g.id }, onclick: (e) => { e.preventDefault(); history.replaceState(null, '', '#/guide/' + g.id); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title)));
-  const body = h('div', { class: 'doc' },
-    h('div', { class: 'doc-hero card' }, h('div', { class: 'card-b' },
-      h('h2', {}, icon('book'), 'Onboard a project, step by step'),
-      h('p', {}, 'Eight steps take a Compose stack from a repository to an automated, monitored deploy. Most projects are live in ten minutes; the checklist at the end covers what production needs.'),
-      h('div', { class: 'doc-path' }, GUIDE.filter((g) => g.n).map((g) => h('a', { href: '#/guide/' + g.id, onclick: (e) => { e.preventDefault(); $('#g-' + g.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-        h('span', { class: 'doc-n' }, String(g.n)), g.title))))),
-    GUIDE.map((g) => h('section', { id: 'g-' + g.id, class: 'card doc-sec' },
+  const readyDone = () => { let st = {}; try { st = JSON.parse(localStorage.getItem('dockup.guide.ready') || '{}'); } catch (e) { st = {}; } return READY.filter(([k]) => st[k]).length; };
+  const hero = h('div', { class: 'doc-hero card' }, h('div', { class: 'card-b' },
+    h('h2', {}, icon('book'), 'Onboard a project, step by step'),
+    h('p', {}, 'Eight steps take a Compose stack from a repository to an automated, monitored deploy. Most projects are live in ten minutes; the checklist at the end covers what production needs.'),
+    h('div', { class: 'doc-path' }, GUIDE.filter((g) => g.n).map((g) => h('a', { href: '#/guide/' + g.id, onclick: (e) => { e.preventDefault(); rp.open(g.id); } },
+      h('span', { class: 'doc-n' }, String(g.n)), g.title)))));
+  // bodies are built once, so animations keep playing and ticks stay put
+  // while you move between sections
+  const bodies = GUIDE.map((g) => h('div', { class: 'doc-body' }, g.id === 'overview' ? hero : null, g.body()));
+  playWhenSeen(h('div', {}, bodies));
+  const items = GUIDE.map((g, i) => {
+    const it = { id: g.id, title: g.title, icon: g.icon, num: g.n, sub: g.lead, cls: 'doc-sec', summary: () => g.lead || '', state: () => 'opt', stateText: () => '', body: [bodies[i]] };
+    if (g.id === 'ready') {
+      it.state = () => readyDone() === READY.length ? 'done' : 'opt';
+      it.stateText = it.summary = () => readyDone() + ' of ' + READY.length + ' done';
+      bodies[i].addEventListener('change', () => rp.refresh());
+    }
+    return it;
+  });
+  const count = h('div', { class: 'ed-count' });
+  const rp = railPage(items, { cls: 'doc-rail', top: count,
+    url: (id) => '#/guide/' + id,
+    onOpen: (id, i) => {
+      // the address changed in place: let the side panel select this section
+      lastHash = location.hash; refreshNav();
+      const g = GUIDE[i];
+      clear(count).append(h('div', { class: 'ed-bar' }, h('i', { style: { width: Math.round(100 * (i + 1) / GUIDE.length) + '%' } })),
+        h('span', {}, g.n ? 'Step ' + g.n + ' of ' + GUIDE.filter((x) => x.n).length : 'Section ' + (i + 1) + ' of ' + GUIDE.length));
+    } });
+  // printing gives the whole guide, not only the open section
+  const printAll = h('div', { class: 'doc doc-print' });
+  const fillPrint = () => {
+    clear(printAll).append(hero.cloneNode(true), GUIDE.map((g) => h('section', { class: 'card doc-sec' },
       h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, g.n ? h('span', { class: 'doc-n' }, String(g.n)) : icon(g.icon), g.title), g.lead ? h('div', { class: 'sub' }, g.lead) : null)),
       h('div', { class: 'card-b doc-body' }, g.body()))));
+    printAll.querySelectorAll('.anim [data-s]').forEach((x) => x.classList.add('on'));
+  };
+  const emptyPrint = () => clear(printAll);
+  window.addEventListener('beforeprint', fillPrint); window.addEventListener('afterprint', emptyPrint);
+  onCleanup(() => { window.removeEventListener('beforeprint', fillPrint); window.removeEventListener('afterprint', emptyPrint); });
   main.append(pageHeader([{ label: 'help' }, { label: 'guide' }], 'Guide & tutorial', {
-    sub: 'How to onboard a Docker Compose project the right way, from repository to production.',
+    sub: 'How to onboard a Docker Compose project the right way, from repository to production. Pick a section on the left.',
     actions: [h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('download'), 'Print or save as PDF'),
       can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
-  h('div', { class: 'cfg doc-wrap' }, toc, body));
-  playWhenSeen(body);
-  const spy = () => {
-    let cur = GUIDE[0].id;
-    for (const g of GUIDE) { const el = $('#g-' + g.id); if (el && el.getBoundingClientRect().top < 140) cur = g.id; }
-    toc.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
+  rp.el, printAll);
+  guideNav = (id) => {
+    const t = id && GUIDE.some((g) => g.id === id) ? id : GUIDE[0].id;
+    rp.open(t);
+    if (location.hash !== '#/guide/' + t) { history.replaceState(null, '', '#/guide/' + t); lastHash = location.hash; refreshNav(); }
   };
-  window.addEventListener('scroll', spy, { passive: true }); onCleanup(() => window.removeEventListener('scroll', spy));
-  if (sec && $('#g-' + sec)) requestAnimationFrame(() => { $('#g-' + sec).scrollIntoView({ block: 'start' }); spy(); });
-  else spy();
+  onCleanup(() => { guideNav = null; });
+  guideNav(sec);
 }
 // "Learn more" link from a project-form section to the guide
 const guideLink = (sec) => h('a', { class: 'learn', href: '#/guide/' + sec, target: '_blank', rel: 'noopener' }, icon('book'), 'Learn more');
@@ -3387,6 +3420,9 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 async function route() {
   closeMenu();
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
+  // another section of the guide while it is open: just switch the pane
+  const gp = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  if (boot.user && guideNav && gp[0] === 'guide') { lastHash = location.hash; guideNav(gp[1]); return; }
   runCleanups();
   if (!boot.user) return renderAuth();
   lastHash = location.hash;
