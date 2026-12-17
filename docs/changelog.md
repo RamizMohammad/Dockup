@@ -1,8 +1,8 @@
 # Changelog
 
-Release notes for each version are in [release-notes/](release-notes/), starting with [1.1](release-notes/v1.1.md). The sections below are the history that used to live in the main README.
+Release notes for each version are in [release-notes/](release-notes/), latest [v4.2](release-notes/v4.2.md). The sections below are the history that used to live in the main README.
 
-## What's new in v3.7 (shipped in 1.1)
+## What's new in v3.7
 
 - **New look: Pulse cards.** Headline cards are coloured by status (green healthy, pink failing now, yellow needs
   attention, indigo info); tables, logs and forms stay calm. Fonts are still self-hosted (Wix Madefor Display added).
