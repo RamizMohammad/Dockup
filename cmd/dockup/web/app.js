@@ -2060,7 +2060,7 @@ async function pageEdit(id) {
   // where the repository is cloned on the server; empty keeps Dockup's own folder
   const checkoutField = () => h('label', { class: 'f' }, h('span', {}, 'Checkout folder ', h('span', { class: 'hint' }, '(optional)')),
     inp('source.checkoutDir', { mono: true, placeholder: 'default: <data dir>/checkouts/<project>' }),
-    h('span', { class: 'hint' }, 'Absolute path on the target server where the repository is cloned. Leave empty for the default. It must be new or empty; with Docker, mount it at the same path inside the container.'));
+    h('span', { class: 'hint' }, 'Absolute path on the target server where the repository is cloned. Leave empty for the default. It must be new or empty. With Docker, add it (or a folder above it) to the Dockup container\'s volumes at the same path, e.g. - /srv/apps:/srv/apps, or the deploy stops before cloning.'));
   // GitHub App: pick an installation, then one of the repositories it can read
   let ghMode = !!(gh && gh.connected && gh.installations.length && isNew);
   if (ghMode && !f.source.installation) f.source.installation = gh.installations[0].id;
@@ -2204,7 +2204,7 @@ async function pageEdit(id) {
     h('div', { class: 'fgrid' },
       h('label', { class: 'f' }, 'Pre-deploy command', inp('preCmd', { tag: 'textarea', mono: true, rows: '3', placeholder: './scripts/migrate.sh' })),
       h('label', { class: 'f' }, 'Post-deploy command', inp('postCmd', { tag: 'textarea', mono: true, rows: '3', placeholder: 'docker image prune -f' })),
-      h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://localhost:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400.')),
+      h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://web:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400. Use the service or container name with its container port (http://web:3000/health), or 127.0.0.1 with the port it publishes on the server. Dockup joins the stack network for the check when it runs in Docker.')),
       h('label', { class: 'f' }, 'Health timeout (seconds)', inp('healthSecs', { type: 'number', min: '0', max: '3600', placeholder: '60' }))),
     h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'), chk('noCache', 'Build without cache', 'docker compose build --no-cache')));
 

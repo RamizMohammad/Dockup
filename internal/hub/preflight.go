@@ -166,10 +166,9 @@ func (h *Hub) checkProject(w http.ResponseWriter, r *http.Request, u *store.User
 	checkFiles(&in, &sv, host, add)
 
 	// ---- health check ----
-	if hu := strings.ToLower(in.HealthURL); sv.Local && host.Container && (strings.Contains(hu, "://localhost") || strings.Contains(hu, "://127.0.0.1")) {
-		add(check{ID: "health", Status: "warn", Title: "Health check uses localhost",
-			Detail: "Dockup runs in a container, where localhost is Dockup itself, not your app.",
-			Fix:    "Use the server's IP or public address, or the URL of the published port, e.g. http://172.17.0.1:PORT/health."})
+	if hu := strings.ToLower(in.HealthURL); sv.Local && host.Container && (strings.Contains(hu, "://localhost") || strings.Contains(hu, "://127.0.0.1") || strings.Contains(hu, "://0.0.0.0")) {
+		add(check{ID: "health", Status: "info", Title: "Health check uses the server's published port",
+			Detail: "Dockup runs in a container, where 127.0.0.1 is Dockup itself, so it checks the stack's container that publishes this port instead (or the port on the server)."})
 	}
 	done()
 }
@@ -323,19 +322,16 @@ func checkCheckout(in *projectInput, sv *store.Server, host runner.HostAccess, a
 			Detail: "The folder is created when the first deploy runs. It must be new, empty, or a checkout Dockup made earlier."})
 		return
 	}
+	if host.Container {
+		if err := runner.CheckoutOnHost(d); err != nil {
+			add(check{ID: "checkout", Status: "fail", Title: "The checkout folder is not mounted into Dockup", Detail: err.Error()})
+			return
+		}
+	}
 	fi, err := os.Stat(d)
 	switch {
-	case err != nil && host.Mounted && isDirOrFile(filepath.Join(host.Root, d)):
-		add(check{ID: "checkout", Status: "fail", Title: "The checkout folder exists on the server but is not mounted into Dockup", Detail: d,
-			Fix: fmt.Sprintf("Add `- %s:%s` to the Dockup container's volumes (the same path on both sides), then `docker compose up -d`.", d, d)})
 	case err != nil:
-		c := check{ID: "checkout", Status: "ok", Title: "Checkout folder will be created", Detail: d}
-		if host.Container {
-			c.Status = "warn"
-			c.Detail = d + ": Dockup runs in a container, so a folder that is not mounted is lost when the container is recreated, and compose cannot use it."
-			c.Fix = fmt.Sprintf("Mount it at the same path: add `- %s:%s` to the Dockup container's volumes, or pick a folder under a path already mounted (such as /opt/stacks).", d, d)
-		}
-		add(c)
+		add(check{ID: "checkout", Status: "ok", Title: "Checkout folder will be created", Detail: d})
 	case !fi.IsDir():
 		add(check{ID: "checkout", Status: "fail", Title: "The checkout folder is a file", Detail: d, Fix: "Choose a folder path."})
 	case isDirOrFile(filepath.Join(d, ".git", runner.OwnerFile)):

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -252,6 +251,13 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 			return "", errors.New("branch not found on remote")
 		}
 		m.begin("checkout")
+		if j.CheckoutDir != "" {
+			// in a container, a folder that is not mounted is the container's own,
+			// not the server's: fail now rather than clone where nobody can see it
+			if err := CheckoutOnHost(dir); err != nil {
+				return "", err
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
 			return "", err
 		}
@@ -463,7 +469,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 
 	if j.HealthURL != "" && (j.Action == "deploy" || j.Action == "rollback" || j.Action == "restart") {
 		m.begin("health")
-		if err := health(ctx, j.HealthURL, j.HealthSecs, m); err != nil {
+		if err := r.health(ctx, j, env, m); err != nil {
 			return commit, err
 		}
 	}
@@ -634,34 +640,6 @@ func short(c string) string {
 		return c[:8]
 	}
 	return c
-}
-
-func health(ctx context.Context, url string, secs int, m *masker) error {
-	if secs <= 0 {
-		secs = 60
-	}
-	m.log(fmt.Sprintf("==> health check %s (up to %ds)", url, secs))
-	deadline := time.Now().Add(time.Duration(secs) * time.Second)
-	cl := &http.Client{Timeout: 5 * time.Second}
-	for {
-		resp, err := cl.Get(url)
-		if err == nil {
-			io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-			resp.Body.Close()
-			if resp.StatusCode < 400 {
-				m.log(fmt.Sprintf("health OK (%d)", resp.StatusCode))
-				return nil
-			}
-		}
-		if time.Now().After(deadline) {
-			return errors.New("health check timed out")
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
 }
 
 // dockerCmd returns the docker compose invocation (plugin preferred).
