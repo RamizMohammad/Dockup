@@ -221,6 +221,7 @@ func buildEnv(params map[string]string) []string {
 
 // Run executes the job, streaming console lines to logf.
 func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result) {
+	defer r.holdScaler(j)()
 	if dir := jobFolder(j); NeedsHelper(dir) {
 		return r.runInHelper(ctx, j, dir, logf)
 	}
@@ -245,7 +246,6 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 			m.end("success")
 		}
 	}()
-	defer r.holdScaler(j)()
 	commit, err := r.run(ctx, j, m, &res.Changes)
 	res.Commit = commit
 	if err != nil {

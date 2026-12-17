@@ -220,8 +220,11 @@ func ScaleStatuses() []ScaleStatus {
 // holdScaler pauses a project's watcher while one of its jobs runs, so it
 // never starts or stops containers under compose. The returned func resumes
 // it, unless the job turned autoscaling off.
+//
+// A job helper skips this: the Dockup process that started it holds and
+// resumes the watcher, from the same state file in the shared data folder.
 func (r *Runner) holdScaler(j Job) func() {
-	if j.CheckOnly || j.ProjectID == "" {
+	if j.CheckOnly || j.ProjectID == "" || os.Getenv(helperEnv) != "" {
 		return func() {}
 	}
 	if _, ok := r.readScale(j.ProjectID); !ok {
