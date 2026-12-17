@@ -40,8 +40,11 @@ directory there, for example `DOCKUP_DATA_DIR=/Users/you/dockup/data` and `DOCKU
 
 ## Alerts
 
-Build alerts are set per project under **Retention & Alerts** in the project editor. Add a channel, enter its keys,
-pick the events (success, failed, health, recovered, cancelled) and press **Send test**.
+Alert keys are saved once on the **Credentials** page, as many as you need of each kind, each with a name and a
+**Send test** button. Then, per project under **Retention & Alerts**, pick a service, choose one or more of its saved
+credentials from the dropdown, pick the events (success, failed, health, recovered, cancelled) and press
+**Send test**. A credential used by a project cannot be deleted. Keys typed into project alerts before this change
+are moved into credentials when the hub starts; channels with the same keys share one credential.
 
 - **Telegram**: bot token and one or more chat IDs.
 - **Discord**: one or more webhook URLs.

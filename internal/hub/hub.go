@@ -105,6 +105,7 @@ func (h *Hub) bootstrap() {
 		}
 		local.Hostname, local.OS, local.Docker, local.Version = host, osn, dv, h.cfg.Version
 		local.LastSeen = time.Now()
+		h.migrateAlerts(s)
 		if len(s.Users) == 0 && h.cfg.AdminUser != "" && h.cfg.AdminPass != "" {
 			s.Users = append(s.Users, &store.User{ID: store.NewID(), Login: h.cfg.AdminUser, Name: h.cfg.AdminUser,
 				Provider: "local", Role: "admin", PassHash: hashPassword(h.cfg.AdminPass), CreatedAt: time.Now()})

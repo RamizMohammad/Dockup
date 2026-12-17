@@ -399,6 +399,95 @@ function upgradeSelect(sel) {
   sel.after(btn);
   sync();
 }
+// multiPick is the custom dropdown for picking several items. items are
+// { v, t, sub }; picked is the array of chosen values, changed in place.
+function multiPick(items, picked, onChange, o) {
+  o = o || {};
+  const id = 'dd' + (++ddSeq);
+  const label = h('span', { class: 'dd-label' });
+  const btn = h('button', { type: 'button', class: 'dd-btn inp', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-list' }, label, icon('down', 'dd-chev'));
+  const sync = () => {
+    const names = items.filter((x) => picked.includes(x.v)).map((x) => x.t);
+    label.textContent = names.length ? names.join(', ') : (o.placeholder || 'Choose');
+    label.classList.toggle('ph', !names.length);
+  };
+  const rows = () => items.map((x) => ({ x })).concat(o.add ? [{ add: true }] : []);
+  const act = (r) => {
+    if (r.add) { ddClose(); o.add.run(); return; }
+    const i = picked.indexOf(r.x.v);
+    if (i >= 0) picked.splice(i, 1); else if (picked.length < (o.max || 10)) picked.push(r.x.v);
+    sync(); onChange(picked);
+    if (ddOpen && ddOpen.btn === btn) ddOpen.render();
+  };
+  const open = () => {
+    ddClose();
+    const menu = h('div', { class: 'dd-menu dd-multi', id: id + '-list', role: 'listbox', 'aria-multiselectable': 'true', tabindex: '-1' });
+    let active = 0;
+    const ob = { btn, menu };
+    const mark = () => {
+      menu.querySelectorAll('.dd-opt').forEach((el) => el.classList.toggle('act', el.id === id + '-o' + active));
+      const el = menu.querySelector('#' + id + '-o' + active);
+      btn.setAttribute('aria-activedescendant', el ? el.id : '');
+    };
+    ob.render = () => {
+      clear(menu);
+      if (!items.length) menu.append(h('div', { class: 'dd-empty' }, o.empty || 'Nothing saved yet'));
+      rows().forEach((r, i) => {
+        const on = !r.add && picked.includes(r.x.v);
+        menu.append(h('div', { class: 'dd-opt' + (r.add ? ' dd-add' : '') + (on ? ' on' : ''), role: 'option', id: id + '-o' + i, 'aria-selected': r.add ? null : on ? 'true' : 'false',
+          onpointermove: () => { if (active !== i) { active = i; mark(); } }, onclick: () => act(r) },
+        r.add ? icon('plus') : h('span', { class: 'dd-box' }, on ? icon('check') : null),
+        h('span', { class: 'dd-opt-t' }, r.add ? o.add.label : r.x.t, !r.add && r.x.sub ? h('small', {}, r.x.sub) : null)));
+      });
+      mark();
+    };
+    ob.move = (d) => { const n = rows().length; if (n) { active = d === 'home' ? 0 : d === 'end' ? n - 1 : (active + d + n) % n; mark(); } };
+    ob.pick = () => { const r = rows()[active]; if (r) act(r); };
+    ob.type = () => {};
+    ob.place = () => {
+      if (!btn.isConnected) { ddClose(); return; }
+      const r = btn.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+      const below = vh - r.bottom - 8, above = r.top - 8;
+      const want = Math.min(menu.scrollHeight + 2, 320);
+      const up = below < Math.min(want, 180) && above > below;
+      const maxH = Math.max(120, Math.min(320, up ? above : below));
+      menu.style.maxHeight = maxH + 'px';
+      const w = Math.min(Math.max(r.width, 220), vw - 16);
+      menu.style.minWidth = w + 'px';
+      menu.style.maxWidth = Math.max(w, Math.min(460, vw - 16)) + 'px';
+      menu.style.left = Math.max(8, Math.min(r.left, vw - menu.offsetWidth - 8)) + 'px';
+      menu.style.top = (up ? Math.max(8, r.top - Math.min(want, maxH) - 4) : r.bottom + 4) + 'px';
+      menu.classList.toggle('up', up);
+    };
+    ob.outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) ddClose(); };
+    ddOpen = ob;
+    ob.render();
+    document.body.append(menu);
+    ob.place();
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('open');
+    document.addEventListener('pointerdown', ob.outside, true);
+    window.addEventListener('resize', ob.place);
+    window.addEventListener('scroll', ob.place, true);
+  };
+  btn.addEventListener('click', () => { if (ddOpen && ddOpen.btn === btn) ddClose(); else open(); });
+  btn.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (!(ddOpen && ddOpen.btn === btn)) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') { e.preventDefault(); open(); }
+      return;
+    }
+    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); ddClose(true); }
+    else if (k === 'Tab') ddClose();
+    else if (k === 'ArrowDown') { e.preventDefault(); ddOpen.move(1); }
+    else if (k === 'ArrowUp') { e.preventDefault(); ddOpen.move(-1); }
+    else if (k === 'Home') { e.preventDefault(); ddOpen.move('home'); }
+    else if (k === 'End') { e.preventDefault(); ddOpen.move('end'); }
+    else if (k === 'Enter' || k === ' ') { e.preventDefault(); ddOpen.pick(); }
+  });
+  sync();
+  return btn;
+}
 function upgradeSelects(root) {
   if (root.tagName === 'SELECT') upgradeSelect(root);
   else if (root.querySelectorAll) root.querySelectorAll('select').forEach(upgradeSelect);
@@ -1934,12 +2023,7 @@ const SEC_ABOUT = {
 const secAbout = (sid) => SEC_ABOUT[sid] ? h('div', { class: 'ed-about' }, h('span', { class: 'ed-about-ic' }, icon('info')),
   h('div', { class: 'ed-about-t' }, h('div', {}, h('b', {}, 'What it controls'), h('span', {}, SEC_ABOUT[sid][0])), h('div', {}, h('b', {}, 'When to use it'), h('span', {}, SEC_ABOUT[sid][1])))) : null;
 function alertInputOf(a) {
-  const x = Object.assign({}, a, { events: (a.events || []).slice(), chatIds: (a.chatIds || []).slice(), channels: (a.channels || []).slice(),
-    email: a.email ? Object.assign({}, a.email, { to: (a.email.to || []).slice() }) : null, secret: null });
-  if (x.kind === 'telegram' && !x.chatIds.length) x.chatIds.push('');
-  if (x.kind === 'slack' && !x.channels.length) x.channels.push('');
-  if (x.email && !x.email.to.length) x.email.to.push('');
-  return x;
+  return { id: a.id || '', kind: a.kind, name: a.name || '', enabled: !!a.enabled, events: (a.events || []).slice(), credIds: (a.credIds || []).slice() };
 }
 function projectInput(p) {
   return { name: p.name || '', desc: p.desc || '', folder: p.folder || '', serverId: p.serverId,
@@ -2072,8 +2156,9 @@ async function pageEdit(id) {
 
   // --- source
   const srcBody = h('div', { class: 'stack' });
+  const gitCreds = () => creds.filter((c) => !isNotify(c.kind));
   const credSel = () => h('select', { class: 'inp', onchange: (e) => { f.source.credentialId = e.target.value; markDirty(); } },
-    h('option', { value: '' }, 'None (public repository)'), creds.map((c) => h('option', { value: c.id, selected: c.id === f.source.credentialId }, c.name + ' (' + (c.kind === 'ssh-key' ? 'SSH key' : 'access token') + ')')));
+    h('option', { value: '' }, 'None (public repository)'), gitCreds().map((c) => h('option', { value: c.id, selected: c.id === f.source.credentialId }, c.name + ' (' + (c.kind === 'ssh-key' ? 'SSH key' : 'access token') + ')')));
   const drawSrc = () => {
     clear(srcBody);
     srcBody.append(h('div', { class: 'seg' },
@@ -2092,7 +2177,7 @@ async function pageEdit(id) {
           h('span', { class: 'hint' }, 'Do not put tokens in the URL: add a credential instead.')),
         h('label', { class: 'f' }, 'Branch', inp('source.branch', { mono: true, placeholder: 'main' })),
         h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' })),
-        h('label', { class: 'f full' }, 'Git credential', credSel(), creds.length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))),
+        h('label', { class: 'f full' }, 'Git credential', credSel(), gitCreds().length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))),
         checkoutField());
     } else {
       srcBody.append(h('label', { class: 'f' }, req('Compose directory or file on the server'), inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
@@ -2279,101 +2364,31 @@ async function pageEdit(id) {
   const notifySel = h('select', { class: 'inp', onchange: () => { f.notifyOn = notifySel.value; markDirty(); } },
     [['always', 'Every build'], ['failure', 'Failures only'], ['change', 'When the status changes']].map(([v, l]) => h('option', { value: v, selected: f.notifyOn === v }, l)));
   const alertSlot = h('div', { class: 'al-list' });
-  const newAlert = (kind) => alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered'],
-    email: kind === 'email' ? { mode: 'app', provider: 'gmail', host: '', port: 0, security: 'starttls', username: '', from: '', to: [] } : null });
-  const freshKeys = (a) => ({ botToken: '', webhooks: a.kind === 'discord' || a.kind === 'slack' ? [''] : [], password: '' });
-  // a list of inputs with add / remove (chat IDs, webhooks, recipients)
-  const multi = (arr, ph, o) => {
-    o = o || {};
-    const box = h('div', { class: 'al-multi' });
-    const draw = () => {
-      clear(box);
-      arr.forEach((v, i) => {
-        const el = h('input', { class: 'inp' + (o.mono ? ' mono' : ''), type: o.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', value: v, placeholder: ph,
-          oninput: (e) => { arr[i] = e.target.value; markDirty(); } });
-        box.append(h('div', { class: 'al-mrow' }, el, arr.length > 1 ? h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { arr.splice(i, 1); markDirty(); draw(); } }, icon('x')) : null));
-      });
-      if (arr.length < (o.max || 10)) box.append(h('button', { type: 'button', class: 'btn xs ghost al-more', onclick: () => { arr.push(''); markDirty(); draw(); box.querySelectorAll('input')[arr.length - 1].focus(); } }, icon('plus'), arr.length ? (o.more || 'Add another') : (o.first || 'Add')));
-    };
-    draw();
-    return box;
-  };
-  const secretInp = (obj, key, ph) => {
-    const el = h('input', { class: 'inp mono', type: 'password', autocomplete: 'new-password', spellcheck: 'false', value: obj[key] || '', placeholder: ph, oninput: (e) => { obj[key] = e.target.value; markDirty(); } });
-    const eye = h('button', { type: 'button', class: 'icon-btn', title: 'Show / hide', onclick: () => { el.type = el.type === 'password' ? 'text' : 'password'; clear(eye).append(icon(el.type === 'password' ? 'eye' : 'eyeoff')); } }, icon('eye'));
-    return h('div', { class: 'al-mrow' }, el, eye);
+  const kindCreds = (k) => creds.filter((c) => c.kind === k);
+  const newAlert = (kind) => {
+    const ks = kindCreds(kind);
+    return alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered'], credIds: ks.length === 1 ? [ks[0].id] : [] });
   };
   const fl = (label, input, hint, cls) => h('label', { class: 'f' + (cls ? ' ' + cls : '') }, label, input, hint ? h('span', { class: 'hint' }, hint) : null);
   const fd = (label, input, hint, cls) => h('div', { class: 'f' + (cls ? ' ' + cls : '') }, h('span', {}, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
-  // saved keys stay on the hub: show what is saved, or the fields for new ones
-  const keysBox = (a, build) => {
-    const box = h('div', { class: 'al-keys' });
-    const draw = () => {
-      clear(box);
-      if (!a.secret) {
-        box.append(h('div', { class: 'al-saved' }, icon('lock'), h('span', { class: 'grow' }, h('b', {}, 'Keys saved'), ' · ' + (a.hint || 'encrypted on the hub')),
-          h('button', { type: 'button', class: 'btn xs', onclick: () => { a.secret = freshKeys(a); markDirty(); draw(); } }, icon('edit'), 'Replace')));
-        return;
-      }
-      box.append(build(a.secret));
-      if (a.hint) box.append(h('div', {}, h('button', { type: 'button', class: 'btn xs ghost', onclick: () => { a.secret = null; markDirty(); draw(); } }, icon('left'), 'Keep the saved keys')));
-    };
-    draw();
-    return box;
-  };
-  const alertBody = (a) => {
-    if (a.kind === 'telegram') return h('div', { class: 'fgrid' },
-      fd(req('Bot token'), keysBox(a, (sec) => secretInp(sec, 'botToken', '123456789:AAH…')), 'From @BotFather → /newbot. Add the bot to the group or channel first.', 'full'),
-      fd(req('Chat IDs'), multi(a.chatIds, '-1001234567890 or @channelname', { mono: true, max: 20, more: 'Add chat' }),
-        'A user, group or channel ID. For a forum topic: chat_id:topic_id. Send the bot a message, then open getUpdates to read the ID.', 'full'));
-    if (a.kind === 'discord') return h('div', { class: 'fgrid' },
-      fd(req('Webhook URLs'), keysBox(a, (sec) => multi(sec.webhooks, 'https://discord.com/api/webhooks/…', { mono: true, secret: true, more: 'Add webhook' })),
-        'Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. One per channel.', 'full'));
-    if (a.kind === 'slack') return h('div', { class: 'fgrid' },
-      fd('Incoming webhooks and bot token', keysBox(a, (sec) => h('div', { class: 'stack', style: { gap: '10px' } },
-        fd('Incoming webhook URLs', multi(sec.webhooks, 'https://hooks.slack.com/services/…', { mono: true, secret: true, more: 'Add webhook', first: 'Add webhook' }), 'Each webhook posts to the channel it was made for.'),
-        fd(h('span', {}, 'Bot token ', h('span', { class: 'hint' }, '(optional)')), secretInp(sec, 'botToken', 'xoxb-…'), 'With chat:write scope; posts to the channels below.'))),
-        'Use webhooks, a bot token, or both.', 'full'),
-      fd(h('span', {}, 'Channels for the bot ', h('span', { class: 'hint' }, '(bot token only)')), multi(a.channels, '#deploys or C0123456789', { mono: true, more: 'Add channel', first: 'Add channel' }),
-        'Invite the bot to each channel first.', 'full'));
-    // email
-    const e = a.email;
-    const mode = h('div', { class: 'seg' },
-      h('button', { type: 'button', class: e.mode === 'app' ? 'on' : '', onclick: () => { e.mode = 'app'; markDirty(); drawAlerts(); } }, icon('key'), 'App password'),
-      h('button', { type: 'button', class: e.mode === 'smtp' ? 'on' : '', onclick: () => { e.mode = 'smtp'; if (!e.port) e.port = 587; markDirty(); drawAlerts(); } }, icon('server'), 'SMTP host'));
-    const txt = (k, ph, attrs) => h('input', Object.assign({ class: 'inp' + (attrs && attrs.mono === false ? '' : ' mono'), value: e[k] || '', placeholder: ph, spellcheck: 'false', oninput: (ev) => { e[k] = attrs && attrs.type === 'number' ? (parseInt(ev.target.value, 10) || 0) : ev.target.value.trim(); markDirty(); } }, attrs && attrs.type ? { type: attrs.type, min: '1', max: '65535' } : {}));
-    const pw = (hint) => fd(e.mode === 'app' ? req('App password') : 'Password', keysBox(a, (sec) => secretInp(sec, 'password', e.mode === 'app' ? 'xxxx xxxx xxxx xxxx' : 'SMTP password')), hint);
-    const to = fd(req('Send to'), multi(e.to, 'team@example.com', { more: 'Add recipient', max: 20 }), 'One address per line.', 'full');
-    if (e.mode === 'app') {
-      const prov = MAIL_PROVIDERS.find((x) => x[0] === e.provider) || MAIL_PROVIDERS[0];
-      const sel = h('select', { class: 'inp', onchange: () => { e.provider = sel.value; markDirty(); drawAlerts(); } }, MAIL_PROVIDERS.map((x) => h('option', { value: x[0], selected: x[0] === prov[0] }, x[1])));
-      return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
-        fl('Provider', sel, prov[2]),
-        fl(req('Email address'), txt('username', 'you@gmail.com', { mono: false }), 'You sign in with it, and alerts come from it.'),
-        pw(prov[3]),
-        fl(h('span', {}, 'From ', h('span', { class: 'hint' }, '(optional)')), txt('from', 'same as the email address', { mono: false }), 'Only if your provider lets you send as an alias.'),
-        to));
-    }
-    const sec = h('select', { class: 'inp', onchange: () => { e.security = sec.value; e.port = { starttls: 587, tls: 465, none: 25 }[sec.value]; markDirty(); drawAlerts(); } },
-      [['starttls', 'STARTTLS (usually 587)'], ['tls', 'TLS / SSL (usually 465)'], ['none', 'None (no sign-in)']].map(([v, l]) => h('option', { value: v, selected: e.security === v }, l)));
-    return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
-      fl(req('SMTP host'), txt('host', 'smtp.example.com')),
-      fl('Port', txt('port', '587', { type: 'number' })),
-      fl('Security', sec),
-      fl(h('span', {}, 'Username ', h('span', { class: 'hint' }, '(empty: no sign-in)')), txt('username', 'alerts@example.com')),
-      pw('Needed when a username is set.'),
-      fl(req('From address'), txt('from', 'dockup@example.com', { mono: false })),
-      to));
-  };
+  // a new credential made from here is picked for the channel at once
+  const addCred = (a) => credModal({ kind: a.kind, fixed: true, onSaved: async (id) => {
+    try { creds = await api('GET', '/api/credentials'); } catch (e) { fail(e); }
+    if (id && !a.credIds.includes(id)) a.credIds.push(id);
+    markDirty(); drawAlerts();
+  } });
   const alertCard = (a, i) => {
     const K = ALERT_KINDS[a.kind] || { t: a.kind, ic: 'alert' };
+    const ks = kindCreds(a.kind);
+    const picked = () => ks.filter((c) => a.credIds.includes(c.id)).map((c) => c.name);
+    const sub = h('span', {}, picked().join(', ') || 'No credential picked');
     const status = h('div', { class: 'al-status' });
     const testBtn = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
       testBtn.disabled = true;
       clear(status).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending a test…'));
       try {
         await api('POST', '/api/projects/alerts/test', { projectId: p ? p.id : '', name: f.name, alert: a });
-        clear(status).append(h('span', { class: 'okc' }, icon('check'), ' Test sent. Check ' + K.t + '.'));
+        clear(status).append(h('span', { class: 'okc' }, icon('check'), ' Test sent to ' + picked().join(', ') + '.'));
         toast('Test alert sent');
       } catch (e) { clear(status).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); }
       finally { testBtn.disabled = false; }
@@ -2383,13 +2398,20 @@ async function pageEdit(id) {
     const evs = h('div', { class: 'al-events' }, ALERT_EVENTS.map(([k, l]) => h('label', { class: 'al-ev' },
       h('input', { type: 'checkbox', checked: a.events.includes(k), onchange: (ev) => { a.events = ev.target.checked ? a.events.concat(k) : a.events.filter((x) => x !== k); markDirty(); } }), h('span', {}, l))));
     const name = h('input', { class: 'inp', value: a.name || '', maxlength: '60', placeholder: K.t + ' alert', oninput: (ev) => { a.name = ev.target.value; markDirty(); } });
+    const pick = ks.length
+      ? fd(req('Send with'), multiPick(ks.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), a.credIds,
+        () => { sub.textContent = picked().join(', ') || 'No credential picked'; markDirty(); },
+        { placeholder: 'Pick saved ' + K.t + ' credentials', add: { label: 'Add a new ' + K.t + ' credential', run: () => addCred(a) } }),
+      h('span', {}, 'Saved ', h('a', { href: '#/credentials' }, 'credentials'), '. Pick one or more; each one gets the alert.'), 'full')
+      : h('div', { class: 'al-nocred full' }, icon('key'), h('span', { class: 'grow' }, 'No ' + K.t + ' credential saved yet. Add one here or on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page.'),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => addCred(a) }, icon('plus'), 'Add ' + K.t + ' credential'));
     card.append(
       h('div', { class: 'al-head' }, h('span', { class: 'al-ic k-' + a.kind }, icon(K.ic)),
-        h('div', { class: 'al-head-t' }, h('b', {}, a.name || K.t), h('span', {}, a.secret ? (a.hint ? 'New keys, saved when you save' : 'Not saved yet') : a.hint || 'Keys saved')),
+        h('div', { class: 'al-head-t' }, h('b', {}, a.name || K.t), sub),
         h('label', { class: 'al-on', title: 'Send alerts from this channel' }, en, h('span', {}, 'Active')),
         testBtn,
         h('button', { type: 'button', class: 'icon-btn', title: 'Remove channel', onclick: () => { f.alerts.splice(i, 1); markDirty(); drawAlerts(); } }, icon('trash'))),
-      h('div', { class: 'al-body' }, alertBody(a),
+      h('div', { class: 'al-body' }, h('div', { class: 'fgrid' }, pick),
         h('div', { class: 'fgrid' }, fl(h('span', {}, 'Label ', h('span', { class: 'hint' }, '(optional)')), name, 'Shown in this list and in errors.'),
           fd('Send on', evs, 'Health check failed needs a health URL under Build Steps.')),
         status));
@@ -2402,7 +2424,7 @@ async function pageEdit(id) {
   };
   drawAlerts();
   const addTiles = h('div', { class: 'al-add' }, Object.entries(ALERT_KINDS).map(([k, K]) => h('button', { type: 'button', class: 'al-tile', onclick: () => {
-    f.alerts.push(Object.assign(newAlert(k), { secret: freshKeys({ kind: k }) })); markDirty(); drawAlerts();
+    f.alerts.push(newAlert(k)); markDirty(); drawAlerts();
     const last = alertSlot.lastElementChild; if (last) { last.classList.add('al-new'); last.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); const i0 = last.querySelector('input'); if (i0) i0.focus({ preventScroll: true }); }
   } }, h('span', { class: 'al-ic k-' + k }, icon(K.ic)), h('span', { class: 'al-tile-t' }, h('b', {}, K.t), h('span', {}, K.d)), h('span', { class: 'al-plus' }, icon('plus')))));
   const generic = h('details', { class: 'al-card al-generic', open: f.notifyUrls.length ? true : null },
@@ -2414,7 +2436,7 @@ async function pageEdit(id) {
   const alerts = section('alerts', 'Retention & Alerts', 'History size and where build alerts go.',
     h('div', { class: 'fgrid' }, fl('Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' }), 'Older builds and their logs are removed. Empty keeps 50.')),
     h('div', {}, h('div', { class: 'ed-subh' }, 'Alert channels'),
-      h('div', { class: 'hint al-lead' }, 'Pick a service, enter only its keys, choose the events and press Send test. Keys are stored encrypted on the hub and never shown again.'),
+      h('div', { class: 'hint al-lead' }, 'Pick a service, then the saved credentials it sends with and the events, and press Send test. Keys live on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page, encrypted on the hub.'),
       addTiles),
     alertSlot,
     generic);
@@ -2805,63 +2827,234 @@ function railPage(items, opts) {
   return { el, open, refresh };
 }
 
-// ---------- credentials: one card each, filtered by kind and use ----------
+// ---------- credentials: git access and alert channels ----------
+// Notification credentials hold a Telegram bot, Discord or Slack webhooks, or
+// an email account. Project alerts pick them from a dropdown.
+const CRED_KINDS = {
+  'git-token': { t: 'Access token', ic: 'key', d: 'A read-only token for HTTPS repositories (GitHub, GitLab, Gitea…).' },
+  'ssh-key': { t: 'SSH key', ic: 'lock', d: 'A read-only deploy key for git@ repository URLs.' },
+  telegram: { t: 'Telegram', ic: 'telegram', d: 'A bot token and the chats it posts to.' },
+  discord: { t: 'Discord', ic: 'chat', d: 'One or more channel webhooks.' },
+  slack: { t: 'Slack', ic: 'hash', d: 'Incoming webhooks or a bot token.' },
+  email: { t: 'Email', ic: 'mail', d: 'An app password or your own SMTP host.' },
+};
+const isNotify = (k) => !!ALERT_KINDS[k];
+const credIc = (k, big) => isNotify(k) ? h('span', { class: 'al-ic k-' + k + (big ? ' big' : '') }, icon(CRED_KINDS[k].ic))
+  : h('span', { class: 'cr-ic ' + (k === 'ssh-key' ? 'ssh' : 'tok') }, icon(k === 'ssh-key' ? 'lock' : 'key'));
+// credSummary says where a notification credential sends.
+function credSummary(c) {
+  const n = c.notify || {}, many = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+  if (c.kind === 'telegram') return (n.chatIds || []).length ? many(n.chatIds.length, 'chat') + ': ' + n.chatIds.join(', ') : '';
+  if (c.kind === 'slack') return (n.channels || []).length ? 'bot posts to ' + n.channels.join(', ') : 'incoming webhooks';
+  if (c.kind === 'discord') return 'channel webhooks';
+  if (c.kind === 'email') return n.email && (n.email.to || []).length ? 'to ' + n.email.to.join(', ') : '';
+  return '';
+}
+const nfReq = (t) => h('span', {}, t, h('span', { class: 'req', title: 'Required' }, ' *'));
+const nfL = (label, input, hint, cls) => h('label', { class: 'f' + (cls ? ' ' + cls : '') }, label, input, hint ? h('span', { class: 'hint' }, hint) : null);
+const nfD = (label, input, hint, cls) => h('div', { class: 'f' + (cls ? ' ' + cls : '') }, h('span', {}, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+const nfFreshKeys = (kind) => ({ botToken: '', webhooks: kind === 'discord' || kind === 'slack' ? [''] : [], password: '' });
+// a list of inputs with add / remove (chat IDs, webhooks, recipients)
+function nfMulti(arr, ph, o) {
+  o = o || {};
+  const box = h('div', { class: 'al-multi' });
+  const draw = () => {
+    clear(box);
+    arr.forEach((v, i) => {
+      const el = h('input', { class: 'inp' + (o.mono ? ' mono' : ''), type: o.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', value: v, placeholder: ph,
+        oninput: (e) => { arr[i] = e.target.value; } });
+      box.append(h('div', { class: 'al-mrow' }, el, arr.length > 1 ? h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { arr.splice(i, 1); draw(); } }, icon('x')) : null));
+    });
+    if (arr.length < (o.max || 10)) box.append(h('button', { type: 'button', class: 'btn xs ghost al-more', onclick: () => { arr.push(''); draw(); box.querySelectorAll('input')[arr.length - 1].focus(); } }, icon('plus'), arr.length ? (o.more || 'Add another') : (o.first || 'Add')));
+  };
+  draw();
+  return box;
+}
+function nfSecret(obj, key, ph) {
+  const el = h('input', { class: 'inp mono', type: 'password', autocomplete: 'new-password', spellcheck: 'false', value: obj[key] || '', placeholder: ph, oninput: (e) => { obj[key] = e.target.value; } });
+  const eye = h('button', { type: 'button', class: 'icon-btn', title: 'Show / hide', onclick: () => { el.type = el.type === 'password' ? 'text' : 'password'; clear(eye).append(icon(el.type === 'password' ? 'eye' : 'eyeoff')); } }, icon('eye'));
+  return h('div', { class: 'al-mrow' }, el, eye);
+}
+// saved keys stay on the hub: show that they are saved, or the fields for new ones
+function nfKeys(d, build) {
+  const box = h('div', { class: 'al-keys' });
+  const draw = () => {
+    clear(box);
+    if (!d.keys) {
+      box.append(h('div', { class: 'al-saved' }, icon('lock'), h('span', { class: 'grow' }, h('b', {}, 'Keys saved'), ' · ' + (d.hint || 'encrypted on the hub')),
+        h('button', { type: 'button', class: 'btn xs', onclick: () => { d.keys = nfFreshKeys(d.kind); draw(); } }, icon('edit'), 'Replace')));
+      return;
+    }
+    box.append(build(d.keys));
+    if (d.id) box.append(h('div', {}, h('button', { type: 'button', class: 'btn xs ghost', onclick: () => { d.keys = null; draw(); } }, icon('left'), 'Keep the saved keys')));
+  };
+  draw();
+  return box;
+}
+function notifyDraft(kind, cur) {
+  const n = (cur && cur.notify) || {};
+  const d = { id: cur ? cur.id : '', kind, hint: cur ? cur.hint : '', keys: cur ? null : nfFreshKeys(kind),
+    chatIds: (n.chatIds || []).slice(), channels: (n.channels || []).slice(),
+    email: n.email ? Object.assign({}, n.email, { to: (n.email.to || []).slice() }) : { mode: 'app', provider: 'gmail', host: '', port: 0, security: 'starttls', username: '', from: '', to: [] } };
+  if (!d.chatIds.length) d.chatIds.push('');
+  if (!d.channels.length) d.channels.push('');
+  if (!d.email.to.length) d.email.to.push('');
+  return d;
+}
+const notifyPayload = (name, d) => ({ id: d.id, name, kind: d.kind, keys: d.keys,
+  notify: { chatIds: d.kind === 'telegram' ? d.chatIds : [], channels: d.kind === 'slack' ? d.channels : [], email: d.kind === 'email' ? d.email : null } });
+// notifyForm is where a notification credential sends, and its keys.
+function notifyForm(d) {
+  const box = h('div', { class: 'stack' });
+  const body = () => {
+    if (d.kind === 'telegram') return h('div', { class: 'fgrid' },
+      nfD(nfReq('Bot token'), nfKeys(d, (sec) => nfSecret(sec, 'botToken', '123456789:AAH…')), 'From @BotFather → /newbot. Add the bot to the group or channel first.', 'full'),
+      nfD(nfReq('Chat IDs'), nfMulti(d.chatIds, '-1001234567890 or @channelname', { mono: true, max: 20, more: 'Add chat' }),
+        'A user, group or channel ID. For a forum topic: chat_id:topic_id. Send the bot a message, then open getUpdates to read the ID.', 'full'));
+    if (d.kind === 'discord') return h('div', { class: 'fgrid' },
+      nfD(nfReq('Webhook URLs'), nfKeys(d, (sec) => nfMulti(sec.webhooks, 'https://discord.com/api/webhooks/…', { mono: true, secret: true, more: 'Add webhook' })),
+        'Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. One per channel.', 'full'));
+    if (d.kind === 'slack') return h('div', { class: 'fgrid' },
+      nfD('Incoming webhooks and bot token', nfKeys(d, (sec) => h('div', { class: 'stack', style: { gap: '10px' } },
+        nfD('Incoming webhook URLs', nfMulti(sec.webhooks, 'https://hooks.slack.com/services/…', { mono: true, secret: true, more: 'Add webhook', first: 'Add webhook' }), 'Each webhook posts to the channel it was made for.'),
+        nfD(h('span', {}, 'Bot token ', h('span', { class: 'hint' }, '(optional)')), nfSecret(sec, 'botToken', 'xoxb-…'), 'With chat:write scope; posts to the channels below.'))),
+        'Use webhooks, a bot token, or both.', 'full'),
+      nfD(h('span', {}, 'Channels for the bot ', h('span', { class: 'hint' }, '(bot token only)')), nfMulti(d.channels, '#deploys or C0123456789', { mono: true, more: 'Add channel', first: 'Add channel' }),
+        'Invite the bot to each channel first.', 'full'));
+    const e = d.email;
+    const mode = h('div', { class: 'seg' },
+      h('button', { type: 'button', class: e.mode === 'app' ? 'on' : '', onclick: () => { e.mode = 'app'; draw(); } }, icon('key'), 'App password'),
+      h('button', { type: 'button', class: e.mode === 'smtp' ? 'on' : '', onclick: () => { e.mode = 'smtp'; if (!e.port) e.port = 587; draw(); } }, icon('server'), 'SMTP host'));
+    const txt = (k, ph, attrs) => h('input', Object.assign({ class: 'inp' + (attrs && attrs.mono === false ? '' : ' mono'), value: e[k] || '', placeholder: ph, spellcheck: 'false',
+      oninput: (ev) => { e[k] = attrs && attrs.type === 'number' ? (parseInt(ev.target.value, 10) || 0) : ev.target.value.trim(); } }, attrs && attrs.type ? { type: attrs.type, min: '1', max: '65535' } : {}));
+    const pw = (hint) => nfD(e.mode === 'app' ? nfReq('App password') : 'Password', nfKeys(d, (sec) => nfSecret(sec, 'password', e.mode === 'app' ? 'xxxx xxxx xxxx xxxx' : 'SMTP password')), hint);
+    const to = nfD(nfReq('Send to'), nfMulti(e.to, 'team@example.com', { more: 'Add recipient', max: 20 }), 'One address per line.', 'full');
+    if (e.mode === 'app') {
+      const prov = MAIL_PROVIDERS.find((x) => x[0] === e.provider) || MAIL_PROVIDERS[0];
+      const sel = h('select', { class: 'inp', onchange: () => { e.provider = sel.value; draw(); } }, MAIL_PROVIDERS.map((x) => h('option', { value: x[0], selected: x[0] === prov[0] }, x[1])));
+      return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+        nfL('Provider', sel, prov[2]),
+        nfL(nfReq('Email address'), txt('username', 'you@gmail.com', { mono: false }), 'You sign in with it, and alerts come from it.'),
+        pw(prov[3]),
+        nfL(h('span', {}, 'From ', h('span', { class: 'hint' }, '(optional)')), txt('from', 'same as the email address', { mono: false }), 'Only if your provider lets you send as an alias.'),
+        to));
+    }
+    const sec = h('select', { class: 'inp', onchange: () => { e.security = sec.value; e.port = { starttls: 587, tls: 465, none: 25 }[sec.value]; draw(); } },
+      [['starttls', 'STARTTLS (usually 587)'], ['tls', 'TLS / SSL (usually 465)'], ['none', 'None (no sign-in)']].map(([v, l]) => h('option', { value: v, selected: e.security === v }, l)));
+    return h('div', { class: 'stack' }, mode, h('div', { class: 'fgrid' },
+      nfL(nfReq('SMTP host'), txt('host', 'smtp.example.com')),
+      nfL('Port', txt('port', '587', { type: 'number' })),
+      nfL('Security', sec),
+      nfL(h('span', {}, 'Username ', h('span', { class: 'hint' }, '(empty: no sign-in)')), txt('username', 'alerts@example.com')),
+      pw('Needed when a username is set.'),
+      nfL(nfReq('From address'), txt('from', 'dockup@example.com', { mono: false })),
+      to));
+  };
+  const draw = () => clear(box).append(body());
+  draw();
+  return box;
+}
+// credModal adds or edits a credential. o: { kind, cur, fixed, onSaved }
+function credModal(o) {
+  o = o || {};
+  const cur = o.cur || null;
+  let kind = cur ? cur.kind : (o.kind || 'git-token');
+  const drafts = {};
+  const draft = (k) => drafts[k] || (drafts[k] = notifyDraft(k, cur && cur.kind === k ? cur : null));
+  const name = h('input', { class: 'inp', value: cur ? cur.name : '', maxlength: '60', autocomplete: 'off' });
+  const secret = h('textarea', { class: 'inp mono', rows: '5', spellcheck: 'false', autocomplete: 'off' });
+  const seg = cur || o.fixed ? null : h('div', { class: 'seg cr-kinds' });
+  const form = h('div', { class: 'stack' });
+  const payload = () => isNotify(kind) ? notifyPayload(name.value.trim(), draft(kind)) : { name: name.value.trim(), kind, secret: secret.value };
+  const testRow = () => {
+    const st = h('span', { class: 'al-status' });
+    const b = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      b.disabled = true;
+      clear(st).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending a test…'));
+      try { await api('POST', '/api/credentials/test', payload()); clear(st).append(h('span', { class: 'okc' }, icon('check'), ' Test sent. Check ' + CRED_KINDS[kind].t + '.')); }
+      catch (e) { clear(st).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); }
+      finally { b.disabled = false; }
+    } }, icon('send'), 'Send test');
+    return h('div', { class: 'cr-test' }, b, st);
+  };
+  const draw = () => {
+    if (seg) clear(seg).append(Object.entries(CRED_KINDS).map(([k, K]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { kind = k; draw(); } }, icon(K.ic), K.t)));
+    name.placeholder = { 'git-token': 'github-deploy-token', 'ssh-key': 'github-deploy-key', telegram: 'Ops Telegram bot', discord: 'Team Discord', slack: 'Deploys on Slack', email: 'Team email' }[kind];
+    clear(form);
+    if (isNotify(kind)) { form.append(notifyForm(draft(kind)), testRow()); return; }
+    secret.placeholder = cur ? 'Leave empty to keep the saved secret' : kind === 'ssh-key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…' : 'ghp_… / glpat-…';
+    form.append(nfL(cur ? 'New secret' : nfReq('Secret'), secret), h('div', { class: 'hint' }, kind === 'ssh-key'
+      ? 'Use a read-only deploy key. Host keys are trusted on first use (accept-new).'
+      : 'Sent as HTTP basic auth to the repository host only. Use a read-only, fine-grained token.'));
+  };
+  draw();
+  const K0 = CRED_KINDS[kind];
+  modal({ wide: true, title: cur ? 'Edit ' + cur.name : o.fixed ? 'Add ' + K0.t + ' credential' : 'Add credential',
+    sub: 'Encrypted at rest with AES-256-GCM. Secrets are never shown again.',
+    body: [nfL(nfReq('Name'), name, 'Shown in lists and in the project alert dropdown.'), seg ? nfD('Type', seg) : null, form],
+    actions: [{ label: 'Cancel', run: () => true }, { label: cur ? 'Save changes' : 'Save credential', kind: 'primary', run: async () => {
+      const p = payload();
+      if (!p.name) throw new Error('Enter a name');
+      let id = cur ? cur.id : '';
+      if (cur) await api('PUT', '/api/credentials/' + cur.id, p);
+      else id = (await api('POST', '/api/credentials', p)).id;
+      toast(cur ? 'Credential updated' : 'Credential saved');
+      if (o.onSaved) o.onSaved(id); else route();
+    } }] });
+}
 let credFilter = 'all';
 async function pageCredentials() {
   const main = shell('credentials'); if (adminOnly(main)) return;
   const list = await api('GET', '/api/credentials').catch((e) => { fail(e); return []; });
-  const add = (kind0) => {
-    let kind = kind0 || 'git-token';
-    const name = h('input', { class: 'inp', placeholder: 'github-deploy-key' });
-    const secret = h('textarea', { class: 'inp', rows: '5', spellcheck: 'false', autocomplete: 'off' });
-    const seg = h('div', { class: 'seg' });
-    const hint = h('div', { class: 'hint' });
-    const drawSeg = () => {
-      clear(seg).append([['git-token', 'Access token (HTTPS)'], ['ssh-key', 'SSH private key']].map(([k, l]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { kind = k; drawSeg(); } }, l)));
-      secret.placeholder = kind === 'ssh-key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…' : 'ghp_… / glpat-…';
-      hint.textContent = kind === 'ssh-key' ? 'Use a read-only deploy key. Host keys are trusted on first use (accept-new).' : 'Sent as HTTP basic auth to the repository host only. Use a read-only, fine-grained token.';
-    };
-    drawSeg();
-    modal({ title: 'Add credential', sub: 'Encrypted at rest with AES-256-GCM. The secret is never shown again.', body: [h('label', { class: 'f' }, 'Name', name), h('div', { class: 'f' }, 'Type', seg), h('label', { class: 'f' }, 'Secret', secret), hint],
-      actions: [{ label: 'Cancel', run: () => true }, { label: 'Save credential', kind: 'primary', run: async () => { await api('POST', '/api/credentials', { name: name.value.trim(), kind, secret: secret.value }); toast('Credential saved'); route(); } }] });
-  };
+  const add = (kind) => credModal({ kind });
   const used = (c) => (c.projects || []).length > 0;
-  const tokens = list.filter((c) => c.kind !== 'ssh-key').length, keys = list.length - tokens, unused = list.filter((c) => !used(c)).length;
-  const stale = list.filter((c) => used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5).length;
-  main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Git Credentials', { sub: 'Encrypted secrets for checking out private repositories. Never shown again after saving.',
+  const idle = (c) => used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5;
+  const gitN = list.filter((c) => !isNotify(c.kind)).length, alertN = list.length - gitN, unused = list.filter((c) => !used(c)).length, stale = list.filter(idle).length;
+  main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Credentials', { sub: 'Encrypted secrets for private repositories and for build alerts. Never shown again after saving.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: () => add() }, icon('plus'), 'Add credential')] }));
   if (!list.length) {
-    main.append(h('div', { class: 'cr-empty' },
-      h('button', { type: 'button', class: 'cr-new big', onclick: () => add('git-token') }, h('span', { class: 'cr-ic' }, icon('key')), h('b', {}, 'Access token'), h('span', {}, 'A read-only, fine-grained token for HTTPS repositories (GitHub, GitLab, Gitea…).')),
-      h('button', { type: 'button', class: 'cr-new big', onclick: () => add('ssh-key') }, h('span', { class: 'cr-ic' }, icon('lock')), h('b', {}, 'SSH deploy key'), h('span', {}, 'A read-only deploy key for git@ repository URLs.'))),
-    h('div', { class: 'hint', style: { marginTop: '12px' } }, 'Public repositories need no credential. With the GitHub App connected (System Settings), GitHub repositories need none either.'));
+    main.append(h('div', { class: 'cr-empty' }, Object.entries(CRED_KINDS).map(([k, K]) =>
+      h('button', { type: 'button', class: 'cr-new big', onclick: () => add(k) }, credIc(k, true), h('b', {}, K.t), h('span', {}, K.d)))),
+    h('div', { class: 'hint', style: { marginTop: '12px' } }, 'Public repositories need no credential, and with the GitHub App connected (System Settings) GitHub repositories need none either. Alert credentials are picked under a project’s Retention & Alerts.'));
     return;
   }
   main.append(h('div', { class: 'grid g4' },
-    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: tokens + ' token' + (tokens === 1 ? '' : 's') + ' · ' + keys + ' SSH key' + (keys === 1 ? '' : 's') }),
+    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' }),
     kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
     kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
     kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
-  const F = [['all', 'All', null, list.length], ['token', 'Access tokens', 'key', tokens], ['ssh', 'SSH keys', 'lock', keys], ['unused', 'Unused', 'alert', unused]];
-  const draw = () => {
-    clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
-    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'token' && c.kind !== 'ssh-key') || (credFilter === 'ssh' && c.kind === 'ssh-key') || (credFilter === 'unused' && !used(c)));
-    clear(grid).append(rows.map((c) => {
-      const ssh = c.kind === 'ssh-key', idle = used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5;
-      return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
-        h('div', { class: 'cr-top' }, h('span', { class: 'cr-ic ' + (ssh ? 'ssh' : 'tok') }, icon(ssh ? 'lock' : 'key')),
-          h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip' }, c.name), h('span', { class: 'cr-kind' }, ssh ? 'SSH private key' : 'Access token (HTTPS)')),
-          used(c) ? (idle ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
-        h('div', { class: 'cr-fp m', title: 'Fingerprint' }, c.hint || 'no fingerprint'),
-        h('div', { class: 'cr-uses' }, used(c) ? c.projects.map((n) => h('span', { class: 'tag' }, icon('folder'), n)) : h('span', { class: 'faint' }, 'No project uses it')),
-        h('div', { class: 'cr-foot' }, h('span', { class: 'm mute', title: c.usedBy || '' }, isZero(c.used) ? 'never used' : 'used ' + ago(c.used) + (c.usedBy ? ' · ' + c.usedBy : '')),
-          h('span', { class: 'm faint', title: fmtDate(c.created) }, '· added ' + ago(c.created)),
+  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['unused', 'Unused', 'alert', unused]];
+  const test = async (c, btn) => {
+    btn.disabled = true;
+    try { await api('POST', '/api/credentials/test', { id: c.id, name: c.name, kind: c.kind, notify: c.notify, keys: null }); toast('Test sent to ' + c.name); }
+    catch (e) { fail(e); } finally { btn.disabled = false; }
+  };
+  const card = (c) => {
+    const K = CRED_KINDS[c.kind] || { t: c.kind }, nt = isNotify(c.kind);
+    const fp = nt ? [credSummary(c), c.hint].filter(Boolean).join(' · ') : c.hint;
+    const tb = nt ? h('button', { type: 'button', class: 'icon-btn', title: 'Send a test', onclick: () => test(c, tb) }, icon('send')) : null;
+    return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
+      h('div', { class: 'cr-top' }, credIc(c.kind),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip' }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : K.t + ' alerts')),
+        used(c) ? (idle(c) ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
+      h('div', { class: 'cr-fp' + (nt ? '' : ' m'), title: fp || '' }, fp || 'no fingerprint'),
+      h('div', { class: 'cr-uses' }, used(c) ? c.projects.map((n) => h('span', { class: 'tag' }, icon('folder'), n)) : h('span', { class: 'faint' }, 'No project uses it')),
+      h('div', { class: 'cr-foot' }, h('span', { class: 'm mute', title: c.usedBy || '' }, isZero(c.used) ? (nt ? 'nothing sent yet' : 'never used') : (nt ? 'sent ' : 'used ') + ago(c.used) + (c.usedBy ? ' · ' + c.usedBy : '')),
+        h('span', { class: 'm faint', title: fmtDate(c.created) }, '· added ' + ago(c.created)),
+        h('span', { class: 'cr-acts' }, tb,
+          h('button', { type: 'button', class: 'icon-btn', title: 'Edit', onclick: () => credModal({ cur: c }) }, icon('edit')),
           h('button', { class: 'btn xs danger', type: 'button', title: used(c) ? 'Switch its projects to another credential first' : '', onclick: async () => {
             if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + c.projects.join(', ') + '. Switch those projects to another credential first.' : 'No project uses it.', { danger: true, ok: 'Delete' }))) return;
             try { await api('DELETE', '/api/credentials/' + c.id); toast('Credential deleted'); route(); } catch (e) { fail(e); }
-          } }, icon('trash'), 'Delete')));
-    }), credFilter === 'all' ? h('button', { type: 'button', class: 'cr-new', onclick: () => add() }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'), h('span', {}, 'Token or SSH key')) : null);
+          } }, icon('trash'), 'Delete'))));
+  };
+  const draw = () => {
+    clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
+    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'unused' && !used(c)));
+    clear(grid).append(rows.map(card), credFilter === 'all' || credFilter === 'git' || credFilter === 'alerts'
+      ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
+        h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : 'Git access or an alert channel')) : null);
     if (!rows.length) grid.append(h('div', { class: 'faint' }, 'Nothing here.'));
   };
   draw();
@@ -3932,7 +4125,7 @@ const GUIDE = [
       ['**Stop / Down**', 'Stop keeps the containers; Down removes them (volumes are kept).'],
     ]),
     dList([
-      '**Notifications**: Retention & Alerts → add a Telegram, Discord, Slack or email channel, enter its keys, pick the events and press Send test. Any other JSON endpoint goes under Generic webhooks.',
+      '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
       '**History**: keep 50 builds per project by default; older logs are removed.',

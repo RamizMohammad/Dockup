@@ -59,7 +59,9 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/servers/{id}", h.auth("admin", h.deleteServer))
 	m.HandleFunc("GET /api/credentials", h.auth("admin", h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
+	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
 	m.HandleFunc("DELETE /api/credentials/{id}", h.auth("admin", h.deleteCred))
+	m.HandleFunc("POST /api/credentials/test", h.auth("admin", h.testCred))
 
 	m.HandleFunc("GET /api/projects", h.auth("viewer", h.listProjects))
 	m.HandleFunc("POST /api/projects", h.auth("admin", h.saveProject))
@@ -476,34 +478,148 @@ func (h *Hub) listCreds(w http.ResponseWriter, r *http.Request, u *store.User) {
 	out := []map[string]any{}
 	h.db.View(func(s *store.State) {
 		for _, c := range s.Credentials {
-			var used []string
-			for _, p := range s.Projects {
-				if p.Source.CredentialID == c.ID {
-					used = append(used, p.Name)
-				}
-			}
 			out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "created": c.Created, "hint": c.Hint,
-				"used": c.Used, "usedBy": c.UsedBy, "projects": used})
+				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "notify": notifyView(c)})
 		}
 	})
 	writeJSON(w, 200, out)
 }
 
+// credUsers names the projects that check out with a credential or send
+// alerts with it.
+func credUsers(s *store.State, c *store.Credential) []string {
+	var used []string
+	for _, p := range s.Projects {
+		hit := p.Source.CredentialID == c.ID
+		for _, a := range p.Alerts {
+			for _, id := range a.CredIDs {
+				hit = hit || id == c.ID
+			}
+		}
+		if hit {
+			used = append(used, p.Name)
+		}
+	}
+	return used
+}
+
+var gitKinds = map[string]bool{"git-token": true, "ssh-key": true, "secret-text": true}
+
+// fillCred checks the input and fills the kind specific part of c: the
+// sealed secret, its hint and, for notification credentials, where it sends.
+// For an update prev is the saved credential and an empty secret keeps it.
+func (h *Hub) fillCred(b credInput, c, prev *store.Credential) error {
+	c.Name = strings.TrimSpace(b.Name)
+	if c.Name == "" || len(c.Name) > 60 {
+		return errors.New("a name of up to 60 characters is required")
+	}
+	switch {
+	case store.NotifyKinds[b.Kind]:
+		a, sec, err := h.notifyCred(b, prev)
+		if err != nil {
+			return err
+		}
+		raw, _ := json.Marshal(sec)
+		c.Enc, c.Hint = h.db.Seal(string(raw)), alertHint(a, sec)
+		c.Notify = &store.Notify{ChatIDs: a.ChatIDs, Channels: a.Channels, Email: a.Email}
+	case b.Kind == "git-token" || b.Kind == "ssh-key":
+		if b.Secret == "" && prev != nil {
+			return nil
+		}
+		if b.Secret == "" {
+			return errors.New("enter the secret")
+		}
+		if b.Kind == "ssh-key" && !strings.Contains(b.Secret, "PRIVATE KEY") {
+			return errors.New("that does not look like a private key (expected -----BEGIN ... PRIVATE KEY-----)")
+		}
+		c.Enc, c.Hint = h.db.Seal(b.Secret), credHint(b.Kind, b.Secret)
+	default:
+		return errors.New("kind must be git-token, ssh-key, telegram, discord, slack or email")
+	}
+	return nil
+}
+
+func nameTaken(s *store.State, id, kind, name string) bool {
+	for _, c := range s.Credentials {
+		if c.ID != id && c.Kind == kind && strings.EqualFold(c.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Hub) createCred(w http.ResponseWriter, r *http.Request, u *store.User) {
-	var b struct{ Name, Kind, Secret string }
-	if readJSON(r, &b) != nil || b.Name == "" || b.Secret == "" || (b.Kind != "git-token" && b.Kind != "ssh-key") {
-		fail(w, 400, "name, kind (git-token|ssh-key) and secret required")
+	var b credInput
+	if readJSON(r, &b) != nil {
+		fail(w, 400, "bad request")
 		return
 	}
-	if b.Kind == "ssh-key" && !strings.Contains(b.Secret, "PRIVATE KEY") {
-		fail(w, 400, "that does not look like a private key (expected -----BEGIN ... PRIVATE KEY-----)")
+	c := &store.Credential{ID: store.NewID(), Kind: b.Kind, Created: time.Now()}
+	if err := h.fillCred(b, c, nil); err != nil {
+		fail(w, 400, err.Error())
 		return
 	}
-	c := &store.Credential{ID: store.NewID(), Name: strings.TrimSpace(b.Name), Kind: b.Kind, Enc: h.db.Seal(b.Secret),
-		Hint: credHint(b.Kind, b.Secret), Created: time.Now()}
-	h.db.Update(func(s *store.State) { s.Credentials = append(s.Credentials, c) })
-	h.audit(r, u.Login, "credential.create", b.Name)
+	var err error
+	h.db.Update(func(s *store.State) {
+		if nameTaken(s, "", c.Kind, c.Name) {
+			err = fmt.Errorf("a credential named %s already exists", c.Name)
+			return
+		}
+		s.Credentials = append(s.Credentials, c)
+	})
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	h.audit(r, u.Login, "credential.create", c.Name)
 	writeJSON(w, 200, map[string]string{"id": c.ID})
+}
+
+// updateCred renames a credential or replaces its secret. Notification
+// credentials can change where they send too; keys nil keeps the saved ones.
+func (h *Hub) updateCred(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id := r.PathValue("id")
+	var b credInput
+	if readJSON(r, &b) != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	var prev *store.Credential
+	h.db.View(func(s *store.State) {
+		if c := credByID(s, id); c != nil {
+			cc := *c
+			prev = &cc
+		}
+	})
+	if prev == nil {
+		fail(w, 404, "credential not found")
+		return
+	}
+	b.Kind = prev.Kind // a credential keeps its kind
+	next := *prev
+	if err := h.fillCred(b, &next, prev); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	var err error
+	h.db.Update(func(s *store.State) {
+		c := credByID(s, id)
+		if c == nil {
+			err = errors.New("credential not found")
+			return
+		}
+		if nameTaken(s, id, c.Kind, next.Name) {
+			err = fmt.Errorf("a credential named %s already exists", next.Name)
+			return
+		}
+		c.Name, c.Enc, c.Hint, c.Notify = next.Name, next.Enc, next.Hint, next.Notify
+	})
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	h.audit(r, u.Login, "credential.update", next.Name)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // credHint is a non-secret identifier for a credential: a SHA-256 digest
@@ -532,9 +648,9 @@ func (h *Hub) deleteCred(w http.ResponseWriter, r *http.Request, u *store.User) 
 	id := r.PathValue("id")
 	var err error
 	h.db.Update(func(s *store.State) {
-		for _, p := range s.Projects {
-			if p.Source.CredentialID == id {
-				err = errors.New("credential is used by project " + p.Name)
+		if c := credByID(s, id); c != nil {
+			if used := credUsers(s, c); len(used) > 0 {
+				err = errors.New("credential is used by project " + strings.Join(used, ", "))
 				return
 			}
 		}
@@ -881,7 +997,13 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 				return
 			}
 		}
-		alerts, aerr := h.resolveAlerts(in.Alerts, p.Alerts)
+		if cid := in.Source.CredentialID; cid != "" && in.Source.Installation == 0 {
+			if c := credByID(s, cid); c == nil || !gitKinds[c.Kind] {
+				err = errors.New("pick a git credential: an access token or an SSH key")
+				return
+			}
+		}
+		alerts, aerr := resolveAlerts(s, in.Alerts)
 		if aerr != nil {
 			err = aerr
 			return

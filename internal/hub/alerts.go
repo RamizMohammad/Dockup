@@ -49,11 +49,13 @@ var (
 	reSlackHook = regexp.MustCompile(`^https://hooks\.slack\.com/(services|triggers|workflows)/[A-Za-z0-9_/-]+$`)
 )
 
-// alertInput is a channel as the editor sends it. Secret nil keeps the saved keys.
+// alertInput is a project alert as the editor sends it: a kind, the events
+// and the saved notification credentials it sends with.
 type alertInput struct {
 	store.Alert
-	Secret *store.AlertSecret `json:"secret"`
 }
+
+var kindLabel = map[string]string{"telegram": "Telegram", "discord": "Discord", "slack": "Slack", "email": "Email"}
 
 func cleanList(in []string) []string {
 	out := []string{}
@@ -76,8 +78,8 @@ func validEmail(v string) bool {
 	return err == nil && a.Address == v
 }
 
-// shapeAlerts checks what can be checked without the keys. It runs for the
-// pre-deploy check too.
+// shapeAlerts checks project alerts. It runs for the pre-deploy check too,
+// so it does not look up the credentials: resolveAlerts does.
 func shapeAlerts(in []alertInput) error {
 	if len(in) > 20 {
 		return errors.New("at most 20 alert channels")
@@ -85,7 +87,7 @@ func shapeAlerts(in []alertInput) error {
 	ids := map[string]bool{}
 	for i := range in {
 		a := &in[i]
-		a.SecretEnc, a.Hint = "", ""
+		a.ChatIDs, a.Channels, a.Email, a.SecretEnc, a.Hint = nil, nil, nil, "", ""
 		a.Name = strings.TrimSpace(a.Name)
 		if a.ID == "" || !store.ValidID(a.ID) {
 			a.ID = store.NewID()
@@ -96,6 +98,9 @@ func shapeAlerts(in []alertInput) error {
 		ids[a.ID] = true
 		if len(a.Name) > 60 {
 			return errors.New("alert channel names are limited to 60 characters")
+		}
+		if !store.NotifyKinds[a.Kind] {
+			return errors.New("alert channel kind must be telegram, discord, slack or email")
 		}
 		label := alertLabel(a.Alert)
 		ev := cleanList(a.Events)
@@ -108,43 +113,57 @@ func shapeAlerts(in []alertInput) error {
 		if a.Enabled && len(ev) == 0 {
 			return fmt.Errorf("%s: choose at least one event", label)
 		}
-		a.ChatIDs, a.Channels = cleanList(a.ChatIDs), cleanList(a.Channels)
-		switch a.Kind {
-		case "telegram":
-			a.Channels, a.Email = nil, nil
-			if len(a.ChatIDs) == 0 || len(a.ChatIDs) > 20 {
-				return fmt.Errorf("%s: add 1 to 20 chat IDs", label)
-			}
-			for _, c := range a.ChatIDs {
-				if !reTgChat.MatchString(c) {
-					return fmt.Errorf("%s: chat ID %q should be a number such as -1001234567890, or @channelname", label, c)
-				}
-			}
-		case "discord":
-			a.ChatIDs, a.Channels, a.Email = nil, nil, nil
-		case "slack":
-			a.ChatIDs, a.Email = nil, nil
-			if len(a.Channels) > 10 {
-				return fmt.Errorf("%s: at most 10 channels", label)
-			}
-			for _, c := range a.Channels {
-				if !reSlackCh.MatchString(c) {
-					return fmt.Errorf("%s: channel %q should look like #deploys or C0123456789", label, c)
-				}
-			}
-		case "email":
-			a.ChatIDs, a.Channels = nil, nil
-			if err := shapeEmail(a); err != nil {
-				return fmt.Errorf("%s: %w", label, err)
-			}
-		default:
-			return fmt.Errorf("alert channel kind must be telegram, discord, slack or email")
+		a.CredIDs = cleanList(a.CredIDs)
+		if len(a.CredIDs) > 10 {
+			return fmt.Errorf("%s: pick at most 10 credentials", label)
+		}
+		if a.Enabled && len(a.CredIDs) == 0 {
+			return fmt.Errorf("%s: pick a saved %s credential to send with", label, kindLabel[a.Kind])
 		}
 	}
 	return nil
 }
 
-func shapeEmail(a *alertInput) error {
+// shapeNotify checks where a notification credential sends: chat IDs, Slack
+// channels or the email settings.
+func shapeNotify(a *store.Alert) error {
+	label := alertLabel(*a)
+	a.ChatIDs, a.Channels = cleanList(a.ChatIDs), cleanList(a.Channels)
+	switch a.Kind {
+	case "telegram":
+		a.Channels, a.Email = nil, nil
+		if len(a.ChatIDs) == 0 || len(a.ChatIDs) > 20 {
+			return fmt.Errorf("%s: add 1 to 20 chat IDs", label)
+		}
+		for _, c := range a.ChatIDs {
+			if !reTgChat.MatchString(c) {
+				return fmt.Errorf("%s: chat ID %q should be a number such as -1001234567890, or @channelname", label, c)
+			}
+		}
+	case "discord":
+		a.ChatIDs, a.Channels, a.Email = nil, nil, nil
+	case "slack":
+		a.ChatIDs, a.Email = nil, nil
+		if len(a.Channels) > 10 {
+			return fmt.Errorf("%s: at most 10 channels", label)
+		}
+		for _, c := range a.Channels {
+			if !reSlackCh.MatchString(c) {
+				return fmt.Errorf("%s: channel %q should look like #deploys or C0123456789", label, c)
+			}
+		}
+	case "email":
+		a.ChatIDs, a.Channels = nil, nil
+		if err := shapeEmail(a); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+	default:
+		return errors.New("kind must be telegram, discord, slack or email")
+	}
+	return nil
+}
+
+func shapeEmail(a *store.Alert) error {
 	if a.Email == nil {
 		return errors.New("email settings missing")
 	}
@@ -207,7 +226,7 @@ func alertLabel(a store.Alert) string {
 	if a.Name != "" {
 		return a.Name
 	}
-	return map[string]string{"telegram": "Telegram", "discord": "Discord", "slack": "Slack", "email": "Email"}[a.Kind] + " alert"
+	return kindLabel[a.Kind] + " alert"
 }
 
 // checkSecret validates the keys of a channel whose shape is valid.
@@ -308,67 +327,166 @@ func (h *Hub) openAlert(a store.Alert) (store.AlertSecret, error) {
 	return s, err
 }
 
-// resolveAlerts turns editor input into stored channels: new keys are checked
-// and sealed, missing keys come from the channel saved under the same ID.
-func (h *Hub) resolveAlerts(in []alertInput, old []store.Alert) ([]store.Alert, error) {
+// resolveAlerts checks that each alert's credentials exist and are of its
+// kind. It runs inside the store's write lock.
+func resolveAlerts(s *store.State, in []alertInput) ([]store.Alert, error) {
 	var out []store.Alert
 	for _, a := range in {
-		var sec store.AlertSecret
-		if a.Secret != nil {
-			sec = *a.Secret
-		} else {
-			var prev *store.Alert
-			for i := range old {
-				if old[i].ID == a.ID && old[i].Kind == a.Kind {
-					prev = &old[i]
-				}
+		for _, id := range a.CredIDs {
+			c := credByID(s, id)
+			if c == nil {
+				return nil, fmt.Errorf("%s: a picked credential no longer exists", alertLabel(a.Alert))
 			}
-			if prev == nil || prev.SecretEnc == "" {
-				if a.Kind == "email" {
-					sec = store.AlertSecret{}
-				} else {
-					return nil, fmt.Errorf("%s: enter the keys", alertLabel(a.Alert))
-				}
-			} else {
-				s, err := h.openAlert(*prev)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", alertLabel(a.Alert), err)
-				}
-				sec = s
+			if c.Kind != a.Kind {
+				return nil, fmt.Errorf("%s: %s is not a %s credential", alertLabel(a.Alert), c.Name, kindLabel[a.Kind])
 			}
 		}
-		if err := checkSecret(a.Alert, &sec); err != nil {
-			return nil, err
-		}
-		st := a.Alert
-		raw, _ := json.Marshal(sec)
-		st.SecretEnc = h.db.Seal(string(raw))
-		st.Hint = alertHint(st, sec)
-		out = append(out, st)
+		out = append(out, a.Alert)
 	}
 	return out, nil
+}
+
+func credByID(s *store.State, id string) *store.Credential {
+	for _, c := range s.Credentials {
+		if c.ID == id {
+			return c
+		}
+	}
+	return nil
+}
+
+// credTarget is a notification credential as a channel sendAlert can use.
+func credTarget(c *store.Credential) store.Alert {
+	a := store.Alert{ID: c.ID, Kind: c.Kind, Name: c.Name, SecretEnc: c.Enc, Hint: c.Hint}
+	if n := c.Notify; n != nil {
+		a.ChatIDs = append([]string{}, n.ChatIDs...)
+		a.Channels = append([]string{}, n.Channels...)
+		if n.Email != nil {
+			e := *n.Email
+			e.To = append([]string{}, e.To...)
+			a.Email = &e
+		}
+	}
+	return a
+}
+
+// notifyView is the non-secret part of a notification credential for the UI.
+func notifyView(c *store.Credential) *store.Notify {
+	if !store.NotifyKinds[c.Kind] {
+		return nil
+	}
+	t := credTarget(c)
+	return &store.Notify{ChatIDs: t.ChatIDs, Channels: t.Channels, Email: t.Email}
 }
 
 // alertView is what the UI gets: no keys; non-admins see only kind and events.
 func alertView(in []store.Alert, admin bool) []store.Alert {
 	out := []store.Alert{}
 	for _, a := range in {
-		a.SecretEnc = ""
+		a.SecretEnc, a.Hint, a.ChatIDs, a.Channels, a.Email = "", "", nil, nil, nil
 		a.Events = append([]string{}, a.Events...)
 		if admin {
-			a.ChatIDs = append([]string{}, a.ChatIDs...)
-			a.Channels = append([]string{}, a.Channels...)
-			if a.Email != nil {
-				e := *a.Email
-				e.To = append([]string{}, e.To...)
-				a.Email = &e
-			}
+			a.CredIDs = append([]string{}, a.CredIDs...)
 		} else {
-			a.ChatIDs, a.Channels, a.Email, a.Hint = nil, nil, nil, ""
+			a.CredIDs = nil
 		}
 		out = append(out, a)
 	}
 	return out
+}
+
+// credInput is a credential as the Credentials page sends it. Keys nil keeps
+// the saved keys of a notification credential.
+type credInput struct {
+	ID     string             `json:"id"`
+	Name   string             `json:"name"`
+	Kind   string             `json:"kind"`
+	Secret string             `json:"secret"` // git-token, ssh-key
+	Notify *store.Notify      `json:"notify"`
+	Keys   *store.AlertSecret `json:"keys"`
+}
+
+// notifyCred checks a notification credential and returns it as a channel
+// with its keys: the new ones, or the ones saved in prev.
+func (h *Hub) notifyCred(in credInput, prev *store.Credential) (store.Alert, store.AlertSecret, error) {
+	var sec store.AlertSecret
+	a := store.Alert{Kind: in.Kind, Name: strings.TrimSpace(in.Name)}
+	if in.Notify != nil {
+		a.ChatIDs, a.Channels = in.Notify.ChatIDs, in.Notify.Channels
+		if in.Notify.Email != nil {
+			e := *in.Notify.Email
+			a.Email = &e
+		}
+	}
+	if err := shapeNotify(&a); err != nil {
+		return a, sec, err
+	}
+	switch {
+	case in.Keys != nil:
+		sec = *in.Keys
+	case prev != nil && prev.Kind == in.Kind:
+		a.SecretEnc = prev.Enc
+		s, err := h.openAlert(a)
+		if err != nil {
+			return a, sec, fmt.Errorf("%s: %w", alertLabel(a), err)
+		}
+		sec = s
+	case in.Kind != "email":
+		return a, sec, fmt.Errorf("%s: enter the keys", alertLabel(a))
+	}
+	if err := checkSecret(a, &sec); err != nil {
+		return a, sec, err
+	}
+	a.SecretEnc = ""
+	return a, sec, nil
+}
+
+// migrateAlerts moves keys typed into project alerts, from before alerts
+// used saved credentials, into notification credentials. Channels with the
+// same keys and targets share one credential. It runs inside the write lock.
+func (h *Hub) migrateAlerts(s *store.State) {
+	seen := map[string]string{}
+	names := map[string]bool{}
+	for _, c := range s.Credentials {
+		names[strings.ToLower(c.Kind+"/"+c.Name)] = true
+	}
+	for _, p := range s.Projects {
+		for i := range p.Alerts {
+			a := &p.Alerts[i]
+			if len(a.CredIDs) > 0 || (a.SecretEnc == "" && a.Email == nil && len(a.ChatIDs) == 0) {
+				continue
+			}
+			sec, err := h.openAlert(*a)
+			if err != nil {
+				log.Printf("alert %s of %s: keys not moved to credentials: %v", alertLabel(*a), p.Name, err)
+				continue
+			}
+			raw, _ := json.Marshal(sec)
+			n := store.Notify{ChatIDs: a.ChatIDs, Channels: a.Channels, Email: a.Email}
+			nraw, _ := json.Marshal(n)
+			key := a.Kind + "\x00" + string(raw) + "\x00" + string(nraw)
+			id, ok := seen[key]
+			if !ok {
+				base := a.Name
+				if base == "" {
+					base = kindLabel[a.Kind]
+				}
+				name := base
+				for k := 2; names[strings.ToLower(a.Kind+"/"+name)]; k++ {
+					name = base + " " + strconv.Itoa(k)
+				}
+				names[strings.ToLower(a.Kind+"/"+name)] = true
+				c := &store.Credential{ID: store.NewID(), Name: name, Kind: a.Kind, Enc: h.db.Seal(string(raw)),
+					Hint: alertHint(*a, sec), Created: time.Now(), Notify: &n}
+				s.Credentials = append(s.Credentials, c)
+				id = c.ID
+				seen[key] = id
+				log.Printf("alert keys of %s moved to credential %q", p.Name, name)
+			}
+			a.CredIDs = []string{id}
+			a.ChatIDs, a.Channels, a.Email, a.SecretEnc, a.Hint = nil, nil, nil, "", ""
+		}
+	}
 }
 
 // ---------------- message ----------------
@@ -696,35 +814,58 @@ func buildEvents(b store.Build, prev string) map[string]bool {
 	return ev
 }
 
-// sendAlerts fires every enabled channel that asked for one of the events.
+// sendAlerts fires every enabled channel that asked for one of the events,
+// through each credential it picked.
 func (h *Hub) sendAlerts(p store.Project, b store.Build, prev string) {
 	if len(p.Alerts) == 0 {
 		return
 	}
 	ev := buildEvents(b, prev)
+	type target struct {
+		label string
+		a     store.Alert
+	}
+	var ts []target
+	sent := map[string]bool{}
+	h.db.View(func(s *store.State) {
+		for _, a := range p.Alerts {
+			hit := false
+			for _, e := range a.Events {
+				hit = hit || ev[e]
+			}
+			if !a.Enabled || !hit {
+				continue
+			}
+			for _, id := range a.CredIDs {
+				if c := credByID(s, id); c != nil && c.Kind == a.Kind && !sent[id] {
+					sent[id] = true // two channels with one credential send once
+					ts = append(ts, target{alertLabel(a) + " (" + c.Name + ")", credTarget(c)})
+				}
+			}
+		}
+	})
+	if len(ts) == 0 {
+		return
+	}
 	msg := h.buildMsg(p, b, ev)
-	for _, a := range p.Alerts {
-		if !a.Enabled {
-			continue
-		}
-		hit := false
-		for _, e := range a.Events {
-			hit = hit || ev[e]
-		}
-		if !hit {
-			continue
-		}
-		go func(a store.Alert) {
-			sec, err := h.openAlert(a)
+	for _, t := range ts {
+		go func(t target) {
+			sec, err := h.openAlert(t.a)
 			if err == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-				err = sendAlert(ctx, a, sec, msg)
+				err = sendAlert(ctx, t.a, sec, msg)
 				cancel()
 			}
 			if err != nil {
-				log.Printf("alert %s for %s #%d not sent: %v", alertLabel(a), p.Name, b.Number, err)
+				log.Printf("alert %s for %s #%d not sent: %v", t.label, p.Name, b.Number, err)
+				return
 			}
-		}(a)
+			h.db.Update(func(s *store.State) {
+				if c := credByID(s, t.a.ID); c != nil {
+					c.Used, c.UsedBy = time.Now(), fmt.Sprintf("%s #%d", p.Name, b.Number)
+				}
+			})
+		}(t)
 	}
 }
 
@@ -992,7 +1133,7 @@ func sendEmail(ctx context.Context, e store.AlertEmail, password string, m alert
 	return c.Quit()
 }
 
-// ---------------- test from the editor ----------------
+// ---------------- tests ----------------
 
 type alertTestInput struct {
 	ProjectID string     `json:"projectId"`
@@ -1000,47 +1141,37 @@ type alertTestInput struct {
 	Alert     alertInput `json:"alert"`
 }
 
+// testAlert sends a test through each credential a project alert picked.
 func (h *Hub) testAlert(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var in alertTestInput
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	keepID := in.Alert.ID
 	list := []alertInput{in.Alert}
 	list[0].Enabled = false // events are not needed for a test
 	if err := shapeAlerts(list); err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	a := list[0]
-	a.ID = keepID
-	var sec store.AlertSecret
-	if a.Secret != nil {
-		sec = *a.Secret
-	} else {
-		found := false
-		h.db.View(func(s *store.State) {
-			if p := h.projectByID(s, in.ProjectID); p != nil {
-				for _, x := range p.Alerts {
-					if x.ID == keepID && x.Kind == a.Kind {
-						a.SecretEnc, found = x.SecretEnc, true
-					}
-				}
-			}
-		})
-		if !found && a.Kind != "email" {
-			fail(w, 400, alertLabel(a.Alert)+": enter the keys")
-			return
-		}
-		s, err := h.openAlert(a.Alert)
-		if err != nil {
-			fail(w, 400, err.Error())
-			return
-		}
-		sec = s
+	a := list[0].Alert
+	if len(a.CredIDs) == 0 {
+		fail(w, 400, alertLabel(a)+": pick a saved "+kindLabel[a.Kind]+" credential first")
+		return
 	}
-	if err := checkSecret(a.Alert, &sec); err != nil {
+	var ts []store.Alert
+	var err error
+	h.db.View(func(s *store.State) {
+		for _, id := range a.CredIDs {
+			c := credByID(s, id)
+			if c == nil || c.Kind != a.Kind {
+				err = errors.New(alertLabel(a) + ": a picked credential no longer exists")
+				return
+			}
+			ts = append(ts, credTarget(c))
+		}
+	})
+	if err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
@@ -1051,23 +1182,81 @@ func (h *Hub) testAlert(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if len(name) > 80 {
 		name = name[:80]
 	}
-	m := alertMsg{Event: "test", Emoji: "🔔", Head: "Test alert for " + name, When: time.Now(),
-		Summary: "If you can read this, " + alertLabel(a.Alert) + " is set up. Real alerts look like this one, with the build's details.",
-		Fields: []alertField{{Label: "Project", Value: name}, {Label: "Channel", Value: alertLabel(a.Alert)},
-			{Label: "Events", Value: strings.Join(a.Events, ", ")}}}
-	if len(a.Events) == 0 {
-		m.Fields = m.Fields[:2]
+	names := make([]string, len(ts))
+	for i, t := range ts {
+		names[i] = t.Name
 	}
-	if h.cfg.PublicURL != "" {
-		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/"
-	}
+	m := h.testMsg("Test alert for "+name, "If you can read this, "+alertLabel(a)+" reaches you. Real alerts look like this one, with the build's details.",
+		alertField{Label: "Project", Value: name}, alertField{Label: "Sent with", Value: strings.Join(names, ", ")},
+		alertField{Label: "Events", Value: strings.Join(a.Events, ", ")})
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	err := sendAlert(ctx, a.Alert, sec, m)
+	var errs []string
+	for _, t := range ts {
+		sec, e := h.openAlert(t)
+		if e == nil {
+			e = sendAlert(ctx, t, sec, m)
+		}
+		if e != nil {
+			errs = append(errs, t.Name+": "+e.Error())
+		}
+	}
 	h.audit(r, u.Login, "project.alert.test", name+" "+a.Kind)
+	if len(errs) > 0 {
+		fail(w, 400, "Not sent. "+strings.Join(errs, "; "))
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// testCred sends a test through a notification credential from the
+// Credentials page, saved or not.
+func (h *Hub) testCred(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in credInput
+	if err := readJSON(r, &in); err != nil || !store.NotifyKinds[in.Kind] {
+		fail(w, 400, "only notification credentials can be tested")
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		in.Name = kindLabel[in.Kind]
+	}
+	var prev *store.Credential
+	if in.ID != "" {
+		h.db.View(func(s *store.State) {
+			if c := credByID(s, in.ID); c != nil {
+				cc := *c
+				prev = &cc
+			}
+		})
+	}
+	a, sec, err := h.notifyCred(in, prev)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	m := h.testMsg("Test from Dockup", "If you can read this, "+a.Name+" is set up. Project alerts sent with it look like this one, with the build's details.",
+		alertField{Label: "Credential", Value: a.Name}, alertField{Label: "Kind", Value: kindLabel[a.Kind]})
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	err = sendAlert(ctx, a, sec, m)
+	h.audit(r, u.Login, "credential.test", a.Name)
 	if err != nil {
 		fail(w, 400, "Not sent. "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (h *Hub) testMsg(head, summary string, fields ...alertField) alertMsg {
+	var fs []alertField
+	for _, f := range fields {
+		if f.Value != "" {
+			fs = append(fs, f)
+		}
+	}
+	m := alertMsg{Event: "test", Emoji: "🔔", Head: head, Summary: summary, Fields: fs, When: time.Now()}
+	if h.cfg.PublicURL != "" {
+		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/"
+	}
+	return m
 }

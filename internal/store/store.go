@@ -161,13 +161,26 @@ type Server struct {
 type Credential struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
-	Kind    string    `json:"kind"` // git-token | ssh-key | secret-text
+	Kind    string    `json:"kind"` // git-token | ssh-key | secret-text | telegram | discord | slack | email
 	Enc     string    `json:"enc"`
 	Hint    string    `json:"hint"` // non-secret fingerprint shown in the UI
 	Created time.Time `json:"created"`
 	Used    time.Time `json:"used"`
 	UsedBy  string    `json:"usedBy"` // "project #N"
+	// Notify is the non-secret part of a notification credential: where
+	// it sends. Its keys (an AlertSecret as JSON) are sealed in Enc.
+	Notify *Notify `json:"notify,omitempty"`
 }
+
+// Notify is where a notification credential sends to.
+type Notify struct {
+	ChatIDs  []string    `json:"chatIds,omitempty"`  // telegram
+	Channels []string    `json:"channels,omitempty"` // slack, with a bot token
+	Email    *AlertEmail `json:"email,omitempty"`
+}
+
+// NotifyKinds are the credential kinds a project alert can send through.
+var NotifyKinds = map[string]bool{"telegram": true, "discord": true, "slack": true, "email": true}
 
 type Source struct {
 	Kind         string `json:"kind"` // path | git
@@ -234,11 +247,14 @@ type Project struct {
 // Alert is one notification channel of a project. Keys, webhook URLs and
 // passwords live sealed in SecretEnc (JSON of AlertSecret) and never reach the UI.
 type Alert struct {
-	ID        string      `json:"id"`
-	Kind      string      `json:"kind"` // telegram | discord | slack | email
-	Name      string      `json:"name,omitempty"`
-	Enabled   bool        `json:"enabled"`
-	Events    []string    `json:"events"`             // success | failed | health | recovered | cancelled
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"` // telegram | discord | slack | email
+	Name    string   `json:"name,omitempty"`
+	Enabled bool     `json:"enabled"`
+	Events  []string `json:"events"`            // success | failed | health | recovered | cancelled
+	CredIDs []string `json:"credIds,omitempty"` // saved notification credentials of the same kind
+	// The fields below are from before alerts used saved credentials. They
+	// are moved into credentials on start and stay empty after that.
 	ChatIDs   []string    `json:"chatIds,omitempty"`  // telegram
 	Channels  []string    `json:"channels,omitempty"` // slack, with a bot token
 	Email     *AlertEmail `json:"email,omitempty"`
