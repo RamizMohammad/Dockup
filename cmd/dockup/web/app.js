@@ -1504,7 +1504,8 @@ function projectConfig(p) {
         row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
         row('Profiles', p.profiles || 'none', true), row('Build options', [p.pull ? 'pull images' : null, p.noCache ? 'no cache' : null].filter(Boolean).join(' · ') || 'default')], 'env'),
       card('shield', 'Checks & hooks', [row('Health check', p.healthUrl || 'off', true), row('Health timeout', p.healthUrl ? (p.healthSecs || 60) + 's' : '–'),
-        row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
+        row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true),
+        row('Autoscale', scaleText(p))], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
       card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
@@ -2031,7 +2032,15 @@ function projectInput(p) {
     envFile: p.envFile || '', files: (p.files || []).map((x) => Object.assign({}, x)), params: (p.params || []).map((x) => Object.assign({}, x)), profiles: p.profiles || '', preCmd: p.preCmd || '', postCmd: p.postCmd || '',
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
-    alerts: (p.alerts || []).map(alertInputOf) };
+    alerts: (p.alerts || []).map(alertInputOf),
+    scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}) };
+}
+// scaleText is the autoscaler line on the project page
+function scaleText(p) {
+  const c = p.scale || {}, s = p.scaleStatus;
+  if (!c.enabled) return 'off';
+  if (!s) return c.service + ', up to ' + (c.max || 3) + ' copies on port ' + c.publish + ' (starts on the next deploy)';
+  return s.running + ' of ' + s.max + ' ' + c.service + ' copies · CPU ' + Math.round(s.cpu) + '% · port ' + s.publish + (s.event ? ' · ' + s.event : '');
 }
 function parseEnv(text) {
   const out = [];
@@ -2333,7 +2342,16 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'Post-deploy command', inp('postCmd', { tag: 'textarea', mono: true, rows: '3', placeholder: 'docker image prune -f' })),
       h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://web:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400. Use the service or container name with its container port (http://web:3000/health), or 127.0.0.1 with the port it publishes on the server. Dockup joins the stack network for the check when it runs in Docker.')),
       h('label', { class: 'f' }, 'Health timeout (seconds)', inp('healthSecs', { type: 'number', min: '0', max: '3600', placeholder: '60' }))),
-    h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'), chk('noCache', 'Build without cache', 'docker compose build --no-cache')));
+    h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'), chk('noCache', 'Build without cache', 'docker compose build --no-cache')),
+    h('div', { class: 'ed-subh' }, 'Load balancing & autoscale (preview)'),
+    chk('scale.enabled', 'Run one service as 1 to 3 copies behind a load balancer', 'Adds a copy when its average CPU stays high and removes one after 5 quiet minutes. Works on the project’s own server only.'),
+    h('div', { class: 'fgrid' },
+      h('label', { class: 'f' }, 'Service to scale', inp('scale.service', { mono: true, placeholder: 'web' }), h('span', { class: 'hint' }, 'The compose service name. It must not set container_name or publish a host port: remove its ports: line (expose: is fine), the load balancer publishes the port instead.')),
+      h('label', { class: 'f' }, 'Port inside the container', inp('scale.port', { type: 'number', min: '1', max: '65535', placeholder: '3000' })),
+      h('label', { class: 'f' }, 'Load balancer port on the server', inp('scale.publish', { type: 'number', min: '1', max: '65535', placeholder: '8080' }), h('span', { class: 'hint' }, 'Point your domain or reverse proxy here.')),
+      h('label', { class: 'f' }, 'Most copies', inp('scale.max', { type: 'number', min: '2', max: '3', placeholder: '3' })),
+      h('label', { class: 'f' }, 'Add a copy above CPU %', inp('scale.cpuUp', { type: 'number', min: '1', max: '400', placeholder: '70' }), h('span', { class: 'hint' }, 'Average per copy, 100 = one full core, held for 30 seconds.')),
+      h('label', { class: 'f' }, 'Remove a copy below CPU %', inp('scale.cpuDown', { type: 'number', min: '1', max: '399', placeholder: '20' }))));
 
   // --- triggers
   const cronPrev = h('div', { class: 'hint' });
@@ -2459,7 +2477,8 @@ async function pageEdit(id) {
       : ((f.source.path || '').trim() || 'No path yet'),
     env: () => [f.envFile ? 'server .env' : null, envRows ? plural(envRows.filter((r) => !r.comment && r.k).length, 'variable') : p && p.hasEnv ? 'encrypted variables' : null,
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
-    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
+    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null,
+      f.scale.enabled ? 'autoscale ' + (f.scale.service || '?') + ' up to ' + (f.scale.max || 3) : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : ''),
     alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',

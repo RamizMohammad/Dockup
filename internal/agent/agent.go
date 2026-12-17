@@ -33,6 +33,7 @@ type Agent struct {
 func (a *Agent) Run(ctx context.Context) error {
 	a.cancel = map[string]context.CancelFunc{}
 	a.run = &runner.Runner{WorkDir: a.DataDir}
+	a.run.ResumeScalers()
 	a.post = &http.Client{Timeout: 20 * time.Second}
 	a.Hub = strings.TrimRight(a.Hub, "/")
 	backoff := time.Second
@@ -78,7 +79,7 @@ func (a *Agent) ping() {
 		why = err.Error()
 	}
 	cancel()
-	b, _ := json.Marshal(map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running, "selfUpdate": why})
+	b, _ := json.Marshal(map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running, "selfUpdate": why, "scale": runner.ScaleStatuses()})
 	a.do("POST", "/api/agent/ping", bytes.NewReader(b), "application/json")
 }
 

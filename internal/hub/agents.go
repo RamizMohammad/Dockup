@@ -117,6 +117,23 @@ type agentInfo struct {
 	// SelfUpdate is "" when the agent can update itself, else the reason it
 	// cannot; nil from agents older than the update feature
 	SelfUpdate *string `json:"selfUpdate"`
+	// Scale is what the agent's autoscalers last saw (nil from older agents)
+	Scale []runner.ScaleStatus `json:"scale"`
+}
+
+// scaleStatus is the latest autoscaler reading for a project: from this
+// process when the hub's own server runs it, otherwise from the agent's last
+// ping. It takes no state lock, since views are built under one.
+func (h *Hub) scaleStatus(p *store.Project) *runner.ScaleStatus {
+	h.scaleMu.Lock()
+	list := append(runner.ScaleStatuses(), h.scaleStat[p.ServerID]...)
+	h.scaleMu.Unlock()
+	for i := range list {
+		if list[i].ProjectID == p.ID {
+			return &list[i]
+		}
+	}
+	return nil
 }
 
 // touch refreshes LastSeen in memory; the state file is only rewritten when
@@ -140,6 +157,9 @@ func (h *Hub) touch(id string, in *agentInfo) {
 	}
 	if in != nil {
 		h.mu.Lock()
+		h.scaleMu.Lock()
+		h.scaleStat[id] = in.Scale
+		h.scaleMu.Unlock()
 		if in.SelfUpdate != nil {
 			h.agentUpd[id] = *in.SelfUpdate
 		} else {

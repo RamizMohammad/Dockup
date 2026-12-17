@@ -242,6 +242,19 @@ type Project struct {
 	Disabled   bool      `json:"disabled"`
 	LastCommit string    `json:"lastCommit"`
 	Created    time.Time `json:"created"`
+	Scale      *Scale    `json:"scale,omitempty"` // load balancer + autoscaling (preview)
+}
+
+// Scale is a project's opt-in load balancer and autoscaling (preview): one
+// service runs as 1 to Max copies behind a small proxy on its server.
+type Scale struct {
+	Enabled bool   `json:"enabled"`
+	Service string `json:"service"` // compose service to replicate
+	Port    int    `json:"port"`    // port it listens on inside its container
+	Publish int    `json:"publish"` // host port of the load balancer
+	Max     int    `json:"max"`     // 2 or 3
+	CPUUp   int    `json:"cpuUp"`   // average CPU % that adds a copy (default 70)
+	CPUDown int    `json:"cpuDown"` // average CPU % that removes one (default 20)
 }
 
 // Alert is one notification channel of a project. Keys, webhook URLs and

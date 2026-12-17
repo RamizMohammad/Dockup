@@ -678,6 +678,8 @@ type projectView struct {
 	HasEnv     bool   `json:"hasEnv"`
 	Webhook    string `json:"webhook,omitempty"`
 	WebhookURL string `json:"webhookUrl,omitempty"`
+	// ScaleStatus is what the autoscaler on the project's server last saw
+	ScaleStatus *runner.ScaleStatus `json:"scaleStatus,omitempty"`
 }
 
 // view is what a user may see of a project. Only admins (who can edit it)
@@ -689,6 +691,9 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.Webhook = ""
 	v.Project.Params = append([]store.Param{}, p.Params...)
 	v.Project.Alerts = alertView(p.Alerts, u.Role == "admin")
+	if p.Scale != nil && p.Scale.Enabled {
+		v.ScaleStatus = h.scaleStatus(p)
+	}
 	if u.Role == "admin" {
 		v.Webhook = p.Webhook
 		v.WebhookURL = h.baseURL(r) + "/hooks/" + p.ID
@@ -782,6 +787,30 @@ type projectInput struct {
 	Pull         bool          `json:"pull"`
 	Disabled     bool          `json:"disabled"`
 	RegenWebhook bool          `json:"regenWebhook"`
+	Scale        *store.Scale  `json:"scale"`
+}
+
+var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+// validScale checks the autoscaling setting; nil or off is always fine.
+func validScale(sc *store.Scale) error {
+	if sc == nil || !sc.Enabled {
+		return nil
+	}
+	sc.Service = strings.TrimSpace(sc.Service)
+	switch {
+	case !serviceRe.MatchString(sc.Service):
+		return errors.New("autoscale: enter the compose service to replicate")
+	case sc.Port < 1 || sc.Port > 65535:
+		return errors.New("autoscale: the service's container port must be 1-65535")
+	case sc.Publish < 1 || sc.Publish > 65535:
+		return errors.New("autoscale: the load balancer's host port must be 1-65535")
+	case sc.Max != 0 && (sc.Max < 2 || sc.Max > 3):
+		return errors.New("autoscale: max copies must be 2 or 3")
+	case sc.CPUUp < 0 || sc.CPUUp > 400 || sc.CPUDown < 0 || (sc.CPUDown > 0 && sc.CPUUp > 0 && sc.CPUDown >= sc.CPUUp):
+		return errors.New("autoscale: the scale-down CPU % must be below the scale-up CPU %")
+	}
+	return nil
 }
 
 // systemDirs may not be used as, or hold directly, a checkout folder.
@@ -912,6 +941,9 @@ func validate(in *projectInput) error {
 	if in.HealthURL != "" && !strings.HasPrefix(in.HealthURL, "http://") && !strings.HasPrefix(in.HealthURL, "https://") {
 		return errors.New("health check URL must start with http:// or https://")
 	}
+	if err := validScale(in.Scale); err != nil {
+		return err
+	}
 	if in.HealthSecs < 0 || in.HealthSecs > 3600 {
 		return errors.New("health timeout must be between 0 and 3600 seconds")
 	}
@@ -1017,6 +1049,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.Params, p.Profiles, p.PreCmd, p.PostCmd = in.Params, in.Profiles, in.PreCmd, in.PostCmd
 		p.HealthURL, p.HealthSecs, p.Cron, p.PollSCM = in.HealthURL, in.HealthSecs, in.Cron, in.PollSCM
 		p.Alerts = alerts
+		p.Scale = in.Scale
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
 		if in.Env != nil {
 			p.EnvEnc = h.db.Seal(strings.TrimSpace(*in.Env))

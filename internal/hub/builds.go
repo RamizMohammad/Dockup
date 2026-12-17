@@ -344,6 +344,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 		j.Commit = b.Commit
 		j.Action = "deploy"
 	}
+	if sc := p.Scale; sc != nil && sc.Enabled && j.Action == "deploy" {
+		j.Scale = &runner.Scale{Service: sc.Service, Port: sc.Port, Publish: sc.Publish, Max: sc.Max, CPUUp: sc.CPUUp, CPUDown: sc.CPUDown}
+	}
 	if p.EnvEnc != "" {
 		v, err := h.db.Open(p.EnvEnc)
 		if err != nil {

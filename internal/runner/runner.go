@@ -53,6 +53,7 @@ type Job struct {
 	Pull           bool              `json:"pull"`
 	CheckOnly      bool              `json:"checkOnly"`            // SCM poll: just report remote HEAD
 	PrevCommit     string            `json:"prevCommit,omitempty"` // commit of the last good deploy, to count what changed
+	Scale          *Scale            `json:"scale,omitempty"`      // load balancer + autoscaling (preview), nil = off
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -244,6 +245,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 			m.end("success")
 		}
 	}()
+	defer r.holdScaler(j)()
 	commit, err := r.run(ctx, j, m, &res.Changes)
 	res.Commit = commit
 	if err != nil {
@@ -487,8 +489,13 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 				return commit, err
 			}
 		}
+		if j.Scale != nil {
+			if err := r.scaleCheck(ctx, cdir, env, args, j.Scale, m); err != nil {
+				return commit, err
+			}
+		}
 		m.begin("up")
-		if err := run("up", "-d", "--build", "--remove-orphans"); err != nil {
+		if err := run(append([]string{"up", "-d", "--build", "--remove-orphans"}, scaleArgs(j)...)...); err != nil {
 			return commit, err
 		}
 		_ = run("ps")
@@ -499,11 +506,13 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		}
 	case "stop":
 		m.begin("stop")
+		r.scaleOff(ctx, j, m)
 		if err := run("stop"); err != nil {
 			return commit, err
 		}
 	case "down":
 		m.begin("down")
+		r.scaleOff(ctx, j, m) // the load balancer holds the stack network
 		if err := run("down"); err != nil {
 			return commit, err
 		}
@@ -519,6 +528,11 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 	if j.HealthURL != "" && (j.Action == "deploy" || j.Action == "rollback" || j.Action == "restart") {
 		m.begin("health")
 		if err := r.health(ctx, j, env, m); err != nil {
+			return commit, err
+		}
+	}
+	if j.Action == "deploy" || j.Action == "rollback" {
+		if err := r.scaleAfter(ctx, j, m); err != nil {
 			return commit, err
 		}
 	}

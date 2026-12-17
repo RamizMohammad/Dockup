@@ -50,10 +50,12 @@ type Hub struct {
 	ghAPI     string // GitHub REST API base (tests point it at a fake)
 	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
-	agentRun  map[string]map[string]bool // serverID -> build IDs the agent reports as running
-	agentUpd  map[string]string          // serverID -> "" if the agent can update itself, else why not
-	updates   map[string]*agentUpdate    // serverID -> latest self-update request
-	autoTried map[string]string          // serverID -> hub version an automatic update was tried for
+	agentRun  map[string]map[string]bool      // serverID -> build IDs the agent reports as running
+	agentUpd  map[string]string               // serverID -> "" if the agent can update itself, else why not
+	updates   map[string]*agentUpdate         // serverID -> latest self-update request
+	autoTried map[string]string               // serverID -> hub version an automatic update was tried for
+	scaleMu   sync.Mutex                      // guards scaleStat only, so views can read it under the state lock
+	scaleStat map[string][]runner.ScaleStatus // serverID -> its agent's autoscaler readings
 	httpSrv   *http.Server
 }
 
@@ -79,6 +81,7 @@ func New(cfg Config) (*Hub, error) {
 		agentUpd:  map[string]string{},
 		updates:   map[string]*agentUpdate{},
 		autoTried: map[string]string{},
+		scaleStat: map[string][]runner.ScaleStatus{},
 		ghAPI:     "https://api.github.com",
 		ghWeb:     "https://github.com",
 		ghStates:  map[string]ghState{},
@@ -133,6 +136,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	mux := http.NewServeMux()
 	h.routes(mux)
 	h.httpSrv = &http.Server{Addr: h.cfg.Addr, Handler: h.secureHeaders(mux), ReadHeaderTimeout: 15 * time.Second}
+	h.local.ResumeScalers()
 	go h.pumpLoop(ctx)
 	go h.cronLoop(ctx)
 	go h.janitor(ctx)
