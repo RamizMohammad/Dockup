@@ -220,6 +220,9 @@ func buildEnv(params map[string]string) []string {
 
 // Run executes the job, streaming console lines to logf.
 func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result) {
+	if dir := jobFolder(j); NeedsHelper(dir) {
+		return r.runInHelper(ctx, j, dir, logf)
+	}
 	m := &masker{out: logf}
 	m.add(j.GitToken)
 	for _, v := range envSecrets(j.EnvInline) {
@@ -265,6 +268,12 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		}
 		defer cleanup()
 		dir = r.CheckoutDir(j)
+		uid, gid, owned := checkoutOwner()
+		if owned && j.CheckoutDir != "" {
+			// the checkout belongs to the folder's owner on the server, and git
+			// refuses a repository owned by another user unless told it is safe
+			env = append(env, "GIT_CONFIG_PARAMETERS='safe.directory=*'")
+		}
 		if j.CheckOnly {
 			m.begin("poll")
 			out, err := r.capture(ctx, "", append(env, gitEnv...), "git", "ls-remote", j.Repo, "refs/heads/"+j.Branch)
@@ -324,6 +333,9 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		}
 		if err := r.stream(ctx, dir, env, m, "git", "reset", "--hard", target); err != nil {
 			return "", fmt.Errorf("git reset: %w", err)
+		}
+		if owned && j.CheckoutDir != "" {
+			r.chownCheckout(ctx, dir, env, uid, gid)
 		}
 		if out, err := r.capture(ctx, dir, env, "git", "rev-parse", "HEAD"); err == nil {
 			commit = strings.TrimSpace(out)

@@ -184,8 +184,9 @@ func (h *Hub) checkPath(in *projectInput, sv *store.Server, host runner.HostAcce
 	if err != nil {
 		c := check{ID: "compose", Status: "fail", Title: "Compose path not found", Detail: p}
 		if host.Mounted && isDirOrFile(filepath.Join(host.Root, p)) {
-			c.Title = "The compose folder exists on the server but is not mounted into Dockup"
-			c.Fix = fmt.Sprintf("Add `- %s:%s` to the Dockup container's volumes (the same path on both sides, because compose passes absolute paths to Docker), then `docker compose up -d`. Or put the stack under /opt/stacks.", p, p)
+			add(check{ID: "compose", Status: "ok", Title: "Compose path is mounted for each deploy",
+				Detail: p + ": each deploy runs in a short-lived helper container that mounts this folder at the same path, so nothing needs adding to Dockup's volumes."})
+			return ""
 		} else if host.Container {
 			c.Fix = "Put the stack in a folder mounted into Dockup at the same path, such as /opt/stacks/<name>, or use a git source."
 		}
@@ -320,6 +321,11 @@ func checkCheckout(in *projectInput, sv *store.Server, host runner.HostAccess, a
 	if !sv.Local {
 		add(check{ID: "checkout", Status: "info", Title: "The repository is cloned to " + d + " on " + sv.Name,
 			Detail: "The folder is created when the first deploy runs. It must be new, empty, or a checkout Dockup made earlier."})
+		return
+	}
+	if host.Container && runner.NeedsHelper(d) {
+		add(check{ID: "checkout", Status: "ok", Title: "Checkout folder is mounted for each deploy",
+			Detail: d + ": each deploy runs in a short-lived helper container that mounts this folder at the same path, so nothing needs adding to Dockup's volumes."})
 		return
 	}
 	if host.Container {

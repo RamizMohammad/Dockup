@@ -319,7 +319,10 @@ pre.code { margin: 0; padding: 12px; background: var(--console); color: #C9D1D9;
 .console-bar .tgl.on { color: #58A6FF; border-color: #1F3A5F; background: #0D1B2E; }
 .console-bar .tgl:hover { color: #E6EDF3; }
 .console { max-height: calc(100vh - 340px); min-height: 360px; overflow: auto; font: 12px/1.65 var(--mono); color: #C9D1D9; padding: 6px 0 10px; }
-.console.wrap .ln .tx { white-space: pre-wrap; word-break: break-word; }
+/* Wrap (on by default): long lines wrap inside the frame, continuation
+   lines stay in the text column under their own line number. Error lines
+   always wrap so a failure is readable without scrolling sideways. */
+.console.wrap-lines .ln .tx, .console.mini .ln .tx, .ln.err .tx { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ln { display: flex; padding: 0 12px 0 0; }
 .ln:hover { background: #0E141C; }
 .ln .no { width: 52px; flex: none; text-align: right; padding-right: 12px; color: #484F58; user-select: none; }

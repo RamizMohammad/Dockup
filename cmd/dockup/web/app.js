@@ -1766,9 +1766,9 @@ async function pageBuild(id) {
   try { project = await api('GET', '/api/projects/' + b.projectId); } catch (e) { /* project deleted */ }
   const head = h('div'), stagesEl = h('div'), reasonEl = h('div');
   const prefs = (() => { try { return JSON.parse(localStorage.getItem('dockup-console') || '{}'); } catch (e) { return {}; } })();
-  let follow = prefs.follow !== false, showTs = !!prefs.ts, wrap = !!prefs.wrap;
+  let follow = prefs.follow !== false, showTs = !!prefs.ts, wrap = prefs.wrap !== false;
   const savePrefs = () => { try { localStorage.setItem('dockup-console', JSON.stringify({ follow, ts: showTs, wrap })); } catch (e) { /* ignore */ } };
-  const con = h('div', { class: 'console' + (showTs ? ' show-ts' : '') + (wrap ? ' wrap' : ''), role: 'log', 'aria-live': 'off' });
+  const con = h('div', { class: 'console' + (showTs ? ' show-ts' : '') + (wrap ? ' wrap-lines' : ''), role: 'log', 'aria-live': 'off' });
   const foot = h('div', { class: 'console-foot' });
   let lineNo = 0, root = con, group = null, buf = '';
   const groups = {};
@@ -1780,7 +1780,7 @@ async function pageBuild(id) {
       h('button', { type: 'button', class: 'tgl', onclick: () => { const e = con.querySelector('.ln.err'); if (e) { openParents(e); e.scrollIntoView({ block: 'center' }); follow = false; followBtn.classList.remove('on'); } else toast('No error lines', 'info'); } }, icon('arrowdown'), 'Jump to error')),
     h('div', { class: 'flex' }, followBtn,
       tgl('Timestamps', showTs, () => { showTs = !showTs; con.classList.toggle('show-ts', showTs); return showTs; }),
-      tgl('Wrap', wrap, () => { wrap = !wrap; con.classList.toggle('wrap', wrap); return wrap; }),
+      tgl('Wrap', wrap, () => { wrap = !wrap; con.classList.toggle('wrap-lines', wrap); return wrap; }),
       h('button', { type: 'button', class: 'tgl', onclick: () => con.querySelectorAll('.grp').forEach((g) => g.classList.add('closed')) }, 'Collapse all'),
       h('button', { type: 'button', class: 'tgl', onclick: () => con.querySelectorAll('.grp').forEach((g) => g.classList.remove('closed')) }, 'Expand all')));
   const openParents = (el) => { let g = el.closest('.grp'); while (g) { g.classList.remove('closed'); g = g.parentElement.closest('.grp'); } };
@@ -2181,13 +2181,13 @@ async function pageEdit(id) {
         checkoutField());
     } else {
       srcBody.append(h('label', { class: 'f' }, req('Compose directory or file on the server'), inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
-        h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, mount it at the same path inside the container.')));
+        h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, Dockup mounts it at the same path for each deploy.')));
     }
   };
   // where the repository is cloned on the server; empty keeps Dockup's own folder
   const checkoutField = () => h('label', { class: 'f' }, h('span', {}, 'Checkout folder ', h('span', { class: 'hint' }, '(optional)')),
     inp('source.checkoutDir', { mono: true, placeholder: 'default: <data dir>/checkouts/<project>' }),
-    h('span', { class: 'hint' }, 'Absolute path on the target server where the repository is cloned. Leave empty for the default. It must be new or empty. With Docker, add it (or a folder above it) to the Dockup container\'s volumes at the same path, e.g. - /srv/apps:/srv/apps, or the deploy stops before cloning.'));
+    h('span', { class: 'hint' }, 'Absolute path on the target server where the repository is cloned. Leave empty for the default. It must be new or empty. With Docker, nothing to mount: Dockup runs the deploy in a short-lived helper container that mounts this folder at the same path.'));
   // GitHub App: pick an installation, then one of the repositories it can read
   let ghMode = !!(gh && gh.connected && gh.installations.length && isNew);
   if (ghMode && !f.source.installation) f.source.installation = gh.installations[0].id;
@@ -2662,8 +2662,8 @@ function agentCompose(hub, tok) {
     '      - /opt/stacks:/opt/stacks',
     '      # Read-only view of the host, so env files anywhere on the server are found',
     '      - /:/host:ro',
-    '      # Checkout folder: use the same path on both sides, e.g.',
-    '      # - /opt/projects:/opt/projects',
+    '      # Checkout folders need no volume here: Dockup mounts each one into a',
+    '      # short-lived helper container at the same path when it deploys.',
   ].join('\n');
 }
 function tokenPanel(res, waitFor) {

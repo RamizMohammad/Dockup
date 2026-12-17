@@ -16,6 +16,7 @@ import (
 	"github.com/RamizMohammad/dockup/internal/agent"
 	"github.com/RamizMohammad/dockup/internal/envx"
 	"github.com/RamizMohammad/dockup/internal/hub"
+	"github.com/RamizMohammad/dockup/internal/runner"
 	"github.com/RamizMohammad/dockup/internal/selfupdate"
 )
 
@@ -31,7 +32,8 @@ usage:
   dockup serve     run the hub (web UI + API)
   dockup agent     run a remote agent that connects to a hub
   dockup version
-  (dockup upgrade-container is used internally when the hub updates an agent)
+  (dockup upgrade-container and dockup run-job are used internally: to update
+   an agent, and to run a job in a helper that mounts the project's folder)
 
 hub environment:
   DOCKUP_ADDR=:8080           listen address
@@ -112,6 +114,15 @@ func main() {
 		}
 		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: envx.Or("DATA", "./agent-data"), Version: version}
 		a.Run(ctx)
+	case "run-job":
+		// runs in the short-lived helper container that mounts a job's folder
+		if len(os.Args) != 3 {
+			usage()
+			os.Exit(2)
+		}
+		if err := runner.ServeHelper(ctx, os.Args[2], os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "upgrade-container":
 		// runs in the short-lived helper container an agent starts to update itself
 		if len(os.Args) != 4 {

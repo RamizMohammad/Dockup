@@ -89,8 +89,15 @@ func notMounted(dir, mp string) error {
 		why = "the Dockup container mounts " + mp + " from a different folder of the server"
 	}
 	return fmt.Errorf("checkout folder %s is not on the server's disk: %s, so the code would be cloned inside the container and lost. "+
-		"Add `- %s:%s` (the same path on both sides) to the volumes of the Dockup container (service dockup in docker-compose.yml, or dockup-agent on a remote server), "+
-		"run `docker compose up -d`, then deploy again. Or leave Checkout folder empty to use Dockup's data folder", dir, why, src, src)
+		"Add `- %s:%s` (the same path on both sides) to the volumes of %s, then deploy again. Or leave Checkout folder empty to use Dockup's data folder", dir, why, src, src, composeWhere())
+}
+
+// composeWhere names the compose file and service that run this Dockup.
+func composeWhere() string {
+	if envx.Get("HUB") != "" {
+		return "the dockup-agent service in docker-compose.agent.yml on this server, run `docker compose -f docker-compose.agent.yml up -d`"
+	}
+	return "the dockup service in docker-compose.yml, run `docker compose up -d`"
 }
 
 // mountPointFor returns the longest mount point in this process's mount table
@@ -144,8 +151,10 @@ func unescapeMount(s string) string {
 type ctr struct {
 	ID     string `json:"Id"`
 	Name   string `json:"Name"`
+	Image  string `json:"Image"` // image ID
 	Config struct {
 		Hostname string            `json:"Hostname"`
+		User     string            `json:"User"`
 		Labels   map[string]string `json:"Labels"`
 	} `json:"Config"`
 	HostConfig struct {
@@ -234,6 +243,11 @@ func (r *Runner) self(ctx context.Context, env []string) *ctr {
 		return nil
 	}
 	var refs []string
+	if id := os.Getenv(helperEnv); id != "" {
+		// a job helper shares the network of the Dockup container that started
+		// it: that container is the one to inspect and to join networks with
+		refs = append(refs, id)
+	}
 	if b, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
 		if m := containerIDRe.FindSubmatch(b); m != nil {
 			refs = append(refs, string(m[1]))
