@@ -46,6 +46,7 @@ sudo systemctl enable --now dockup-agent
 
 When an agent's version differs from the hub's, its card on **Servers** shows **Update to vX**. The agent pulls `<its image>:<hub version>` (for example `ramizmohammad/dockup:v4.6`) and starts a short-lived helper container that recreates the agent with the same settings, mounts, environment and networks on the new image. If the pull fails, the current agent keeps running; if the new container does not start, the helper puts the old one back. Deploys to that server wait in the queue while it restarts.
 
+- The hub also does this by itself: when an agent runs an older version than the hub, the hub updates it as soon as no builds are queued or running on that server. It tries once per hub version, so a failed update is not repeated in a loop (use **Try again** on the card). Turn it off with **Auto-update agents** at the top of the Servers page. It never downgrades an agent that is newer than the hub.
 - The hub's version must exist as an image tag, so push `ramizmohammad/dockup:<version>` (not only `latest`) for every release.
 - Agents from before this feature need one manual update on their server first:
 

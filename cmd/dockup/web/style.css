@@ -1878,3 +1878,5 @@ select.dd-native { display: none !important; }
 .srv-upd.ok { color: var(--ok-text); background: var(--ok-soft); border-color: var(--ok-line); }
 .srv-upd.bad { color: var(--bad-text); background: var(--bad-soft); border-color: var(--bad-line); }
 .srv-upd.warn { color: var(--warn-text); background: var(--warn-soft); border-color: var(--warn-line); }
+.srv-auto { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; user-select: none; }
+.srv-auto input { margin: 0; }

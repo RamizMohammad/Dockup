@@ -313,6 +313,9 @@ type Settings struct {
 	AllowSignup  bool     `json:"allowSignup"`  // auto-create viewer accounts for new OAuth users
 	AllowedEmail []string `json:"allowedEmail"` // allowed emails/domains for OAuth ("@example.com")
 	DefaultRole  string   `json:"defaultRole"`
+	// NoAgentAutoUpdate stops the hub updating agents that run an older
+	// version (on by default)
+	NoAgentAutoUpdate bool `json:"noAgentAutoUpdate,omitempty"`
 }
 
 // Onboarding tracks the first-run guide shown to admins.

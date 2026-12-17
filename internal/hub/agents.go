@@ -149,6 +149,7 @@ func (h *Hub) touch(id string, in *agentInfo) {
 			u.State, u.Message, u.Updated = "done", "Updated to "+in.Version, time.Now()
 		}
 		h.mu.Unlock()
+		go h.autoUpdate(id)
 	}
 }
 

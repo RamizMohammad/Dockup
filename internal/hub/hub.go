@@ -53,6 +53,7 @@ type Hub struct {
 	agentRun  map[string]map[string]bool // serverID -> build IDs the agent reports as running
 	agentUpd  map[string]string          // serverID -> "" if the agent can update itself, else why not
 	updates   map[string]*agentUpdate    // serverID -> latest self-update request
+	autoTried map[string]string          // serverID -> hub version an automatic update was tried for
 	httpSrv   *http.Server
 }
 
@@ -77,6 +78,7 @@ func New(cfg Config) (*Hub, error) {
 		agentRun:  map[string]map[string]bool{},
 		agentUpd:  map[string]string{},
 		updates:   map[string]*agentUpdate{},
+		autoTried: map[string]string{},
 		ghAPI:     "https://api.github.com",
 		ghWeb:     "https://github.com",
 		ghStates:  map[string]ghState{},

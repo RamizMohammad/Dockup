@@ -94,6 +94,8 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/tokens/{id}", h.auth("viewer", h.deleteToken))
 	m.HandleFunc("GET /api/settings", h.auth("admin", h.getSettings))
 	m.HandleFunc("PUT /api/settings", h.auth("admin", h.putSettings))
+	m.HandleFunc("GET /api/settings/agents", h.auth("viewer", h.getAgentSettings))
+	m.HandleFunc("PUT /api/settings/agents", h.auth("admin", h.putAgentSettings))
 	m.HandleFunc("GET /api/audit", h.auth("admin", h.listAudit))
 
 	m.HandleFunc("GET /api/agent/stream", h.agentStream)
@@ -151,6 +153,7 @@ type serverView struct {
 	UpdateNote string       `json:"updateNote,omitempty"` // why it doesn't
 	UpdateCmd  string       `json:"updateCmd,omitempty"`  // manual command for agents too old to update
 	Update     *agentUpdate `json:"update,omitempty"`     // latest update request and its progress
+	AutoUpdate bool         `json:"autoUpdate"`           // the hub will update this agent by itself
 }
 
 func (h *Hub) serverViews() []serverView {
@@ -174,11 +177,13 @@ func (h *Hub) serverViews() []serverView {
 			out = append(out, v)
 		}
 	})
+	auto := h.autoUpdateOn()
 	for i := range out {
 		h.mu.Lock()
 		out[i].Online = out[i].Local || h.agents[out[i].ID] != nil
 		h.mu.Unlock()
 		h.updateView(&out[i])
+		out[i].AutoUpdate = out[i].AutoUpdate && auto
 	}
 	return out
 }
@@ -1672,7 +1677,10 @@ func (h *Hub) putSettings(w http.ResponseWriter, r *http.Request, u *store.User)
 		fail(w, 400, "auto sign-up needs at least one allowed email or @domain")
 		return
 	}
-	h.db.Update(func(s *store.State) { s.Settings = in })
+	h.db.Update(func(s *store.State) {
+		in.NoAgentAutoUpdate = s.Settings.NoAgentAutoUpdate // set on the Servers page
+		s.Settings = in
+	})
 	h.audit(r, u.Login, "settings.update", "")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

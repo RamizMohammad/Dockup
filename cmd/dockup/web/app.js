@@ -2627,6 +2627,15 @@ async function pageServers() {
   const slot = h('div');
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
+  // the hub updates agents that run an older version by itself, unless an admin turns it off
+  const autoBox = h('input', { type: 'checkbox', disabled: !can('admin'), onchange: async (e) => {
+    const on = e.target.checked;
+    try { await api('PUT', '/api/settings/agents', { autoUpdate: on }); toast(on ? 'Agents update automatically' : 'Automatic agent updates are off'); load(); }
+    catch (x) { e.target.checked = !on; fail(x); }
+  } });
+  const autoLbl = h('label', { class: 'srv-auto', title: 'When an agent runs an older version than the hub, the hub updates it once it has no builds running' }, autoBox, h('span', {}, 'Auto-update agents'));
+  api('GET', '/api/settings/agents').then((r) => { autoBox.checked = !!r.autoUpdate; }).catch(() => autoLbl.remove());
+  main.querySelector('.ph .actions') ? main.querySelector('.ph .actions').prepend(autoLbl) : main.querySelector('.ph').append(h('div', { class: 'actions' }, autoLbl));
   if (can('admin') && /[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/servers'); setTimeout(addServerFlow, 0); }
   const actions = (s) => can('admin') && !s.local ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
     e.stopPropagation();
@@ -2662,7 +2671,7 @@ async function pageServers() {
     if (!s.outdated) return null;
     const failed = u && u.state === 'failed' ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('x'), h('span', { class: 'srv-upd-t' }, 'Update failed: ' + u.message)) : null;
     if (s.canUpdate) {
-      return [failed, h('div', { class: 'srv-upd' }, h('span', { class: 'srv-upd-t' }, 'The hub runs ' + boot.version + '.'),
+      return [failed, h('div', { class: 'srv-upd' }, h('span', { class: 'srv-upd-t' }, 'The hub runs ' + boot.version + (s.autoUpdate ? ' and updates this agent automatically once no builds are running.' : '.')),
         can('admin') ? h('button', { class: 'btn xs primary', type: 'button', onclick: () => updateAgent(s) }, icon('download'), failed ? 'Try again' : 'Update to ' + boot.version) : null)];
     }
     if (!s.online || !s.updateNote) return failed;
