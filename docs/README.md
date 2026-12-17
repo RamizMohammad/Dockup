@@ -1,0 +1,13 @@
+# Dockup documentation
+
+- [Installation](installation.md): Docker, `.deb` packages, adding servers, building from source
+- [Configuration](configuration.md): environment variables and build alerts
+- [Features](features.md): everything Dockup does, side by side with Jenkins
+- [Using Dockup](usage.md): path and git projects, required files, env, webhooks, API
+- [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
+- [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites
+- [Security](security.md): what to know before you expose Dockup
+- [Architecture](architecture.md): how the code is laid out
+- [Changelog](changelog.md) and [release notes](release-notes/)
+
+[Back to the project README](../README.md)

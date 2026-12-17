@@ -1,0 +1,23 @@
+# Features
+
+| Jenkins-style capability | In Dockup |
+|---|---|
+| Jobs | **Projects**: a compose stack on one server, from a path **or** git repo/branch/compose-file |
+| Console output | Live streaming logs (SSE), downloadable, secrets masked |
+| Build history, retention | Numbered builds, per-project retention, status sparkline |
+| Parameterised builds | Declared parameters with defaults/choices, exported as env for compose interpolation |
+| GitHub | **GitHub App** in one click: pick repositories instead of pasting tokens, push-to-deploy with no per-repo webhook, Sign in with GitHub |
+| Triggers | Manual, **webhook** (GitHub HMAC / GitLab token / `?token=`), **cron**, **SCM polling** (cron + "only if branch changed") |
+| Agents / nodes | Remote agents over one outbound connection; auto-reconnect; online status, docker version |
+| Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
+| Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, `--no-cache`, `--pull`, profiles |
+| Rollback | Redeploy any earlier successful git commit |
+| Cancel | Kills the whole process group, locally or on a remote agent |
+| Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
+| Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). Roles: admin / operator / viewer |
+| API | Bearer API tokens (`dk_...`) for scripts and CI |
+| Audit | Who did what, when |
+
+One build per project runs at a time; others queue. Repeated webhook/schedule triggers coalesce into one pending deploy.
+
+[Back to the docs](README.md)
