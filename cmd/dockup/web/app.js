@@ -240,7 +240,7 @@ async function copy(text, what) {
     ta.remove();
   }
 }
-const copyBtn = (text, what) => h('button', { class: 'btn sm', type: 'button', onclick: (e) => { e.stopPropagation(); copy(typeof text === 'function' ? text() : text, what); } }, icon('copy'), 'Copy');
+const copyBtn = (text, what) => h('button', { class: 'btn sm', type: 'button', onclick: (e) => { e.stopPropagation(); copy(typeof text === 'function' ? text() : text, typeof what === 'function' ? what() : what); } }, icon('copy'), 'Copy');
 
 // ---------------------------------------------------------------------
 // Custom dropdowns. Every native <select> in the app is upgraded: the select
@@ -2634,14 +2634,51 @@ function installCommands(hub, tok) {
     docker: `docker run -d --name dockup-agent --restart unless-stopped \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v /var/lib/dockup-agent:/var/lib/dockup-agent \\\n  -v /opt/stacks:/opt/stacks \\\n  -v /:/host:ro \\\n  -e DOCKUP_HUB="${hub}" \\\n  -e DOCKUP_TOKEN="${tok}" \\\n  -e DOCKUP_DATA=/var/lib/dockup-agent \\\n  ramizmohammad/dockup:latest agent`,
     apt: `sudo apt install ./dockup_${boot.version}_amd64.deb   # or _arm64\nsudo tee /etc/dockup/agent.env >/dev/null <<'EOF'\nDOCKUP_HUB=${hub}\nDOCKUP_TOKEN=${tok}\nEOF\nsudo systemctl disable --now dockup      # this machine is only an agent\nsudo systemctl enable --now dockup-agent`,
     binary: `DOCKUP_HUB="${hub}" DOCKUP_TOKEN="${tok}" \\\n  DOCKUP_DATA=/var/lib/dockup-agent ./dockup agent`,
+    compose: agentCompose(hub, tok),
   };
+}
+// a ready docker-compose.agent.yml for one server: the repo's agent file with
+// this token filled in and the image pinned to the hub's version
+function agentCompose(hub, tok) {
+  const v = boot.version && boot.version !== 'dev' ? boot.version : 'latest';
+  // YAML double-quoted string; $ doubled so compose does not interpolate it
+  const q = (x) => '"' + String(x).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '$$$$') + '"';
+  return [
+    '# docker-compose.agent.yml for this server',
+    '# Start:   docker compose -f docker-compose.agent.yml up -d',
+    'services:',
+    '  dockup-agent:',
+    `    image: ramizmohammad/dockup:${v}      # same version as the hub`,
+    '    container_name: dockup-agent',
+    '    restart: unless-stopped',
+    '    command: ["agent"]',
+    '    environment:',
+    `      DOCKUP_HUB: ${q(hub)}`,
+    `      DOCKUP_TOKEN: ${q(tok)}`,
+    '      DOCKUP_DATA: /var/lib/dockup-agent',
+    '    volumes:',
+    '      - /var/run/docker.sock:/var/run/docker.sock',
+    '      - /var/lib/dockup-agent:/var/lib/dockup-agent   # same path inside and out',
+    '      - /opt/stacks:/opt/stacks',
+    '      # Read-only view of the host, so env files anywhere on the server are found',
+    '      - /:/host:ro',
+    '      # Checkout folder: use the same path on both sides, e.g.',
+    '      # - /opt/projects:/opt/projects',
+  ].join('\n');
 }
 function tokenPanel(res, waitFor) {
   const cmds = installCommands(res.hub, res.token);
   let tab = 'docker';
   const pre = h('pre', { class: 'code' });
-  const tabsEl = h('div', { class: 'seg' });
-  const drawTabs = () => { clear(tabsEl).append([['docker', 'Docker'], ['apt', 'apt / Debian'], ['binary', 'Binary']].map(([k, l]) => h('button', { type: 'button', class: tab === k ? 'on' : '', onclick: () => { tab = k; drawTabs(); } }, l))); pre.textContent = cmds[tab]; };
+  const tabsEl = h('div', { class: 'seg tk-tabs', role: 'tablist' });
+  const note = h('div', { class: 'hint' });
+  const drawTabs = () => {
+    clear(tabsEl).append([['docker', 'Docker'], ['compose', 'Compose'], ['apt', 'apt / Debian'], ['binary', 'Binary']].map(([k, l]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), class: tab === k ? 'on' : '', onclick: () => { tab = k; drawTabs(); } }, l)));
+    pre.textContent = cmds[tab];
+    clear(note).append(...(tab === 'compose' ? ['Save it as ', h('code', {}, 'docker-compose.agent.yml'), ' and run ', h('code', {}, 'docker compose -f docker-compose.agent.yml up -d'), '.'] : []));
+    note.classList.toggle('hidden', tab !== 'compose');
+  };
   drawTabs();
   const status = h('div', { class: 'callout info' }, icon('loader', 'spin'), h('div', {}, 'Waiting for the agent to connect…'));
   if (waitFor) {
@@ -2664,8 +2701,8 @@ function tokenPanel(res, waitFor) {
       h('code', {}, '-e DOCKUP_ALLOW_INSECURE=1'), ' to the agent on a closed network.')) : null,
     h('div', { class: 'secret-once' }, h('div', { class: 'flex between' }, h('b', {}, 'Agent token'), h('span', { class: 'hint' }, 'shown once, store it safely')),
       h('div', { class: 'code-box' }, h('code', {}, res.token), copyBtn(res.token, 'Token'))),
-    h('div', { class: 'flex between' }, h('b', {}, 'Install on the remote host'), tabsEl), pre, h('div', {}, copyBtn(() => cmds[tab], 'Install command')),
-    h('div', { class: 'hint' }, 'The agent dials out to ', h('code', {}, res.hub), ' (no inbound ports). Use https in production.'), waitFor ? status : null);
+    h('div', { class: 'tk-head' }, h('b', {}, 'Install on the remote host'), tabsEl), pre, note, h('div', {}, copyBtn(() => cmds[tab], () => (tab === 'compose' ? 'Compose file' : 'Install command'))),
+    h('div', { class: 'hint tk-wrap' }, 'The agent dials out to ', h('code', {}, res.hub), ' (no inbound ports). Use https in production.'), waitFor ? status : null);
   panel._status = status;
   return panel;
 }
