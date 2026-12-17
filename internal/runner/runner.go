@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -50,7 +51,8 @@ type Job struct {
 	HealthSecs     int               `json:"healthSecs"`
 	NoCache        bool              `json:"noCache"`
 	Pull           bool              `json:"pull"`
-	CheckOnly      bool              `json:"checkOnly"` // SCM poll: just report remote HEAD
+	CheckOnly      bool              `json:"checkOnly"`            // SCM poll: just report remote HEAD
+	PrevCommit     string            `json:"prevCommit,omitempty"` // commit of the last good deploy, to count what changed
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -61,9 +63,34 @@ type File struct {
 }
 
 type Result struct {
-	Commit string `json:"commit"`
-	Err    string `json:"err"`
+	Commit  string   `json:"commit"`
+	Err     string   `json:"err"`
+	Changes *Changes `json:"changes,omitempty"`
 }
+
+// Changes describes the deployed commit and how it relates to the commit of
+// the previous good deploy.
+type Changes struct {
+	Subject string `json:"subject,omitempty"` // of the deployed commit
+	Author  string `json:"author,omitempty"`
+	Since   string `json:"since,omitempty"` // previous deploy's commit
+	// Kind: first (nothing to compare with), same (no new commits), ahead (new
+	// commits on top), back (an older commit, e.g. a rollback), diverged
+	// (history was rewritten, e.g. a force push), unknown (previous commit gone)
+	Kind    string         `json:"kind"`
+	Count   int            `json:"count"`          // commits added since the previous deploy
+	Back    int            `json:"back,omitempty"` // commits of the previous deploy left out
+	Commits []ChangeCommit `json:"commits,omitempty"`
+}
+
+type ChangeCommit struct {
+	SHA     string `json:"sha"`
+	Author  string `json:"author"`
+	Subject string `json:"subject"`
+}
+
+// maxChangeList caps the commits kept per build (they live in the hub state).
+const maxChangeList = 15
 
 type Runner struct {
 	WorkDir string // where git checkouts and env files live
@@ -214,7 +241,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 			m.end("success")
 		}
 	}()
-	commit, err := r.run(ctx, j, m)
+	commit, err := r.run(ctx, j, m, &res.Changes)
 	res.Commit = commit
 	if err != nil {
 		res.Err = err.Error()
@@ -222,7 +249,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 	return
 }
 
-func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
+func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (string, error) {
 	started := time.Now()
 	dir, composeFile, commit := j.Path, j.ComposeFile, ""
 	env := buildEnv(j.Params)
@@ -300,8 +327,18 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker) (string, error) {
 		}
 		if out, err := r.capture(ctx, dir, env, "git", "rev-parse", "HEAD"); err == nil {
 			commit = strings.TrimSpace(out)
-			subj, _ := r.capture(ctx, dir, env, "git", "log", "-1", "--pretty=%an: %s")
-			m.log("==> at " + short(commit) + "  " + strings.TrimSpace(subj))
+			ch := r.changes(ctx, dir, env, j.PrevCommit, commit)
+			at := "==> at " + short(commit)
+			if ch.Subject != "" {
+				at += "  " + ch.Author + ": " + ch.Subject
+			}
+			m.log(at)
+			if j.Action == "deploy" {
+				if s := ch.describe(); s != "" {
+					m.log("==> " + s)
+				}
+				*changes = ch
+			}
 		}
 	} else if j.CheckOnly {
 		return "", nil
@@ -633,6 +670,115 @@ func isDir(p string) bool {
 func inContainer() bool {
 	_, err := os.Stat("/.dockerenv")
 	return err == nil
+}
+
+var reSHA = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len([]rune(s)) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
+// gitLog reads commits as sha, author, subject, newest first.
+func (r *Runner) gitLog(ctx context.Context, dir string, env []string, max int, args ...string) []ChangeCommit {
+	out, err := r.capture(ctx, dir, env, "git", append([]string{"log", "-n", strconv.Itoa(max), "--format=%H%x1f%an%x1f%s"}, args...)...)
+	if err != nil {
+		return nil
+	}
+	var list []ChangeCommit
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.SplitN(l, "\x1f", 3)
+		if len(f) == 3 {
+			list = append(list, ChangeCommit{SHA: f[0], Author: clip(f[1], 60), Subject: clip(f[2], 120)})
+		}
+	}
+	return list
+}
+
+func (r *Runner) revCount(ctx context.Context, dir string, env []string, rng string) int {
+	out, err := r.capture(ctx, dir, env, "git", "rev-list", "--count", rng)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(out))
+	return n
+}
+
+// changes compares the checked-out commit with the previous deploy's. It never
+// fails the build: anything it cannot work out is reported as unknown.
+func (r *Runner) changes(ctx context.Context, dir string, env []string, prev, cur string) *Changes {
+	ch := &Changes{Kind: "unknown"}
+	if head := r.gitLog(ctx, dir, env, 1, cur); len(head) == 1 {
+		ch.Author, ch.Subject = head[0].Author, head[0].Subject
+	}
+	prev = strings.ToLower(strings.TrimSpace(prev))
+	switch {
+	case prev == "":
+		ch.Kind = "first"
+		return ch
+	case !reSHA.MatchString(prev):
+		return ch
+	}
+	ch.Since = prev
+	if strings.HasPrefix(cur, prev) || strings.HasPrefix(prev, cur) {
+		ch.Kind = "same"
+		return ch
+	}
+	if _, err := r.capture(ctx, dir, env, "git", "cat-file", "-e", prev+"^{commit}"); err != nil {
+		return ch // e.g. a force push dropped it and a fresh clone never had it
+	}
+	ancestor := func(a, b string) bool {
+		c := exec.CommandContext(ctx, "git", "merge-base", "--is-ancestor", a, b)
+		c.Dir, c.Env = dir, env
+		return c.Run() == nil
+	}
+	switch {
+	case ancestor(prev, cur):
+		ch.Kind = "ahead"
+		ch.Count = r.revCount(ctx, dir, env, prev+".."+cur)
+		ch.Commits = r.gitLog(ctx, dir, env, maxChangeList, prev+".."+cur)
+	case ancestor(cur, prev):
+		ch.Kind = "back"
+		ch.Back = r.revCount(ctx, dir, env, cur+".."+prev)
+		ch.Commits = r.gitLog(ctx, dir, env, maxChangeList, cur+".."+prev)
+	default:
+		ch.Kind = "diverged"
+		ch.Count = r.revCount(ctx, dir, env, prev+".."+cur)
+		ch.Back = r.revCount(ctx, dir, env, cur+".."+prev)
+		ch.Commits = r.gitLog(ctx, dir, env, maxChangeList, prev+".."+cur)
+	}
+	return ch
+}
+
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+// describe is the console line for the change set.
+func (c *Changes) describe() string {
+	switch c.Kind {
+	case "first":
+		return "first deploy: nothing to compare with"
+	case "same":
+		return "no new commits since the last deploy"
+	case "ahead":
+		return plural(c.Count, "new commit") + " since the last deploy (" + short(c.Since) + ")"
+	case "back":
+		return "going back " + plural(c.Back, "commit") + " from the last deploy (" + short(c.Since) + ")"
+	case "diverged":
+		return "history was rewritten since the last deploy (" + short(c.Since) + "): " + plural(c.Count, "new commit") + ", " + strconv.Itoa(c.Back) + " dropped"
+	case "unknown":
+		if c.Since != "" {
+			return "the last deploy's commit " + short(c.Since) + " is no longer in the repository: commit count unknown"
+		}
+	}
+	return ""
 }
 
 func short(c string) string {

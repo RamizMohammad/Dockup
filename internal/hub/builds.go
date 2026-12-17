@@ -337,6 +337,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 			j.SecretParams = append(j.SecretParams, d.Name)
 		}
 	}
+	if p.Source.Kind == "git" && (b.Action == "deploy" || b.Action == "rollback") {
+		j.PrevCommit = p.LastCommit
+	}
 	if b.Action == "rollback" || (b.Action == "deploy" && b.Commit != "") {
 		j.Commit = b.Commit
 		j.Action = "deploy"
@@ -385,7 +388,7 @@ func (h *Hub) startBuild(it startItem) {
 	job, err := h.jobFor(it.b, it.p)
 	if err != nil {
 		h.logs.Append(it.b.ID, "==> "+err.Error())
-		h.finish(it.b.ID, "", err.Error())
+		h.finish(it.b.ID, "", err.Error(), nil)
 		return
 	}
 	if it.sv.Local {
@@ -399,7 +402,7 @@ func (h *Hub) startBuild(it startItem) {
 			delete(h.running, it.b.ID)
 			h.mu.Unlock()
 			cancel()
-			h.finish(it.b.ID, res.Commit, res.Err)
+			h.finish(it.b.ID, res.Commit, res.Err, res.Changes)
 		}()
 		return
 	}
@@ -408,7 +411,7 @@ func (h *Hub) startBuild(it startItem) {
 	h.mu.Unlock()
 	if ag == nil || !ag.send("job", job) {
 		h.logs.Append(it.b.ID, "==> agent not reachable")
-		h.finish(it.b.ID, "", "agent not reachable")
+		h.finish(it.b.ID, "", "agent not reachable", nil)
 	}
 }
 
@@ -459,7 +462,7 @@ func (h *Hub) cancelBuild(id string) error {
 }
 
 // finish records the outcome, fires follow-ups and notifications.
-func (h *Hub) finish(id, commit, errStr string) {
+func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	h.mu.Lock()
 	cancelled := h.cancelReq[id]
 	delete(h.cancelReq, id)
@@ -500,6 +503,9 @@ func (h *Hub) finish(id, commit, errStr string) {
 		}
 		if commit != "" {
 			bp.Commit = commit
+		}
+		if rc != nil && (bp.Action == "deploy" || bp.Action == "rollback") {
+			bp.Changes = storeChanges(rc, s.Builds, bp)
 		}
 		pp := h.projectByID(s, bp.ProjectID)
 		if pp == nil {
@@ -552,6 +558,32 @@ func (h *Hub) finish(id, commit, errStr string) {
 	h.retain(p)
 	h.notify(p, b, prev)
 	h.pump()
+}
+
+// storeChanges copies what the runner found, capped, and names the build
+// that deployed the previous commit.
+func storeChanges(rc *runner.Changes, builds []*store.Build, b *store.Build) *store.Changes {
+	c := &store.Changes{Subject: cut(rc.Subject, 120), Author: cut(rc.Author, 60), Since: cut(rc.Since, 64), Kind: rc.Kind, Count: max(rc.Count, 0), Back: max(rc.Back, 0)}
+	switch c.Kind {
+	case "first", "same", "ahead", "back", "diverged", "unknown":
+	default:
+		c.Kind = "unknown"
+	}
+	for i, x := range rc.Commits {
+		if i == 15 {
+			break
+		}
+		c.Commits = append(c.Commits, store.ChangeCommit{SHA: cut(x.SHA, 64), Author: cut(x.Author, 60), Subject: cut(x.Subject, 120)})
+	}
+	if c.Since != "" {
+		for _, x := range builds {
+			if x != b && x.ProjectID == b.ProjectID && x.Status == "success" && x.Number < b.Number && x.Number > c.SinceBuild &&
+				(x.Action == "deploy" || x.Action == "rollback") && x.Commit != "" && strings.HasPrefix(x.Commit, c.Since) {
+				c.SinceBuild = x.Number
+			}
+		}
+	}
+	return c
 }
 
 func (h *Hub) dropBuild(id string) {
@@ -637,20 +669,31 @@ func (h *Hub) notify(p store.Project, b store.Build, prev string) {
 			return
 		}
 	}
-	icon := map[string]string{"success": "✅", "failed": "❌"}[b.Status]
-	link := h.cfg.PublicURL
-	if link != "" {
-		link = strings.TrimRight(link, "/") + "/#/builds/" + b.ID
+	ev := buildEvents(b, prev)
+	m := h.buildMsg(p, b, ev)
+	link := m.Link
+	// the original fields stay as they were; newer ones are only added
+	msg := m.text()
+	payload := map[string]any{"text": msg, "content": cut(msg, 1990), "project": p.Name, "build": b.Number,
+		"status": b.Status, "action": b.Action, "commit": b.Commit, "url": link, "reason": b.Reason,
+		"event": m.Event, "title": m.title(), "summary": m.Summary, "trigger": b.Trigger, "by": b.By,
+		"started": b.Started, "finished": b.Finished}
+	if !b.Started.IsZero() && !b.Finished.IsZero() {
+		payload["durationSeconds"] = int(b.Finished.Sub(b.Started).Seconds())
 	}
-	msg := fmt.Sprintf("%s %s #%d %s (%s)", icon, p.Name, b.Number, b.Status, b.Action)
-	if b.Reason != "" && b.Status == "failed" {
-		msg += ": " + b.Reason
+	for _, f := range m.Fields {
+		switch f.Label {
+		case "Server":
+			payload["server"] = f.Value
+		case "Branch":
+			payload["branch"] = f.Value
+		}
 	}
-	if link != "" {
-		msg += " " + link
+	if b.Changes != nil {
+		payload["changes"] = b.Changes
+		payload["subject"], payload["author"] = b.Changes.Subject, b.Changes.Author
 	}
-	body, _ := json.Marshal(map[string]any{"text": msg, "content": msg, "project": p.Name, "build": b.Number,
-		"status": b.Status, "action": b.Action, "commit": b.Commit, "url": link, "reason": b.Reason})
+	body, _ := json.Marshal(payload)
 	for _, u := range p.NotifyURLs {
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 			continue

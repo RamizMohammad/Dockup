@@ -291,6 +291,26 @@ type Build struct {
 	Finished  time.Time         `json:"finished"`
 	Reason    string            `json:"reason,omitempty"` // failure reason
 	Stages    []Stage           `json:"stages,omitempty"`
+	Changes   *Changes          `json:"changes,omitempty"` // git deploys: what changed since the previous good deploy
+}
+
+// Changes is the deployed commit and the commits since the previous good
+// deploy of the project (same shape as runner.Changes).
+type Changes struct {
+	Subject    string         `json:"subject,omitempty"`
+	Author     string         `json:"author,omitempty"`
+	Since      string         `json:"since,omitempty"`      // previous deploy's commit
+	SinceBuild int            `json:"sinceBuild,omitempty"` // and its build number, when still kept
+	Kind       string         `json:"kind"`                 // first | same | ahead | back | diverged | unknown
+	Count      int            `json:"count"`
+	Back       int            `json:"back,omitempty"`
+	Commits    []ChangeCommit `json:"commits,omitempty"` // newest first, capped
+}
+
+type ChangeCommit struct {
+	SHA     string `json:"sha"`
+	Author  string `json:"author"`
+	Subject string `json:"subject"`
 }
 
 // Stage is one pipeline step of a build (checkout, pull, build, up, health, post).

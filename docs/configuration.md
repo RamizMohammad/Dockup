@@ -50,6 +50,13 @@ pick the events (success, failed, health, recovered, cancelled) and press **Send
   SMTP host, port and security (STARTTLS, TLS or none).
 - **Generic JSON webhooks**: any other service that takes a JSON POST.
 
+Each channel gets a message in its own format (Telegram HTML, a Discord embed and a Slack message coloured by
+status, an HTML email with a plain-text part): the outcome, project, server, branch, commit with its subject and
+author, who triggered it, how long it took, the commits since the previous deploy and, for a failure, the reason.
+Commits link to GitHub, GitLab or Bitbucket, and the message links to the build when `DOCKUP_URL` is set.
+Generic JSON webhooks keep their original fields and add `event`, `title`, `summary`, `server`, `branch`, `subject`,
+`author`, `durationSeconds` and `changes`.
+
 Keys are encrypted with the instance key and never sent back to the browser. Failed deliveries are written to the
 hub log. The same section sets how many builds to keep (50 by default).
 

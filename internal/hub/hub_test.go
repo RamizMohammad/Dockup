@@ -239,7 +239,7 @@ func TestFailedPollsPruned(t *testing.T) {
 		x.h.db.Update(func(s *store.State) {
 			s.Builds = append(s.Builds, &store.Build{ID: id, ProjectID: "p1", Action: "poll", Status: "running", ServerID: local, Started: time.Now()})
 		})
-		x.h.finish(id, "", "repository not found")
+		x.h.finish(id, "", "repository not found", nil)
 	}
 	n := 0
 	x.h.db.View(func(s *store.State) {

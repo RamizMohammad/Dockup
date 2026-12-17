@@ -1281,6 +1281,28 @@ async function pageProjects() {
 // =====================================================================
 const STAGE_ORDER = ['poll', 'checkout', 'prepare', 'pre-deploy', 'pull', 'build', 'up', 'restart', 'stop', 'down', 'health', 'post-deploy'];
 const STAGE_LABEL = { checkout: 'Checkout', prepare: 'Prepare', 'pre-deploy': 'Pre hook', pull: 'Pull', build: 'Build', up: 'Compose up', restart: 'Restart', stop: 'Stop', down: 'Down', health: 'Health check', 'post-deploy': 'Post hook', poll: 'Poll' };
+// changesInfo describes what a git deploy changed since the previous good
+// deploy: a short chip for the stage view and a sentence for the build page.
+function changesInfo(c) {
+  if (!c) return null;
+  const since = c.sinceBuild ? '#' + c.sinceBuild : short(c.since);
+  const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+  switch (c.kind) {
+    case 'first': return { tone: 'mute', chip: 'first deploy', text: 'First deploy: nothing to compare with' };
+    case 'same': return { tone: 'mute', chip: 'no new commits', text: 'No new commits since ' + since };
+    case 'ahead': return { tone: 'ok', chip: '+' + n(c.count, 'commit'), text: n(c.count, 'new commit') + ' since ' + since };
+    case 'back': return { tone: 'warn', chip: n(c.back, 'commit') + ' back', text: 'Went back ' + n(c.back, 'commit') + ' from ' + since };
+    case 'diverged': return { tone: 'warn', chip: '+' + c.count + ' / −' + c.back, text: 'History rewritten since ' + since + ': ' + n(c.count, 'new commit') + ', ' + c.back + ' dropped' };
+    default: return c.since ? { tone: 'mute', chip: 'count unknown', text: 'The last deploy\'s commit ' + short(c.since) + ' is no longer in the repository, so the count is unknown' } : null;
+  }
+}
+const changesTitle = (c, ci) => [ci.text].concat((c.commits || []).map((x) => short(x.sha) + '  ' + x.subject)).join('\n');
+// commitUrl links a commit on GitHub, GitLab or Bitbucket
+function commitUrl(repo, sha) {
+  const m = /^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)(github\.com|gitlab\.com|bitbucket\.org)[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec((repo || '').trim());
+  if (!m || !sha) return '';
+  return 'https://' + m[1] + '/' + m[2] + (m[1] === 'gitlab.com' ? '/-/commit/' : m[1] === 'bitbucket.org' ? '/commits/' : '/commit/') + sha;
+}
 const stageDur = (s) => isZero(s.end) ? Date.now() - new Date(s.start).getTime() : new Date(s.end).getTime() - new Date(s.start).getTime();
 
 async function pageProject(id, tab) {
@@ -1455,8 +1477,13 @@ function stageView(builds, o) {
       grid.append(h('a', { class: 'sv-build' + (bad ? ' row-bad' : ''), href: '#/builds/' + b.id, title: b.status + (b.reason ? ': ' + b.reason : '') },
         h('span', { class: 'sv-num ' + tone }, '#' + b.number),
         h('span', { class: 'sv-when' }, h('b', {}, md(b.queued)), hm(b.queued)),
-        h('span', { class: 'sv-chg' }, !isDeploy(b) ? h('b', {}, b.action) : null,
-          b.commit ? (prev && prev.commit === b.commit ? 'No changes' : short(b.commit)) : (b.by || TRIGGER[b.trigger] || b.trigger))));
+        (() => {
+          const ci = changesInfo(b.changes);
+          if (ci) return h('span', { class: 'sv-chg', title: changesTitle(b.changes, ci) }, b.action === 'rollback' ? h('b', {}, 'rollback') : null,
+            short(b.commit), h('span', { class: 'sv-cc ' + ci.tone }, ci.chip));
+          return h('span', { class: 'sv-chg' }, !isDeploy(b) ? h('b', {}, b.action) : null,
+            b.commit ? (prev && prev.commit === b.commit ? 'No changes' : short(b.commit)) : (b.by || TRIGGER[b.trigger] || b.trigger));
+        })()));
       for (const n of names) {
         const st = b.stages.find((x) => x.name === n);
         if (!st) { grid.append(h('div', { class: 'sv-cell none' + (bad ? ' row-bad' : '') })); continue; }
@@ -1755,7 +1782,8 @@ async function pageBuild(id) {
         badge: badge(b.status),
         meta: h('div', { class: 'meta' },
           h('span', {}, 'Trigger: ', h('b', {}, TRIGGER[b.trigger] || b.trigger)), b.by ? h('span', {}, 'By: ', h('b', {}, b.by)) : null,
-          h('span', {}, icon('server'), h('b', {}, b.server || '?')), b.commit ? h('span', {}, icon('git'), h('b', {}, short(b.commit))) : null,
+          h('span', {}, icon('server'), h('b', {}, b.server || '?')), b.commit ? h('span', { title: b.changes && b.changes.subject ? b.changes.subject : b.commit }, icon('git'), h('b', {}, short(b.commit)),
+            b.changes && b.changes.subject ? h('span', { class: 'head-subj' }, ' ' + b.changes.subject) : null) : null,
           h('span', {}, icon('clock'), el), h('span', { title: fmtDate(b.queued) }, 'queued ', ago(b.queued)),
           b.params && Object.keys(b.params).length ? h('span', {}, icon('sliders'), Object.entries(b.params).map(([k, v]) => k + '=' + v).join(' ')) : null),
         actions: acts }));
@@ -1778,6 +1806,20 @@ async function pageBuild(id) {
         h('div', { class: 'stages' }, st.map((s, i) => h('div', { class: 'stage ' + s.status, style: { cursor: 'pointer' }, onclick: () => { const g = groups[s.name]; if (g) { g.classList.remove('closed'); g.scrollIntoView({ block: 'start' }); } } },
           h('div', { class: 'n' }, h('span', { class: 'ellip' }, (i + 1) + '. ' + (STAGE_LABEL[s.name] || s.name)), icon(s.status === 'success' ? 'check' : s.status === 'running' ? 'loader' : 'x')),
           h('div', { class: 'd' }, s.status === 'running' ? 'running (' + dur(stageDur(s)) + ')' : dur(stageDur(s)))))));
+    }
+    const ci = changesInfo(b.changes);
+    if (ci) {
+      const repo = project && project.source ? project.source.repo : '';
+      const list = b.changes.commits || [];
+      const total = b.changes.kind === 'back' ? b.changes.back : b.changes.count;
+      const row = (x) => { const u = commitUrl(repo, x.sha); return h('div', { class: 'chg-row' },
+        u ? h('a', { class: 'sha', href: u, target: '_blank', rel: 'noopener noreferrer' }, short(x.sha)) : h('span', { class: 'sha' }, short(x.sha)),
+        h('span', { class: 'subj', title: x.subject }, x.subject), h('span', { class: 'who' }, x.author)); };
+      stagesEl.append(h('div', { class: 'chg-wrap' },
+        h('div', { class: 'section-h' }, h('h2', {}, icon('git'), b.changes.kind === 'back' ? 'Commits rolled back' : 'Changes'),
+          h('span', { class: 'chg-sum sv-cc ' + ci.tone }, ci.text)),
+        list.length ? h('div', { class: 'chg-list' }, list.map(row),
+          total > list.length ? h('div', { class: 'chg-more' }, '… and ' + (total - list.length) + ' more') : null) : null));
     }
   };
   drawHead();

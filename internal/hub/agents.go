@@ -173,7 +173,7 @@ func (h *Hub) reconcile(serverID string, running []string) {
 	})
 	for _, id := range lost {
 		h.logs.Append(id, "==> the agent is no longer running this build (agent restarted?)")
-		h.finish(id, "", "agent lost the build")
+		h.finish(id, "", "agent lost the build", nil)
 	}
 }
 
@@ -234,7 +234,7 @@ func (h *Hub) agentDone(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "no such running build")
 		return
 	}
-	h.finish(res.BuildID, res.Commit, res.Err)
+	h.finish(res.BuildID, res.Commit, res.Err, res.Changes)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -256,7 +256,7 @@ func (h *Hub) reapLost(serverID string) {
 	})
 	for _, id := range ids {
 		h.logs.Append(id, "==> agent disconnected and did not come back within "+agentGrace.String())
-		h.finish(id, "", "agent disconnected")
+		h.finish(id, "", "agent disconnected", nil)
 	}
 }
 

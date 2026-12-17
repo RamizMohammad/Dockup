@@ -371,25 +371,308 @@ func alertView(in []store.Alert, admin bool) []store.Alert {
 	return out
 }
 
-// ---------------- sending ----------------
+// ---------------- message ----------------
 
+// alertMsg is one notification, shaped once and drawn by each channel in its
+// own format (Telegram HTML, Discord embed, Slack blocks, HTML email).
 type alertMsg struct {
-	Title  string
-	Lines  []string
-	Link   string
-	Status string
+	Event    string // success | failed | health | recovered | cancelled | test
+	Emoji    string
+	Head     string // "api #42 deployed", without the emoji
+	Summary  string // one plain sentence
+	Fields   []alertField
+	ListHead string // heading over Commits
+	Commits  []alertCommit
+	More     int    // commits left out of Commits
+	Reason   string // failure reason, shown as a code block
+	Link     string // the build in the hub, when a public URL is set
+	When     time.Time
 }
 
+type alertField struct {
+	Label, Value string
+	Code         bool   // monospace
+	URL          string // optional link on the value
+}
+
+type alertCommit struct{ SHA, URL, Subject, Author string }
+
+func (m alertMsg) title() string { return strings.TrimSpace(m.Emoji + " " + m.Head) }
+
+// color is the status colour used for Discord embeds, Slack bars and email.
+func (m alertMsg) color() int {
+	switch m.Event {
+	case "success", "recovered", "test":
+		return 0x22C55E
+	case "health":
+		return 0xF59E0B
+	case "failed":
+		return 0xEF4444
+	}
+	return 0x94A3B8
+}
+
+func (m alertMsg) hex() string { return fmt.Sprintf("#%06X", m.color()) }
+
+// text is the plain version: Slack fallback, email text part, generic webhooks.
 func (m alertMsg) text() string {
-	t := m.Title
-	if len(m.Lines) > 0 {
-		t += "\n" + strings.Join(m.Lines, "\n")
+	var b strings.Builder
+	b.WriteString(m.title())
+	if m.Summary != "" {
+		b.WriteString("\n" + m.Summary)
+	}
+	if len(m.Fields) > 0 {
+		b.WriteString("\n")
+		for _, f := range m.Fields {
+			b.WriteString("\n" + f.Label + ": " + f.Value)
+		}
+	}
+	if len(m.Commits) > 0 {
+		b.WriteString("\n\n" + m.ListHead + ":")
+		for _, c := range m.Commits {
+			b.WriteString("\n  " + c.SHA + "  " + c.Subject)
+			if c.Author != "" {
+				b.WriteString(" (" + c.Author + ")")
+			}
+		}
+		if m.More > 0 {
+			b.WriteString("\n  … and " + strconv.Itoa(m.More) + " more")
+		}
+	}
+	if m.Reason != "" {
+		b.WriteString("\n\nReason:\n" + m.Reason)
 	}
 	if m.Link != "" {
-		t += "\n" + m.Link
+		b.WriteString("\n\nOpen in Dockup: " + m.Link)
 	}
-	return t
+	return b.String()
 }
+
+// cut shortens s to n runes.
+func cut(s string, n int) string {
+	if len([]rune(s)) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
+func shortSHA(c string) string {
+	if len(c) > 7 {
+		return c[:7]
+	}
+	return c
+}
+
+func fmtDur(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d.Seconds())) + "s"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%dh %02dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+func countWord(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+var stageLabel = map[string]string{"checkout": "Checkout", "prepare": "Prepare", "pre-deploy": "Pre hook", "pull": "Pull", "build": "Build",
+	"up": "Compose up", "restart": "Restart", "stop": "Stop", "down": "Down", "health": "Health check", "post-deploy": "Post hook"}
+
+var triggerLabel = map[string]string{"manual": "Manual", "webhook": "Git push", "schedule": "Schedule", "scm": "New commits (git poll)"}
+
+var reRepoWeb = regexp.MustCompile(`^(?:https://(?:[^@/]+@)?|ssh://git@|git@)(github\.com|gitlab\.com|bitbucket\.org)[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+// commitURL links a commit on GitHub, GitLab or Bitbucket; other hosts get none.
+func commitURL(repo, sha string) string {
+	g := reRepoWeb.FindStringSubmatch(strings.TrimSpace(repo))
+	if g == nil || sha == "" {
+		return ""
+	}
+	path := "/commit/"
+	switch g[1] {
+	case "gitlab.com":
+		path = "/-/commit/"
+	case "bitbucket.org":
+		path = "/commits/"
+	}
+	return "https://" + g[1] + "/" + g[2] + path + sha
+}
+
+// changesLine says how the deployed commit relates to the previous deploy.
+func changesLine(c *store.Changes) string {
+	if c == nil {
+		return ""
+	}
+	since := shortSHA(c.Since)
+	if c.SinceBuild > 0 {
+		since = "#" + strconv.Itoa(c.SinceBuild)
+	}
+	switch c.Kind {
+	case "first":
+		return "First deploy"
+	case "same":
+		return "No new commits since " + since
+	case "ahead":
+		return countWord(c.Count, "new commit") + " since " + since
+	case "back":
+		return "Went back " + countWord(c.Back, "commit") + " from " + since
+	case "diverged":
+		return "History rewritten since " + since + ": " + countWord(c.Count, "new commit") + ", " + strconv.Itoa(c.Back) + " dropped"
+	}
+	return ""
+}
+
+func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alertMsg {
+	m := alertMsg{When: b.Finished}
+	if m.When.IsZero() {
+		m.When = time.Now()
+	}
+	n := p.Name + " #" + strconv.Itoa(b.Number)
+	sha := shortSHA(b.Commit)
+	took := ""
+	if !b.Started.IsZero() && !b.Finished.IsZero() {
+		took = fmtDur(b.Finished.Sub(b.Started))
+	}
+	server := ""
+	h.db.View(func(s *store.State) {
+		if sv := h.serverByID(s, b.ServerID); sv != nil {
+			server = sv.Name
+		}
+	})
+	failedAt := ""
+	for _, s := range b.Stages {
+		if s.Status == "failed" {
+			failedAt = stageLabel[s.Name]
+			if failedAt == "" {
+				failedAt = s.Name
+			}
+			break
+		}
+	}
+	verb := map[string]string{"deploy": "deployed", "rollback": "rolled back", "restart": "restarted", "stop": "stopped", "down": "taken down", "pull": "pulled"}[b.Action]
+	if verb == "" {
+		verb = "finished"
+	}
+	in := func(s string) string {
+		if took == "" {
+			return s + "."
+		}
+		return s + " in " + took + "."
+	}
+	switch {
+	case ev["health"]:
+		m.Event, m.Emoji, m.Head = "health", "🩺", n+" failed its health check"
+		m.Summary = "The stack started but did not answer its health check"
+		if p.HealthURL != "" {
+			m.Summary += " at " + p.HealthURL
+		}
+		m.Summary += "."
+	case ev["failed"]:
+		m.Event, m.Emoji, m.Head = "failed", "❌", n+" failed"
+		if failedAt != "" {
+			m.Summary = "Stopped at the " + failedAt + " stage"
+		} else {
+			m.Summary = "The " + b.Action + " did not finish"
+		}
+		if took != "" {
+			m.Summary += " after " + took
+		}
+		m.Summary += "."
+	case ev["recovered"]:
+		m.Event, m.Emoji, m.Head = "recovered", "💚", n+" is back to green"
+		m.Summary = in("The last build failed; this one " + verb + " cleanly")
+	case ev["success"]:
+		m.Event, m.Emoji, m.Head = "success", "✅", n+" "+verb
+		switch {
+		case b.Action == "rollback" && sha != "":
+			m.Emoji, m.Summary = "↩️", in("Rolled back to "+sha+" on "+orWord(server, "the server"))
+		case sha != "" && (b.Action == "deploy"):
+			m.Summary = in("Deployed " + sha + " to " + orWord(server, "the server"))
+		default:
+			m.Summary = in(strings.ToUpper(verb[:1]) + verb[1:] + " on " + orWord(server, "the server"))
+		}
+	default:
+		m.Event, m.Emoji, m.Head = "cancelled", "⏹️", n+" was cancelled"
+		m.Summary = "Someone stopped the " + b.Action + " before it finished."
+		if b.By != "" {
+			m.Summary = b.By + " stopped the " + b.Action + " before it finished."
+		}
+	}
+
+	add := func(label, value string, code bool, url string) {
+		if value != "" {
+			m.Fields = append(m.Fields, alertField{Label: label, Value: value, Code: code, URL: url})
+		}
+	}
+	add("Project", p.Name, false, "")
+	add("Server", server, false, "")
+	if p.Source.Kind == "git" {
+		br := p.Source.Branch
+		if br == "" {
+			br = "main"
+		}
+		add("Branch", br, true, "")
+	}
+	if sha != "" {
+		v := sha
+		if b.Changes != nil && b.Changes.Subject != "" {
+			v += " · " + cut(b.Changes.Subject, 80)
+		}
+		add("Commit", v, false, commitURL(p.Source.Repo, b.Commit))
+	}
+	if b.Changes != nil {
+		add("Author", b.Changes.Author, false, "")
+	}
+	by := triggerLabel[b.Trigger]
+	if by == "" {
+		by = b.Trigger
+	}
+	if b.By != "" {
+		by += " by " + b.By
+	}
+	add("Triggered", by, false, "")
+	add("Duration", took, false, "")
+	if b.Changes != nil {
+		add("Changes", changesLine(b.Changes), false, "")
+		total := b.Changes.Count
+		m.ListHead = "New commits"
+		if b.Changes.Kind == "back" {
+			total = b.Changes.Back
+			m.ListHead = "Commits rolled back"
+		}
+		for i, c := range b.Changes.Commits {
+			if i == 5 {
+				break
+			}
+			m.Commits = append(m.Commits, alertCommit{SHA: shortSHA(c.SHA), URL: commitURL(p.Source.Repo, c.SHA), Subject: cut(c.Subject, 90), Author: c.Author})
+		}
+		if total > len(m.Commits) {
+			m.More = total - len(m.Commits)
+		}
+	}
+	if b.Reason != "" && b.Status == "failed" {
+		m.Reason = cut(b.Reason, 600)
+	}
+	if h.cfg.PublicURL != "" {
+		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/#/builds/" + b.ID
+	}
+	return m
+}
+
+func orWord(s, alt string) string {
+	if s == "" {
+		return alt
+	}
+	return s
+}
+
+// ---------------- sending ----------------
 
 // buildEvents lists the events a finished build counts as.
 func buildEvents(b store.Build, prev string) map[string]bool {
@@ -411,51 +694,6 @@ func buildEvents(b store.Build, prev string) map[string]bool {
 		ev["cancelled"] = true
 	}
 	return ev
-}
-
-func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alertMsg {
-	m := alertMsg{Status: b.Status}
-	switch {
-	case ev["health"]:
-		m.Title = fmt.Sprintf("🩺 %s #%d failed its health check", p.Name, b.Number)
-	case ev["failed"]:
-		m.Title = fmt.Sprintf("❌ %s #%d failed", p.Name, b.Number)
-	case ev["recovered"]:
-		m.Title = fmt.Sprintf("✅ %s #%d is back to green", p.Name, b.Number)
-	case ev["success"]:
-		m.Title = fmt.Sprintf("✅ %s #%d succeeded", p.Name, b.Number)
-	default:
-		m.Title = fmt.Sprintf("⏹ %s #%d was cancelled", p.Name, b.Number)
-	}
-	line := b.Action
-	if b.Trigger != "" {
-		line += " · " + b.Trigger
-	}
-	if b.By != "" {
-		line += " by " + b.By
-	}
-	m.Lines = append(m.Lines, "Action: "+line)
-	if b.Commit != "" {
-		c := b.Commit
-		if len(c) > 12 {
-			c = c[:12]
-		}
-		m.Lines = append(m.Lines, "Commit: "+c)
-	}
-	if !b.Started.IsZero() && !b.Finished.IsZero() {
-		m.Lines = append(m.Lines, "Took: "+b.Finished.Sub(b.Started).Round(time.Second).String())
-	}
-	if b.Reason != "" && b.Status == "failed" {
-		r := b.Reason
-		if len(r) > 600 {
-			r = r[:600] + "…"
-		}
-		m.Lines = append(m.Lines, "Reason: "+r)
-	}
-	if h.cfg.PublicURL != "" {
-		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/#/builds/" + b.ID
-	}
-	return m
 }
 
 // sendAlerts fires every enabled channel that asked for one of the events.
@@ -585,7 +823,10 @@ func sendTelegram(ctx context.Context, token, chat string, m alertMsg) error {
 	if !reTgToken.MatchString(token) {
 		return errors.New("invalid bot token")
 	}
-	v := map[string]any{"text": m.text(), "disable_web_page_preview": true}
+	v := map[string]any{"text": m.telegramHTML(), "parse_mode": "HTML", "disable_web_page_preview": true}
+	if len([]rune(m.telegramHTML())) > 4000 { // Telegram's limit: send plain text rather than cut a tag
+		v = map[string]any{"text": cut(m.text(), 4000), "disable_web_page_preview": true}
+	}
 	id, thread, _ := strings.Cut(chat, ":")
 	v["chat_id"] = id
 	if thread != "" {
@@ -605,15 +846,7 @@ func sendDiscord(ctx context.Context, u string, m alertMsg) error {
 	if !reDiscord.MatchString(u) {
 		return errors.New("not a Discord webhook URL")
 	}
-	color := map[string]int{"success": 0x22C55E, "failed": 0xEF4444}[m.Status]
-	if color == 0 {
-		color = 0x94A3B8
-	}
-	emb := map[string]any{"title": m.Title, "description": strings.Join(m.Lines, "\n"), "color": color}
-	if m.Link != "" {
-		emb["url"] = m.Link
-	}
-	body, code, err := postJSON(ctx, u, "", map[string]any{"username": "Dockup", "embeds": []any{emb}})
+	body, code, err := postJSON(ctx, u, "", map[string]any{"username": "Dockup", "embeds": []any{m.discordEmbed()}})
 	if err != nil {
 		return err
 	}
@@ -627,7 +860,7 @@ func sendSlackHook(ctx context.Context, u string, m alertMsg) error {
 	if !reSlackHook.MatchString(u) {
 		return errors.New("not a Slack webhook URL")
 	}
-	body, code, err := postJSON(ctx, u, "", map[string]any{"text": m.text()})
+	body, code, err := postJSON(ctx, u, "", m.slackPayload())
 	if err != nil {
 		return err
 	}
@@ -638,7 +871,9 @@ func sendSlackHook(ctx context.Context, u string, m alertMsg) error {
 }
 
 func sendSlackBot(ctx context.Context, token, channel string, m alertMsg) error {
-	body, code, err := postJSON(ctx, "https://slack.com/api/chat.postMessage", token, map[string]any{"channel": channel, "text": m.text(), "unfurl_links": false})
+	v := m.slackPayload()
+	v["channel"], v["unfurl_links"] = channel, false
+	body, code, err := postJSON(ctx, "https://slack.com/api/chat.postMessage", token, v)
 	if err != nil {
 		return err
 	}
@@ -739,19 +974,15 @@ func sendEmail(ctx context.Context, e store.AlertEmail, password string, m alert
 	if err != nil {
 		return err
 	}
-	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(m.Title)
-	body := strings.Join(m.Lines, "\r\n")
-	if m.Link != "" {
-		body += "\r\n\r\n" + m.Link
-	}
+	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(m.title())
 	var b strings.Builder
 	b.WriteString("From: Dockup <" + e.From + ">\r\n")
 	b.WriteString("To: " + strings.Join(e.To, ", ") + "\r\n")
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
 	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("Message-ID: <" + store.NewSecret(12) + "@dockup>\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n.", "\r\n.."), "\n.", "\n.") + "\r\n")
+	// the SMTP data writer dot-stuffs lines itself
+	b.WriteString(m.emailBody("dockup-" + store.NewSecret(12)))
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return err
 	}
@@ -820,8 +1051,13 @@ func (h *Hub) testAlert(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if len(name) > 80 {
 		name = name[:80]
 	}
-	m := alertMsg{Title: "🔔 Test alert from Dockup for " + name, Status: "success",
-		Lines: []string{"If you can read this, " + alertLabel(a.Alert) + " is set up. Real alerts tell you about the builds you chose."}}
+	m := alertMsg{Event: "test", Emoji: "🔔", Head: "Test alert for " + name, When: time.Now(),
+		Summary: "If you can read this, " + alertLabel(a.Alert) + " is set up. Real alerts look like this one, with the build's details.",
+		Fields: []alertField{{Label: "Project", Value: name}, {Label: "Channel", Value: alertLabel(a.Alert)},
+			{Label: "Events", Value: strings.Join(a.Events, ", ")}}}
+	if len(a.Events) == 0 {
+		m.Fields = m.Fields[:2]
+	}
 	if h.cfg.PublicURL != "" {
 		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/"
 	}

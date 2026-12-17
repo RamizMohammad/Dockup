@@ -250,7 +250,7 @@ func (a *Agent) execute(parent context.Context, j runner.Job) {
 	res := a.run.Run(ctx, j, ls.add)
 	ls.stop()
 
-	body, _ := json.Marshal(map[string]any{"buildId": j.BuildID, "commit": res.Commit, "err": res.Err})
+	body, _ := json.Marshal(map[string]any{"buildId": j.BuildID, "commit": res.Commit, "err": res.Err, "changes": res.Changes})
 	for i := 0; i < 6; i++ {
 		if err := a.do("POST", "/api/agent/done", bytes.NewReader(body), "application/json"); err == nil {
 			return
