@@ -2631,6 +2631,7 @@ async function pageServers() {
   const actions = (s) => can('admin') && !s.local ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
     e.stopPropagation();
     menu(e.currentTarget, [{ header: s.name },
+      s.canUpdate ? { label: 'Update agent to ' + boot.version, icon: 'download', run: () => updateAgent(s) } : null,
       { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
         if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
         try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
@@ -2641,12 +2642,39 @@ async function pageServers() {
       } }]);
   } }, icon('more')) : null;
   const fact = (label, value, cls) => h('div', { class: 'srv-fact' }, h('span', {}, label), h('b', { class: cls || '' }, value));
+  // Updating an agent from the hub: the agent pulls the hub's version and
+  // restarts its own container on it.
+  const ACTIVE = ['requested', 'pulling', 'restarting'];
+  const updateAgent = async (s) => {
+    if (!(await confirmDialog('Update ' + s.name + ' to ' + boot.version + '?',
+      'The agent pulls the ' + boot.version + ' image and restarts its container with the same settings. Deploys to this server wait until it is back, usually within a minute. If the pull fails, the current agent keeps running.',
+      { ok: 'Update agent' }))) return;
+    try { await api('POST', '/api/servers/' + s.id + '/update'); toast('Updating ' + s.name + ' to ' + boot.version); load(); } catch (x) { fail(x); }
+  };
+  const updateRow = (s) => {
+    if (s.local) return null;
+    const u = s.update;
+    if (u && ACTIVE.includes(u.state)) {
+      return h('div', { class: 'srv-upd run', role: 'status' }, h('span', { class: 'dot sm run pulse' }),
+        h('span', { class: 'srv-upd-t' }, (u.message || 'Updating') + (u.state === 'restarting' ? '…' : '')));
+    }
+    if (u && u.state === 'done' && !s.outdated) return h('div', { class: 'srv-upd ok', role: 'status' }, icon('check'), h('span', { class: 'srv-upd-t' }, u.message));
+    if (!s.outdated) return null;
+    const failed = u && u.state === 'failed' ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('x'), h('span', { class: 'srv-upd-t' }, 'Update failed: ' + u.message)) : null;
+    if (s.canUpdate) {
+      return [failed, h('div', { class: 'srv-upd' }, h('span', { class: 'srv-upd-t' }, 'The hub runs ' + boot.version + '.'),
+        can('admin') ? h('button', { class: 'btn xs primary', type: 'button', onclick: () => updateAgent(s) }, icon('download'), failed ? 'Try again' : 'Update to ' + boot.version) : null)];
+    }
+    if (!s.online || !s.updateNote) return failed;
+    return [failed, h('div', { class: 'srv-upd warn' }, h('span', { class: 'srv-upd-t' }, s.updateNote),
+      s.updateCmd && can('admin') ? h('div', { class: 'code-box' }, h('code', {}, s.updateCmd), copyBtn(s.updateCmd, 'Command')) : null)];
+  };
   const draw = (list) => {
     clear(slot);
     if (!list.length) { slot.append(emptyState('server', 'No servers yet', can('admin') ? 'Add a server to run deploys on another machine.' : 'An admin can add a server.')); return; }
     slot.append(h('div', { class: 'srv-grid' }, list.map((s) => {
       const tone = s.online ? 'ok' : 'bad';
-      const outdated = s.version && s.version !== boot.version;
+      const outdated = s.local ? false : s.outdated;
       return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
         h('div', { class: 'srv-h' },
           h('span', { class: 'sv-opt-ic' }, icon(s.local ? 'box' : 'server')),
@@ -2660,6 +2688,7 @@ async function pageServers() {
           fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
           fact('Projects', String(s.projects)),
           fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
+        updateRow(s),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
           s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')));
     })));

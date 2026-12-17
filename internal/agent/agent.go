@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/RamizMohammad/dockup/internal/runner"
+	"github.com/RamizMohammad/dockup/internal/selfupdate"
 )
 
 type Agent struct {
@@ -25,6 +26,8 @@ type Agent struct {
 	cancel map[string]context.CancelFunc
 	run    *runner.Runner
 	post   *http.Client
+
+	updating bool // a self-update is under way
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -67,7 +70,15 @@ func (a *Agent) ping() {
 		running = append(running, id)
 	}
 	a.mu.Unlock()
-	b, _ := json.Marshal(map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running})
+	// selfUpdate: "" when this agent can update itself on the hub's request,
+	// otherwise why not (older agents send nothing)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	why := ""
+	if err := selfupdate.Check(ctx); err != nil {
+		why = err.Error()
+	}
+	cancel()
+	b, _ := json.Marshal(map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running, "selfUpdate": why})
 	a.do("POST", "/api/agent/ping", bytes.NewReader(b), "application/json")
 }
 
@@ -155,6 +166,12 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 			return
 		}
 		go a.execute(ctx, j)
+	case "update":
+		var in struct{ Version string }
+		if json.Unmarshal([]byte(data), &in) != nil {
+			return
+		}
+		go a.selfUpdate(ctx, in.Version)
 	case "cancel":
 		var id string
 		json.Unmarshal([]byte(data), &id)
@@ -166,12 +183,57 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 	}
 }
 
+// selfUpdate moves this agent to the hub's version: pull the image, then hand
+// over to a helper container that recreates this one. The current agent keeps
+// running if anything fails before the helper takes over.
+func (a *Agent) selfUpdate(ctx context.Context, version string) {
+	a.mu.Lock()
+	n, busy := len(a.cancel), a.updating
+	if !busy && n == 0 {
+		a.updating = true
+	}
+	a.mu.Unlock()
+	switch {
+	case busy:
+		return
+	case n > 0:
+		a.reportUpdate("failed", fmt.Sprintf("%d build(s) are running on this server; update when they finish", n))
+		return
+	}
+	log.Printf("agent: updating to %s", version)
+	err := selfupdate.Start(ctx, version, a.reportUpdate)
+	if err != nil {
+		a.mu.Lock()
+		a.updating = false
+		a.mu.Unlock()
+		a.reportUpdate("failed", err.Error())
+	}
+}
+
+func (a *Agent) reportUpdate(state, msg string) {
+	log.Printf("agent: update %s: %s", state, msg)
+	b, _ := json.Marshal(map[string]string{"state": state, "message": msg})
+	for i := 0; i < 3; i++ {
+		if a.do("POST", "/api/agent/update", bytes.NewReader(b), "application/json") == nil {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func (a *Agent) execute(parent context.Context, j runner.Job) {
 	ctx, cancel := context.WithCancel(parent)
 	a.mu.Lock()
 	if a.cancel[j.BuildID] != nil { // duplicate delivery
 		a.mu.Unlock()
 		cancel()
+		return
+	}
+	if a.updating {
+		a.mu.Unlock()
+		cancel()
+		body, _ := json.Marshal(map[string]any{"buildId": j.BuildID, "err": "the agent is restarting for an update; run the build again in a minute"})
+		a.do("POST", "/api/agent/done", bytes.NewReader(body), "application/json")
 		return
 	}
 	a.cancel[j.BuildID] = cancel

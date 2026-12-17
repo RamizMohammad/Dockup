@@ -255,6 +255,7 @@ func (h *Hub) pump() {
 		online[id] = true
 	}
 	h.mu.Unlock()
+	hold := h.updatingServers()
 
 	var start []startItem
 	var timedOut []string
@@ -274,6 +275,9 @@ func (h *Hub) pump() {
 				b.Status, b.Finished, b.Reason = "failed", time.Now(), "project or server removed"
 				timedOut = append(timedOut, b.ID)
 				continue
+			}
+			if hold[sv.ID] {
+				continue // the agent is restarting on a new version
 			}
 			if !sv.Local && !online[sv.ID] {
 				if time.Since(b.Queued) > 5*time.Minute {

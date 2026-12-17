@@ -51,6 +51,8 @@ type Hub struct {
 	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
 	agentRun  map[string]map[string]bool // serverID -> build IDs the agent reports as running
+	agentUpd  map[string]string          // serverID -> "" if the agent can update itself, else why not
+	updates   map[string]*agentUpdate    // serverID -> latest self-update request
 	httpSrv   *http.Server
 }
 
@@ -73,6 +75,8 @@ func New(cfg Config) (*Hub, error) {
 		logins:    map[string]*loginBucket{},
 		oauthSt:   map[string]oauthState{},
 		agentRun:  map[string]map[string]bool{},
+		agentUpd:  map[string]string{},
+		updates:   map[string]*agentUpdate{},
 		ghAPI:     "https://api.github.com",
 		ghWeb:     "https://github.com",
 		ghStates:  map[string]ghState{},

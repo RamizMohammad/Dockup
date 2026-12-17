@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/RamizMohammad/dockup/internal/agent"
 	"github.com/RamizMohammad/dockup/internal/envx"
 	"github.com/RamizMohammad/dockup/internal/hub"
+	"github.com/RamizMohammad/dockup/internal/selfupdate"
 )
 
 var version = "dev"
@@ -29,6 +31,7 @@ usage:
   dockup serve     run the hub (web UI + API)
   dockup agent     run a remote agent that connects to a hub
   dockup version
+  (dockup upgrade-container is used internally when the hub updates an agent)
 
 hub environment:
   DOCKUP_ADDR=:8080           listen address
@@ -109,6 +112,20 @@ func main() {
 		}
 		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: envx.Or("DATA", "./agent-data"), Version: version}
 		a.Run(ctx)
+	case "upgrade-container":
+		// runs in the short-lived helper container an agent starts to update itself
+		if len(os.Args) != 4 {
+			usage()
+			os.Exit(2)
+		}
+		uctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := selfupdate.Recreate(uctx, os.Args[2], os.Args[3]); err != nil {
+			log.Printf("update failed: %v", err)
+			cancel()
+			os.Exit(1)
+		}
+		log.Printf("agent container now runs %s", os.Args[3])
 	default:
 		usage()
 		os.Exit(2)

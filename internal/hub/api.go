@@ -55,6 +55,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/servers", h.auth("viewer", h.listServers))
 	m.HandleFunc("POST /api/servers", h.auth("admin", h.createServer))
 	m.HandleFunc("POST /api/servers/{id}/rotate", h.auth("admin", h.rotateServer))
+	m.HandleFunc("POST /api/servers/{id}/update", h.auth("admin", h.updateServer))
 	m.HandleFunc("DELETE /api/servers/{id}", h.auth("admin", h.deleteServer))
 	m.HandleFunc("GET /api/credentials", h.auth("admin", h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
@@ -99,6 +100,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agent/ping", h.agentPing)
 	m.HandleFunc("POST /api/agent/log", h.agentLog)
 	m.HandleFunc("POST /api/agent/done", h.agentDone)
+	m.HandleFunc("POST /api/agent/update", h.agentUpdateReport)
 
 	m.Handle("/", h.static())
 }
@@ -143,6 +145,12 @@ type serverView struct {
 	Projects int       `json:"projects"`
 	Running  []string  `json:"running"` // "project #N"
 	Created  time.Time `json:"created"`
+
+	Outdated   bool         `json:"outdated"`             // agent version differs from the hub's
+	CanUpdate  bool         `json:"canUpdate"`            // the Update agent button works now
+	UpdateNote string       `json:"updateNote,omitempty"` // why it doesn't
+	UpdateCmd  string       `json:"updateCmd,omitempty"`  // manual command for agents too old to update
+	Update     *agentUpdate `json:"update,omitempty"`     // latest update request and its progress
 }
 
 func (h *Hub) serverViews() []serverView {
@@ -170,6 +178,7 @@ func (h *Hub) serverViews() []serverView {
 		h.mu.Lock()
 		out[i].Online = out[i].Local || h.agents[out[i].ID] != nil
 		h.mu.Unlock()
+		h.updateView(&out[i])
 	}
 	return out
 }

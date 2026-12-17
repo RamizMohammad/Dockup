@@ -114,6 +114,9 @@ type agentInfo struct {
 	Docker   string    `json:"docker"`
 	Version  string    `json:"version"`
 	Running  *[]string `json:"running"` // build IDs executing on the agent (nil = old agent)
+	// SelfUpdate is "" when the agent can update itself, else the reason it
+	// cannot; nil from agents older than the update feature
+	SelfUpdate *string `json:"selfUpdate"`
 }
 
 // touch refreshes LastSeen in memory; the state file is only rewritten when
@@ -134,6 +137,18 @@ func (h *Hub) touch(id string, in *agentInfo) {
 	})
 	if in != nil && in.Running != nil {
 		h.reconcile(id, *in.Running)
+	}
+	if in != nil {
+		h.mu.Lock()
+		if in.SelfUpdate != nil {
+			h.agentUpd[id] = *in.SelfUpdate
+		} else {
+			delete(h.agentUpd, id)
+		}
+		if u := h.updates[id]; u != nil && u.active() && in.Version != "" && !sameVersion(in.Version, u.From) {
+			u.State, u.Message, u.Updated = "done", "Updated to "+in.Version, time.Now()
+		}
+		h.mu.Unlock()
 	}
 }
 

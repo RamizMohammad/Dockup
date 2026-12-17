@@ -42,6 +42,19 @@ sudo systemctl disable --now dockup      # optional: this machine is only an age
 sudo systemctl enable --now dockup-agent
 ```
 
+## Update an agent
+
+When an agent's version differs from the hub's, its card on **Servers** shows **Update to vX**. The agent pulls `<its image>:<hub version>` (for example `ramizmohammad/dockup:v4.6`) and starts a short-lived helper container that recreates the agent with the same settings, mounts, environment and networks on the new image. If the pull fails, the current agent keeps running; if the new container does not start, the helper puts the old one back. Deploys to that server wait in the queue while it restarts.
+
+- The hub's version must exist as an image tag, so push `ramizmohammad/dockup:<version>` (not only `latest`) for every release.
+- Agents from before this feature need one manual update on their server first:
+
+  ```bash
+  docker compose -f docker-compose.agent.yml pull && docker compose -f docker-compose.agent.yml up -d
+  ```
+
+- Agents installed with apt update with `sudo apt upgrade dockup`.
+
 ## From source
 
 ```bash
