@@ -8,6 +8,7 @@
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites
 - [Security](security.md): what to know before you expose Dockup
 - [Architecture](architecture.md): how the code is laid out
+- [Research: RAM and ease of use](research/ram-and-usability.md): measured footprint, competitor comparison, optimization plan
 - [Changelog](changelog.md) and [release notes](release-notes/)
 
 [Back to the project README](../README.md)
