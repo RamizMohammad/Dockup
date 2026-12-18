@@ -406,13 +406,13 @@ pre.code { margin: 0; padding: 12px; background: var(--console); color: #C9D1D9;
    A dark brand rail with the step list stays put; only the step card on
    the right slides between steps. */
 .ob { min-height: 100vh; display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); background: var(--bg); }
-.ob-rail { --ab-fg: #F2F2F7; --ab-muted: #9A99AB; --ab-line: #262933; --sb-thumb: rgba(255, 255, 255, .16); --sb-thumb-h: rgba(255, 255, 255, .3);
+.ob-rail { --ab-fg: #F2F2F7; --ab-muted: #9A99AB; --ab-line: #263042; --sb-thumb: rgba(255, 255, 255, .16); --sb-thumb-h: rgba(255, 255, 255, .3);
   position: sticky; top: 0; height: 100vh; overflow: hidden auto; display: flex; flex-direction: column; gap: 28px; padding: 28px 30px; color: var(--ab-fg);
   background:
     radial-gradient(520px 380px at 10% 95%, rgba(37, 99, 235, .30), transparent 70%),
     radial-gradient(420px 300px at 95% 5%, rgba(16, 194, 110, .12), transparent 70%),
     radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.2px) 0 0 / 22px 22px,
-    #0C0E13; }
+    #0C1019; }
 .ob-rail > :not(.ab-bg) { position: relative; z-index: 1; }
 .ob-rail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ob-rail .ab-logo { color: var(--ab-fg); }
@@ -437,7 +437,7 @@ pre.code { margin: 0; padding: 12px; background: var(--console); color: #C9D1D9;
 .ob-step:nth-child(4) { animation-delay: .24s; } .ob-step:nth-child(5) { animation-delay: .3s; }
 .ob-step:hover { text-decoration: none; color: var(--ab-fg); }
 .ob-step i { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; font: 600 11.5px var(--mono); font-style: normal;
-  background: #1E2027; border: 1px solid var(--ab-line); color: var(--ab-muted); transition: background .3s, border-color .3s, color .3s, transform .3s var(--ease); }
+  background: #1D2431; border: 1px solid var(--ab-line); color: var(--ab-muted); transition: background .3s, border-color .3s, color .3s, transform .3s var(--ease); }
 .ob-step i svg.i { display: none; width: 13px; height: 13px; stroke-width: 3; }
 .ob-step:hover:not(.on) i { border-color: #93C5FD; }
 .ob-step.done i { background: #10C26E; border-color: #10C26E; color: #111318; }
@@ -734,9 +734,9 @@ a.gs-item:hover { text-decoration: none; border-color: var(--hover-line); transf
 /* =====================================================================
    Pulse: Dockup's card language (v0.4)
    Color is status, never decoration:
-     emerald = healthy / passed      coral  = failed / broken
+     emerald = healthy / passed      red    = failed / broken
      yellow  = needs attention       blue   = info / running
-     lime    = "you are here" (active navigation only)
+     sky     = "you are here" (active navigation only)
    Saturated fills are reserved for the few headline cards on a page;
    tables, logs and forms stay calm and dense.
    ===================================================================== */
@@ -747,7 +747,7 @@ a.gs-item:hover { text-decoration: none; border-color: var(--hover-line); transf
   --r-sm: 6px; --r: 10px; --r-lg: 18px;
   --top: 56px; --side: 228px;
   /* card fills: identical in both themes, with their own foreground */
-  --c-ok: #10C26E;   --c-bad: #F87171;  --c-warn: #FFE135; --c-info: #2563EB; --c-live: #B4F02C;
+  --c-ok: #10C26E;   --c-bad: #EF4444;  --c-warn: #FFE135; --c-info: #3F6FD1; --c-live: #93C5FD;
   --on-c: #111318;   --on-info: #FFFFFF;
   --ink: #111318;
 }
@@ -760,21 +760,21 @@ a.gs-item:hover { text-decoration: none; border-color: var(--hover-line); transf
   --shadow: 0 18px 50px rgba(17,19,24,.14); --card-shadow: 0 1px 0 rgba(17,19,24,.04), 0 1px 3px rgba(17,19,24,.05);
 }
 :root[data-theme="dark"] {
-  --bg: #0C0E13; --panel: #15171D; --panel-2: #1A1C23; --raised: #1E2027; --chip: #23262E;
-  --line: #262933; --line-2: #313541; --line-soft: #1E2129;
+  --bg: #0C1019; --panel: #141A24; --panel-2: #181F2B; --raised: #1D2431; --chip: #212A37;
+  --line: #263042; --line-2: #313C50; --line-soft: #1C2431;
   --fg: #D9D9E3; --fg-strong: #F2F2F7; --muted: #9A99AB; --faint: #7D7B8E;
   --accent: #93C5FD; --primary: #2563EB; --primary-h: #1D4ED8;
-  --ok: #4DE08D; --ok-bar: #10C26E; --bad: #FF8B8B; --bad-bar: #E5484D; --warn: #FFD84D; --run: #93C5FD; --neutral: #8A8899;
-  --console: #08090C; --shadow: 0 18px 50px rgba(0,0,0,.6); --card-shadow: none;
+  --ok: #4DE08D; --ok-bar: #10C26E; --bad: #F87171; --bad-bar: #E5484D; --warn: #FFD84D; --run: #93C5FD; --neutral: #8A8899;
+  --console: #080B12; --shadow: 0 18px 50px rgba(0,0,0,.6); --card-shadow: none;
 }
 
 :root[data-theme="light"] { color-scheme: light;
-  --sel-bg: color-mix(in srgb, var(--c-live) 15%, var(--panel)); --sel-line: color-mix(in srgb, #6E9E12 50%, var(--line)); --sel-bar: #84BD1C;
+  --sel-bg: color-mix(in srgb, var(--c-live) 15%, var(--panel)); --sel-line: color-mix(in srgb, #3B82F6 50%, var(--line)); --sel-bar: #3B82F6;
   --hover-line: color-mix(in srgb, var(--accent) 32%, var(--line-2)); --hover-bg: var(--panel-2);
   --sb-thumb: color-mix(in srgb, var(--fg) 20%, transparent); --sb-thumb-h: color-mix(in srgb, var(--fg) 36%, transparent); }
 :root[data-theme="dark"] { color-scheme: dark;
   --fg: #F4F4F8; --fg-strong: #FFFFFF; --muted: #B4B3C5; --faint: #908EA3;
-  --sel-bg: color-mix(in srgb, var(--c-live) 28%, #FFFFFF); --sel-line: var(--c-live); --sel-bar: #84BD1C;
+  --sel-bg: color-mix(in srgb, var(--c-live) 28%, #FFFFFF); --sel-line: var(--c-live); --sel-bar: #3B82F6;
   --hover-line: color-mix(in srgb, var(--accent) 32%, var(--line-2)); --hover-bg: var(--panel-2);
   --sb-thumb: color-mix(in srgb, var(--fg) 16%, transparent); --sb-thumb-h: color-mix(in srgb, var(--fg) 30%, transparent); }
 
@@ -1417,13 +1417,13 @@ a.ri-main:hover { text-decoration: none; }
    the form half follows the theme.
    ===================================================================== */
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(380px, 1fr); background: var(--panel); }
-.auth-brand { --ab-fg: #F2F2F7; --ab-muted: #9A99AB; --ab-line: #262933;
+.auth-brand { --ab-fg: #F2F2F7; --ab-muted: #9A99AB; --ab-line: #263042;
   position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 32px; padding: 36px 48px; color: var(--ab-fg);
   background:
     radial-gradient(640px 420px at 12% 88%, rgba(37, 99, 235, .30), transparent 70%),
     radial-gradient(520px 360px at 92% 8%, rgba(16, 194, 110, .12), transparent 70%),
     radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.2px) 0 0 / 22px 22px,
-    #0C0E13; }
+    #0C1019; }
 .ab-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ab-logo { display: flex; align-items: center; gap: 9px; }
 .ab-logo .logo-mark { width: 30px; height: 30px; }
@@ -1508,7 +1508,7 @@ a.ri-main:hover { text-decoration: none; }
 .ab-bg > i { position: absolute; border-radius: 50%; filter: blur(70px); }
 .ab-bg .o1 { width: 440px; height: 440px; left: -140px; bottom: -160px; background: rgba(37, 99, 235, .42); animation: ab-drift1 22s ease-in-out infinite alternate; }
 .ab-bg .o2 { width: 340px; height: 340px; right: -90px; top: -110px; background: rgba(16, 194, 110, .20); animation: ab-drift2 26s ease-in-out infinite alternate; }
-.ab-bg .o3 { width: 260px; height: 260px; left: 48%; top: 38%; background: rgba(180, 240, 44, .08); animation: ab-drift3 30s ease-in-out infinite alternate; }
+.ab-bg .o3 { width: 260px; height: 260px; left: 48%; top: 38%; background: rgba(147, 197, 253, .08); animation: ab-drift3 30s ease-in-out infinite alternate; }
 .ab-ring { position: absolute; right: -190px; bottom: -190px; width: 540px; height: 540px; border-radius: 50%; border: 1px dashed rgba(255, 255, 255, .09);
   animation: ab-spin 70s linear infinite; }
 .ab-ring.r2 { right: -110px; bottom: -110px; width: 380px; height: 380px; border: 1px solid rgba(147, 197, 253, .12); animation-duration: 40s; animation-direction: reverse; }
@@ -1520,21 +1520,21 @@ a.ri-main:hover { text-decoration: none; }
 @keyframes ab-spin { to { transform: rotate(360deg); } }
 
 /* example deploy card on the brand half */
-.ab-demo { max-width: 560px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(21, 23, 29, .72);
+.ab-demo { max-width: 560px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(20, 26, 37, .72);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); overflow: hidden; box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
   transition: border-color .5s; animation: ab-in .6s 1.15s var(--ease) backwards; }
 .ab-demo.end { border-color: rgba(77, 224, 141, .28); }
 .ad-bar { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid rgba(255, 255, 255, .06); font: 11px var(--mono); color: var(--ab-muted); }
 .ad-dots { display: flex; gap: 5px; }
 .ad-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .14); }
-.ad-dots i:nth-child(1) { background: #F87171; } .ad-dots i:nth-child(2) { background: #FFE135; } .ad-dots i:nth-child(3) { background: #10C26E; }
+.ad-dots i:nth-child(1) { background: #EF4444; } .ad-dots i:nth-child(2) { background: #FFE135; } .ad-dots i:nth-child(3) { background: #10C26E; }
 .ad-title { color: var(--ab-fg); }
 .ad-tag { margin-left: auto; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--ab-line); }
 .ad-flow { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 16px 10px 10px; }
 .ad-track { position: absolute; left: 12.5%; right: 12.5%; top: 31px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .08); }
 .ad-track b { display: block; height: 100%; width: calc(var(--p, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, #93C5FD, #4DE08D); transition: width .7s var(--ease); }
 .ad-st { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; font: 600 11px var(--font); color: var(--ab-muted); transition: color .3s; }
-.ad-st i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1E2027; border: 1px solid var(--ab-line); color: var(--ab-muted);
+.ad-st i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1D2431; border: 1px solid var(--ab-line); color: var(--ab-muted);
   transition: background .3s, color .3s, border-color .3s; }
 .ad-st i svg.i { width: 14px; height: 14px; }
 .ad-st.on, .ad-st.done { color: var(--ab-fg); }
@@ -1602,7 +1602,7 @@ a.ri-main:hover { text-decoration: none; }
   .sso .btn:hover { transform: none; }
 }
 
-/* dark mode: selected cards use the day's pale lime, so their text turns dark */
+/* dark mode: selected cards use the pale sky blue, so their text turns dark */
 :root[data-theme="dark"] .ed-step.on .ed-step-t b, :root[data-theme="dark"] .um-role.on b, :root[data-theme="dark"] .um-role.on svg.i { color: var(--ink); }
 :root[data-theme="dark"] .ed-step.on .ed-step-t span, :root[data-theme="dark"] .um-role.on span { color: rgba(17, 19, 24, .68); }
 :root[data-theme="dark"] .ed-step.on.req .ed-step-t span, :root[data-theme="dark"] .ed-step.on.danger .ed-step-t b { color: #B42318; }
@@ -1669,11 +1669,11 @@ a.ri-main:hover { text-decoration: none; }
   --card-shadow: var(--e1); --shadow: var(--e4);
 }
 :root[data-theme="dark"] {
-  --bg: #0B0D12; --panel: #16181F; --panel-2: #1B1D25; --raised: #20232B; --chip: #262932;
+  --bg: #0B0F18; --panel: #141A25; --panel-2: #19202C; --raised: #1E2633; --chip: #242D3B;
   --text-1: #FFFFFF; --text-2: #D2D1DE; --text-3: #A7A5B9; --text-on-accent: #FFFFFF; --text-on-fill: #111318;
   --link: #9EC5FF; --link-h: #CFE1FF;
   --ok-text: #6CF0A6;  --ok-soft: #0E2C1E;  --ok-line: #23603F;
-  --bad-text: #FFA3A3; --bad-soft: #3A1517; --bad-line: #7A2A2E;
+  --bad-text: #FCA5A5; --bad-soft: #3A1517; --bad-line: #7A2A2E;
   --warn-text: #FFE36E; --warn-soft: #2F270A; --warn-line: #6B5718;
   --info-text: #A9CBFF; --info-soft: #102446; --info-line: #1F4A8F;
   --fg: #F4F4F8; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
@@ -1764,7 +1764,7 @@ label.f { align-content: start; }
 .al-ic.k-telegram { background: #229ED9; }
 .al-ic.k-discord { background: #5865F2; }
 .al-ic.k-slack { background: #4A154B; }
-.al-ic.k-email { background: #EA580C; }
+.al-ic.k-email { background: #DC2626; }
 .al-ic.k-webhook { background: var(--chip); color: var(--text-2); border: 1px solid var(--line); }
 
 .al-list { display: flex; flex-direction: column; gap: 12px; }
