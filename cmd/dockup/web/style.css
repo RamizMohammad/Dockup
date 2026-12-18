@@ -1941,3 +1941,184 @@ select.dd-native { display: none !important; }
 .split.go > .btn, .split.go > .btn:hover { background: var(--c-ok); border-color: var(--c-ok); color: var(--ink); }
 .split.go > .btn:hover { filter: brightness(1.08); }
 .split.go > .btn:last-child { border-left: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); color: var(--ink); }
+
+/* =====================================================================
+   Atlas · Indigo Slate (v0.5)
+   A calm console: slate-indigo header bar over a light workspace, light
+   sidebar, square corners, one soft indigo for actions and "running".
+   Status colours are muted so failures read clearly without alarm.
+   This layer sits last and only re-tunes tokens and shapes.
+   ===================================================================== */
+@font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/source-sans-3-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/source-sans-3-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/source-sans-3-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/source-sans-3-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Source Code Pro"; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/source-code-pro-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Source Code Pro"; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/source-code-pro-latin-600-normal.woff2) format("woff2"); }
+:root {
+  --font: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Source Code Pro", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+  --display: var(--font);
+  --r-sm: 3px; --r: 4px; --r-lg: 6px;
+  --top: 52px; --side: 228px;
+  --ink: #111318; --on-c: #111318; --on-info: #FFFFFF;
+}
+:root[data-theme="light"] {
+  --bg: #F5F5F8; --panel: #FFFFFF; --panel-2: #F8F8FB; --raised: #F2F2F7; --chip: #ECEDF3;
+  --line: #DCDDE6; --line-2: #CDCFDB; --line-soft: #E8E9F0;
+  --text-1: #1B1C2A; --text-2: #4A4C5E; --text-3: #5B5D70; --text-on-accent: #FFFFFF; --text-on-fill: #111318;
+  --fg: #2B2D3D; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --link: #4049B5; --link-h: #2F3794; --accent: var(--link);
+  --primary: #4B55C4; --primary-h: #3F48B0;
+  --c-ok: #5CC08A; --c-bad: #E58A80; --c-warn: #E8C35A; --c-info: #4B55C4; --c-live: #DDE0FB;
+  --ok-text: #217A4B;  --ok-soft: #E6F4EC;  --ok-line: #B9DEC9;
+  --bad-text: #B2392E; --bad-soft: #FBECEA; --bad-line: #EDC3BE;
+  --warn-text: #865A00; --warn-soft: #FBF2DC; --warn-line: #E8D3A0;
+  --info-text: #353D9E; --info-soft: #ECEDFA; --info-line: #C9CCF2;
+  --ok: var(--ok-text); --ok-bar: #3A9A66; --bad: var(--bad-text); --bad-bar: #C2493D; --warn: var(--warn-text); --run: var(--info-text); --neutral: #8A8DA3;
+  --console: #15162A;
+  --hd: #272B45; --hd-2: #323756; --hd-line: #3B4063; --hd-tx: #F4F4FA; --hd-mu: #B9BCD6;
+  --sel-bg: #ECEDFA; --sel-line: #B7BCF0; --sel-bar: #4B55C4;
+  --hover-line: #B7BCF0; --hover-bg: var(--panel-2);
+  --e1: 0 1px 2px rgba(27, 28, 42, .06); --e2: 0 2px 6px rgba(27, 28, 42, .09); --e3: 0 6px 18px rgba(27, 28, 42, .14); --e4: 0 18px 48px rgba(27, 28, 42, .22);
+  --card-shadow: var(--e1); --shadow: var(--e4);
+}
+:root[data-theme="dark"] {
+  --bg: #111219; --panel: #171822; --panel-2: #1B1C27; --raised: #1E1F2B; --chip: #252737;
+  --line: #2D2F3E; --line-2: #3A3D50; --line-soft: #222431;
+  --text-1: #EEEFF6; --text-2: #C3C5D6; --text-3: #9FA1B5; --text-on-accent: #171A3D; --text-on-fill: #111318;
+  --fg: #D9DAE6; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --link: #B1B7F7; --link-h: #D0D4FB; --accent: var(--link);
+  --primary: #A3AAF5; --primary-h: #B8BEF8;
+  --c-ok: #5DBB8A; --c-bad: #E0796D; --c-warn: #D9AE4F; --c-info: #A3AAF5; --c-live: #A3AAF5;
+  --on-info: #171A3D;
+  --ok-text: #7FCFA3;  --ok-soft: #15291F;  --ok-line: #2B5440;
+  --bad-text: #EE958B; --bad-soft: #301A18; --bad-line: #62322D;
+  --warn-text: #E3BE6A; --warn-soft: #2B2412; --warn-line: #5A4A22;
+  --info-text: #C3C8FA; --info-soft: #24284A; --info-line: #3E4480;
+  --ok: var(--ok-text); --ok-bar: #4FA87A; --bad: var(--bad-text); --bad-bar: #C9655A; --warn: var(--warn-text); --run: var(--info-text); --neutral: #8A8DA3;
+  --console: #0C0D13;
+  --hd: #0E1020; --hd-2: #1A1D33; --hd-line: #2A2E4A; --hd-tx: #E5E6EF; --hd-mu: #A7AAC4;
+  --sel-bg: #24284A; --sel-line: #4F57A8; --sel-bar: #A3AAF5;
+  --hover-line: #4F57A8; --hover-bg: var(--panel-2);
+  --e1: 0 1px 2px rgba(0, 0, 0, .35); --e2: 0 3px 10px rgba(0, 0, 0, .40); --e3: 0 8px 24px rgba(0, 0, 0, .50); --e4: 0 20px 56px rgba(0, 0, 0, .60);
+  --card-shadow: var(--e1); --shadow: var(--e4);
+}
+body { font-size: 14px; font-feature-settings: normal; }
+h1 { font: 600 24px/30px var(--font); letter-spacing: -.01em; }
+h2 { font: 600 15px/20px var(--font); letter-spacing: 0; }
+h3, .wordmark, .brand { font-family: var(--font); }
+::selection { background: var(--primary); color: var(--text-on-accent); }
+
+/* header bar: slate-indigo in both themes */
+.top { background: var(--hd); border-bottom: 1px solid var(--hd-line); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--hd-tx); }
+.top::after { display: none; }
+.top .brand, .top .brand .wordmark { color: var(--hd-tx); }
+.top .brand .wordmark span, :root[data-theme="dark"] .top .brand .wordmark span { color: #B4F02C; }
+.top .brand:hover .logo-mark { transform: none; box-shadow: none; }
+.top .vsep { background: var(--hd-line); }
+.top .instance { background: transparent; border-color: transparent; color: var(--hd-mu); padding-left: 0; }
+.top .instance b { color: var(--hd-tx); }
+.top .instance .tag { background: var(--hd-2); border-color: var(--hd-line); color: var(--hd-mu); }
+.top .search-btn { height: 34px; border-radius: var(--r); background: var(--hd-2); border: 1px solid var(--hd-line); color: var(--hd-mu); width: 420px; }
+.top .search-btn:hover { background: var(--hd-2); border-color: #6B73C9; color: var(--hd-tx); box-shadow: none; }
+.top .search-btn kbd { background: transparent; border-color: var(--hd-line); color: var(--hd-mu); border-radius: var(--r-sm); }
+.top .pill { height: 28px; border-radius: var(--r); background: var(--hd-2); border-color: var(--hd-line); color: var(--hd-tx); }
+.top .pill:hover { background: var(--hd-2); border-color: #6B73C9; }
+.top .icon-btn { width: 32px; height: 32px; border-radius: var(--r); color: var(--hd-mu); }
+.top .icon-btn:hover { background: var(--hd-2); border-color: var(--hd-line); color: var(--hd-tx); }
+.top .role { border-radius: var(--r-sm); color: var(--hd-tx); background: var(--hd-2); border-color: var(--hd-line); }
+.top .avatar { width: 30px; height: 30px; background: #A3AAF5; color: #171A3D; box-shadow: none; }
+.top .avatar:hover { transform: none; box-shadow: 0 0 0 2px var(--hd), 0 0 0 3px #A3AAF5; }
+@media (max-width: 1200px) { .top .search-btn { width: 280px; } }
+@media (max-width: 1100px) { .top .search-btn { width: 220px; } }
+
+/* sidebar: light, flat, a tinted row for "you are here" */
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px; }
+.nav-h { font: 600 10.5px var(--mono); letter-spacing: .08em; color: var(--text-3); }
+.nav { gap: 2px; }
+.nav a { border-radius: var(--r); padding: 7px 10px; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.nav a svg { color: var(--text-3); }
+.nav a:hover { background: var(--raised); color: var(--text-1); }
+.nav a.on, :root[data-theme="dark"] .nav a.on { background: var(--sel-bg); color: var(--info-text); box-shadow: inset 3px 0 0 var(--sel-bar); font-weight: 600; }
+.nav a.on svg, .nav a.on .n { color: var(--info-text); }
+.nav-sub a.on { background: var(--sel-bg); color: var(--info-text); }
+.nav-sub a.on::before { background: var(--sel-bar); }
+.capacity { border-radius: var(--r-lg); }
+.main { padding: 20px 28px 70px; }
+.crumbs { font: 500 13px var(--font); color: var(--text-3); }
+
+/* square corners everywhere */
+.card, .agent, .tbl-wrap, .stat, .pc, .feed-item, .menu, .modal, .palette, .toast, .callout, .console-wrap, .chg-list,
+.sv-head, .sv-build, .sv-cell, .stages .stage, .row-item, .al-card, .al-tile, .sv-opt, .srv-card, .dd-menu, .ed-about,
+.al-empty, .al-nocred, .al-saved, .srv-fact, .srv-upd, .dash-card, .cr-card, .um-card, .choice, .ed-step, .um-role, .gs-item, .in-cell { border-radius: var(--r-lg); }
+.btn, .btn.sm, .btn.xs, .btn.lg, .inp, select.inp, textarea.inp, .dd-btn, .dd-opt, .pc-chip, .al-ev, .seg, .seg button, .tag, .al-ic, .sv-opt-ic, .cr-top .al-ic, .al-ic.big { border-radius: var(--r); }
+.split > .btn:first-child { border-radius: var(--r) 0 0 var(--r); } .split > .btn:last-child { border-radius: 0 var(--r) var(--r) 0; }
+.badge, .sv-num, .sv-cc, .sv-chip, .um-you, .stat .chip { border-radius: var(--r-sm); }
+.hist i, .pc-hist .hist i, .spark i { border-radius: 2px; }
+
+/* buttons: one indigo primary, quiet secondary */
+.btn { height: 32px; font-size: 13.5px; font-weight: 600; background: var(--panel); border-color: var(--line-2); color: var(--text-1); }
+.btn:hover { border-color: var(--hover-line); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-accent); }
+.btn.primary:hover { background: var(--primary-h); border-color: var(--primary-h); }
+.btn.go, .split.go > .btn, .split.go > .btn:hover { background: var(--primary); border-color: var(--primary); color: var(--text-on-accent); }
+.split.go { border-color: var(--primary); }
+.split.go > .btn:last-child { border-left-color: color-mix(in srgb, var(--text-on-accent) 25%, transparent); color: var(--text-on-accent); }
+.btn.go:hover, .split.go > .btn:hover { filter: none; background: var(--primary-h); }
+.btn.danger.solid { background: var(--bad-bar); border-color: var(--bad-bar); color: #FFFFFF; }
+.sv-opt.on .sv-opt-check, .dd-opt.on .dd-box { background: var(--primary); border-color: var(--primary); color: var(--text-on-accent); }
+.dd-opt .dd-box svg.i { color: var(--text-on-accent); }
+.pc-chip.on, :root[data-theme="dark"] .pc-chip.on { background: var(--sel-bg); border-color: var(--sel-line); color: var(--info-text); }
+.pc-chip.on span, .pc-chip.on svg, :root[data-theme="dark"] .pc-chip.on span, :root[data-theme="dark"] .pc-chip.on svg { color: var(--info-text); }
+
+/* KPI tiles: white tiles with a tinted icon, no solid colour blocks */
+.stat, .stat[class*="tone-"] { background: var(--panel); color: var(--text-1); border: 1px solid var(--line); min-height: 116px; padding: 16px; }
+.stat .k, .stat[class*="tone-"] .k { font: 600 13px var(--font); color: var(--text-2) !important; }
+.stat .v b, .stat[class*="tone-"] .v b { font: 600 30px/1 var(--font); letter-spacing: -.01em; color: var(--text-1) !important; }
+.stat .v span, .stat .foot, .stat[class*="tone-"] .v span, .stat[class*="tone-"] .foot { color: var(--text-3) !important; opacity: 1; }
+.stat[class*="tone-"] a { color: var(--link) !important; }
+.stat .kpi-line a { font: 600 28px/1 var(--font) !important; }
+.stat .ic, .stat.tone-info .ic { width: 34px; height: 34px; border-radius: var(--r); background: var(--info-soft); color: var(--info-text); }
+.stat.tone-ok .ic { background: var(--ok-soft); color: var(--ok-text); }
+.stat.tone-bad .ic { background: var(--bad-soft); color: var(--bad-text); }
+.stat.tone-warn .ic { background: var(--warn-soft); color: var(--warn-text); }
+.stat .chip, .stat.tone-info .chip { background: var(--chip); color: var(--text-2); }
+.stat.tone-ok .chip { background: var(--ok-soft); color: var(--ok-text); }
+.stat.tone-bad .chip { background: var(--bad-soft); color: var(--bad-text); }
+.stat.tone-warn .chip { background: var(--warn-soft); color: var(--warn-text); }
+.stat .spark i, .stat[class*="tone-"] .spark i { background: var(--c-ok); opacity: 1; }
+.stat .spark i.bad, .stat[class*="tone-"] .spark i.bad, .stat.tone-warn .spark i.bad, .stat.tone-info .spark i.bad { background: var(--c-bad); }
+.stat .spark i.none, .stat[class*="tone-"] .spark i.none { background: var(--line-2); opacity: 1; }
+.stat:hover, :root[data-theme="dark"] .stat:hover { box-shadow: var(--e2); }
+
+/* tables: a header row on a tinted strip */
+th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); background: var(--panel-2); }
+.tbl-wrap { border: 1px solid var(--line); }
+
+/* stage view and build history in the muted status colours */
+.sv-head { background: var(--panel-2); border: 1px solid var(--line-soft); }
+.sv-name { font-family: var(--font); }
+.sv-cell.failed { color: var(--bad-text); background: var(--bad-soft); border-color: var(--bad-line); }
+.sv-cell.running { color: var(--info-text); }
+.sv-num.run { color: var(--on-info); }
+.pc-name, .dash-empty b { font-family: var(--font); }
+.console { background: var(--console); }
+
+/* pieces that used to sit on lime now use the calm indigo tint */
+.doc-path .doc-n, .um-you { background: var(--sel-bg); color: var(--info-text); }
+.doc-toc a.on { background: var(--sel-bg); color: var(--info-text); }
+.um-card.me { border-color: var(--sel-line); box-shadow: 0 0 0 1px var(--sel-line); }
+:root[data-theme="dark"] .sv-opt.on .sv-opt-t b { color: var(--text-1); }
+:root[data-theme="dark"] .sv-opt.on .sv-opt-t span { color: var(--text-3); }
+:root[data-theme="dark"] .sv-opt.on .sv-chip, :root[data-theme="dark"] .sv-opt.on .sv-opt-ic { background: var(--chip); color: var(--text-2); }
+:root[data-theme="dark"] .ed-step.on .ed-step-t b, :root[data-theme="dark"] .um-role.on b, :root[data-theme="dark"] .um-role.on svg.i { color: var(--text-1); }
+:root[data-theme="dark"] .ed-step.on .ed-step-t span, :root[data-theme="dark"] .um-role.on span { color: var(--text-3); }
+:root[data-theme="dark"] .ed-step.on.req .ed-step-t span, :root[data-theme="dark"] .ed-step.on.danger .ed-step-t b { color: var(--bad-text); }
+:root[data-theme="dark"] .choice.sel b { color: var(--text-1); }
+:root[data-theme="dark"] .choice.sel span { color: var(--text-3); }
+.wordmark span, :root[data-theme="light"] .wordmark span { color: var(--primary); }
+:root[data-theme] .top .brand .wordmark span, :root[data-theme] .auth-brand .wordmark span, :root[data-theme] .ab-logo .wordmark span { color: #B4F02C; }
+/* indigo fills carry dark text in the dark theme, where the indigo is light */
+.split > .btn:hover { background: var(--primary); color: var(--text-on-accent); }
+.doc-hero, .doc-hero h2, .doc-hero h2 svg, .doc-hero p, .doc-n, .doc-steps li::before, .an-box.hub, .avatar.sm, .ed-step.on .ed-num.opt, .ed-step.on .ed-num.none, .um-av.admin, .um-m.on .um-m-ic, .sv-num.run { color: var(--on-info); }
