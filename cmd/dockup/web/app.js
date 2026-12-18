@@ -1318,8 +1318,53 @@ function sectionMenu(anchor, sc, i, secs, count, titleEl) {
   menu(anchor, items);
 }
 
+// How the Projects page is laid out, kept per user in this browser: rows
+// (sections stacked, cards in a grid) or a board (one column per section),
+// card width, card size, and whether empty sections show.
+const VIEW_DEF = { layout: 'rows', width: 'm', density: 'comfy', empty: 'show' };
+const CARD_W = { s: 260, m: 300, l: 360 };
+const viewKey = () => 'dockup-proj-view:' + (boot.user ? boot.user.id : '');
+function projView() {
+  let v = {};
+  try { v = JSON.parse(localStorage.getItem(viewKey()) || '{}') || {}; } catch (e) { /* storage blocked */ }
+  const out = Object.assign({}, VIEW_DEF);
+  for (const k in VIEW_DEF) if (typeof v[k] === 'string') out[k] = v[k];
+  return out;
+}
+function setProjView(patch) {
+  const v = Object.assign(projView(), patch);
+  try { localStorage.setItem(viewKey(), JSON.stringify(v)); } catch (e) { /* storage blocked */ }
+  if (secRedraw) secRedraw();
+  return v;
+}
+// seg draws a small segmented choice that saves to the layout at once
+function viewSeg(key, choices, onChange) {
+  const cur = projView()[key];
+  const el = h('div', { class: 'seg', role: 'group' });
+  for (const [v, label, ic] of choices) {
+    el.append(h('button', { type: 'button', class: cur === v ? 'on' : '', 'aria-pressed': String(cur === v),
+      onclick: () => { setProjView({ [key]: v }); el.querySelectorAll('button').forEach((b, i) => { const on = choices[i][0] === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); if (onChange) onChange(v); } },
+    ic ? icon(ic) : null, label));
+  }
+  return el;
+}
+const LAYOUTS = [['rows', 'Rows', 'list'], ['board', 'Board', 'columns']];
+function customizeView(onChange) {
+  const row = (label, hint, seg) => h('div', { class: 'vw-row' }, h('div', {}, h('b', {}, label), h('span', {}, hint)), seg);
+  modal({ title: 'Customize the Projects page', sub: 'Saved for you in this browser. Changes show behind this window as you pick.',
+    body: h('div', { class: 'vw-list' },
+      row('Layout', 'Rows stack the sections; Board puts each section in its own column.', viewSeg('layout', LAYOUTS, onChange)),
+      row('Card width', 'Column width on the board, smallest card width in rows.', viewSeg('width', [['s', 'Narrow'], ['m', 'Medium'], ['l', 'Wide']])),
+      row('Card size', 'Compact hides the source path and build history bars.', viewSeg('density', [['comfy', 'Comfortable'], ['compact', 'Compact']])),
+      row('Empty sections', 'Hidden sections cannot take dropped cards until you show them.', viewSeg('empty', [['show', 'Show'], ['hide', 'Hide']]))),
+    actions: [{ label: 'Reset', run: () => { setProjView(Object.assign({}, VIEW_DEF)); if (onChange) onChange(); return true; } },
+      { label: 'Done', kind: 'primary', run: () => true }] });
+}
+
 function projectSections(projects, sections, opts) {
   opts = opts || {};
+  const view = opts.view || VIEW_DEF;
+  const board = view.layout === 'board';
   if (!sections || !sections.length || !projects.length) return projectCards(projects, opts);
   const filter = (opts.filter || '').toLowerCase();
   const folders = [...new Set(projects.map((p) => p.folder || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
@@ -1332,12 +1377,14 @@ function projectSections(projects, sections, opts) {
   shown.forEach((p) => (by[p.section] || by[sections[0].id]).push(p));
   const edit = can('operator');
   const closed = secCollapsed();
-  const out = h('div', { class: 'pc-wrap' }, folderChips(projects, folders, folder, opts));
+  const out = h('div', { class: 'pc-wrap sec-wrap' + (board ? ' board' : '') + (view.density === 'compact' ? ' dense' : ''),
+    style: { '--card-w': (CARD_W[view.width] || CARD_W.m) + 'px' } }, folderChips(projects, folders, folder, opts));
+  const holder = board ? h('div', { class: 'sec-board' }) : out;
   if (narrowed && !shown.length) out.append(h('div', { class: 'card' }, h('div', { class: 'empty' }, opts.filter ? 'No projects match “' + opts.filter + '”' : 'No projects in this folder')));
   let dragId = null;
   sections.forEach((sc, i) => {
     const list = by[sc.id].sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
-    if (narrowed && !list.length) return;
+    if ((narrowed || view.empty === 'hide') && !list.length) return;
     const isClosed = !narrowed && !!closed[sc.id];
     const count = projects.filter((p) => p.section === sc.id).length;
     const title = h('h2', { class: 'sec-name', dataset: { sec: sc.id }, title: edit ? 'Double-click to rename' : null,
@@ -1350,7 +1397,7 @@ function projectSections(projects, sections, opts) {
       h('span', { class: 'grow' }),
       edit ? h('button', { type: 'button', class: 'icon-btn sec-more', 'aria-label': 'Section options', title: 'Section options',
         onclick: (e) => { e.stopPropagation(); sectionMenu(e.currentTarget, sc, i, sections, count, title); } }, icon('more')) : null);
-    const body = isClosed ? null : list.length ? h('div', { class: 'pc-grid' }, list.map((p) => {
+    const body = isClosed ? null : list.length ? h('div', { class: board ? 'sec-cards' : 'pc-grid' }, list.map((p) => {
       const card = projectCard(p);
       if (edit) {
         card.draggable = true;
@@ -1373,9 +1420,10 @@ function projectSections(projects, sections, opts) {
         if (p && (p.section !== sc.id || !p.pinned)) moveProject(p, sc.id);
       });
     }
-    out.append(el);
+    holder.append(el);
   });
-  if (edit && !narrowed && sections.length < 20) out.append(h('button', { type: 'button', class: 'sec-add', onclick: addSection }, icon('plus'), 'Add section'));
+  if (edit && !narrowed && sections.length < 20) holder.append(h('button', { type: 'button', class: 'sec-add', onclick: addSection }, icon('plus'), 'Add section'));
+  if (board) out.append(holder);
   return out;
 }
 
@@ -1526,10 +1574,15 @@ async function pageProjects() {
   const folder = { v: null };
   const slot = h('div');
   const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
+  const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  h('div', { class: 'filters' }, filterInp), slot);
-  const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw })); };
+  h('div', { class: 'filters' }, filterInp, h('span', { class: 'grow' }), layoutSlot,
+    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), slot);
+  const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
+  // the Rows / Board switch beside Customize, redrawn when the dialog changes it
+  function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
+  drawLayout();
   secBusy = false; secRedraw = draw;
   onCleanup(() => { secRedraw = null; secBusy = false; });
   await refreshSummary(); draw();
@@ -4247,7 +4300,7 @@ const GUIDE = [
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
       ['**Dashboard**', '**Overview**: headline cards and every project as a card. **Activity**: the live build queue and the latest deployments.'],
-      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, filtered by folder chips; then each project by name, and New project.'],
+      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, and New project.'],
       ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running and Failed shortcuts.'],
       ['**Servers**', 'The hub and every agent, and Add server.'],
       ['**System Settings**', 'GitHub App, SSO providers, auto sign-up and instance information.'],

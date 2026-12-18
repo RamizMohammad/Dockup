@@ -2200,3 +2200,39 @@ th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06e
   border-radius: var(--r-lg); background: none; color: var(--text-2); font: 600 13.5px var(--font); cursor: pointer; }
 .sec-add:hover { border-color: var(--hover-line); background: var(--panel); color: var(--link); }
 @media (max-width: 720px) { .sec-auto { display: none; } }
+
+/* layout choices: card width, compact cards, and the board (a column per section) */
+.sec-wrap .pc-grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--card-w), 100%), 1fr)); }
+.sec-wrap.dense .pc { gap: 8px; padding-top: 14px; padding-bottom: 10px; }
+.sec-wrap.dense .pc-src, .sec-wrap.dense .pc-hist, .sec-wrap.dense .pc-fold { display: none; }
+.sec-wrap.dense .pc-foot { padding-top: 8px; }
+.sec-board { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; padding-bottom: 12px; min-height: 320px; }
+.board .sec { flex: none; width: calc(var(--card-w) + 24px); margin: 0; padding: 0 12px 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.board .sec + .sec { margin-top: 0; }
+.board .sec-h { background: var(--panel-2); margin: 0 -12px 12px; padding: 8px 8px 8px 6px; border-bottom: 1px solid var(--line); }
+.board .sec-auto { display: none; }
+.board .sec-name { flex: 1; min-width: 0; font-size: 14px; }
+.board .sec-cards { display: flex; flex-direction: column; gap: 10px; }
+.board .sec-empty { padding: 28px 12px; background: var(--panel); }
+.board .sec.drop { background: var(--sel-bg); }
+.board .sec.drop .sec-h { background: var(--sel-bg); }
+.board .sec.closed { width: 48px; padding: 0; }
+.board .sec.closed .sec-h { flex-direction: column; align-items: center; gap: 10px; margin: 0; padding: 8px 0 14px; border-bottom: 0; }
+.board .sec.closed .sec-name { writing-mode: vertical-rl; flex: none; max-height: 260px; }
+.board .sec.closed .sec-more, .board .sec.closed .grow { display: none; }
+.board .sec-add { flex: none; width: calc(var(--card-w) + 24px); height: 48px; margin-top: 0; }
+.vw-seg .seg button { height: 28px; }
+.vw-list { display: grid; gap: 16px; }
+.vw-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.vw-row b { display: block; font-weight: 600; color: var(--text-1); }
+.vw-row span { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.vw-row .seg { flex: none; }
+@media (max-width: 720px) { .vw-row { flex-direction: column; align-items: flex-start; } }
+
+/* sidebar: room on the right of a module for its count and the chevron */
+.nav-row > a { padding-right: 38px; }
+
+/* failures and required steps in a clear red, with white text on red fills */
+:root[data-theme="light"] { --c-bad: #D64541; --bad-bar: #C0392B; }
+:root[data-theme="dark"] { --c-bad: #E5534B; --bad-bar: #D4473F; }
+.ed-num.req, .ed-num.bad, .pc-item.bad .ic, .sv-num.bad { color: #FFFFFF; }
