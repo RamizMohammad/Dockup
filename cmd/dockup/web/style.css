@@ -2122,3 +2122,54 @@ th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06e
 /* indigo fills carry dark text in the dark theme, where the indigo is light */
 .split > .btn:hover { background: var(--primary); color: var(--text-on-accent); }
 .doc-hero, .doc-hero h2, .doc-hero h2 svg, .doc-hero p, .doc-n, .doc-steps li::before, .an-box.hub, .avatar.sm, .ed-step.on .ed-num.opt, .ed-step.on .ed-num.none, .um-av.admin, .um-m.on .um-m-ic, .sv-num.run { color: var(--on-info); }
+
+/* ---------- Atlas · Indigo Slate: sign-in and onboarding ----------
+   The brand half and the onboarding rail become a flat slate-indigo panel,
+   the same colour as the header bar. No glowing blobs, no gradient text,
+   no solid colour tiles. */
+.auth-brand, .ob-rail { --ab-fg: #F4F4FA; --ab-muted: #B9BCD6; --ab-line: #3B4063;
+  background: radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1.2px) 0 0 / 22px 22px, #232741; }
+:root[data-theme="dark"] .auth-brand, :root[data-theme="dark"] .ob-rail { --ab-line: #2A2E4A; --ab-muted: #A7AAC4;
+  background: radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1.2px) 0 0 / 22px 22px, #0E1020; }
+.ab-bg .o1 { background: rgba(163, 170, 245, .16); }
+.ab-bg .o2, .ab-bg .o3 { display: none; }
+.ab-ring { border-color: rgba(255, 255, 255, .07); }
+.ab-ring.r2 { border-color: rgba(163, 170, 245, .12); }
+.ab-ring i { background: #A3AAF5; box-shadow: none; }
+.ab-ring.r2 i { background: #7FCFA3; box-shadow: none; }
+.ab-badge { box-shadow: 0 10px 28px rgba(0, 0, 0, .25); }
+.ab-now, .ob-rail-h { font-family: var(--font); font-weight: 700; letter-spacing: -.02em; }
+.ab-was { font-family: var(--font); }
+.ab-now em, .ob-rail-h em { background: none; -webkit-background-clip: initial; background-clip: initial; color: #C3C8FA; }
+.ab-ver, .ob-eyebrow { border-radius: var(--r-sm); background: rgba(255, 255, 255, .06); }
+.auth-eyebrow { border-radius: var(--r-sm); }
+.ob-eyebrow i { background: #7FCFA3; --ping: rgba(127, 207, 163, .5); }
+
+.ab-tile, .ab-tile.info, .ab-tile.ok, .ab-tile.warn { border-radius: var(--r-lg); background: rgba(255, 255, 255, .06); border: 1px solid var(--ab-line); color: var(--ab-fg); }
+.ab-tile .k { opacity: 1; color: var(--ab-muted); }
+.ab-tile.info .k { color: #C3C8FA; } .ab-tile.ok .k { color: #7FCFA3; } .ab-tile.warn .k { color: #E3BE6A; }
+.ab-tile b { font-family: var(--font); }
+.ab-tile .s { opacity: 1; color: var(--ab-muted); }
+
+.ab-demo { border-radius: var(--r-lg); background: rgba(14, 16, 32, .55); border-color: var(--ab-line); box-shadow: 0 16px 40px rgba(0, 0, 0, .3); }
+.ab-demo.end { border-color: rgba(127, 207, 163, .35); }
+.ad-dots i:nth-child(1), .ad-dots i:nth-child(2), .ad-dots i:nth-child(3) { background: rgba(255, 255, 255, .18); }
+.ad-tag { border-radius: var(--r-sm); }
+.ad-track b, .ob-track b { background: #A3AAF5; }
+.ad-st i, .ob-step i { background: #2E3352; border-color: var(--ab-line); }
+:root[data-theme="dark"] .ad-st i, :root[data-theme="dark"] .ob-step i { background: #1A1D33; }
+:root[data-theme] .ad-st.on i, :root[data-theme] .ob-step.on i { --ping: rgba(163, 170, 245, .45); background: #A3AAF5; border-color: #A3AAF5; color: #171A3D; }
+:root[data-theme] .ad-st.done i, :root[data-theme] .ob-step.done i { background: #7FCFA3; border-color: #7FCFA3; color: #0F2A1C; }
+.ob-step:hover:not(.on) i { border-color: #A3AAF5; }
+.ad-ln .k { color: #C3C8FA; }
+.ad-ln .t { color: #E5E6EF; }
+.ad-ln.ok .k, .ad-ln.ok .t { color: #7FCFA3; }
+.ob-mini b { background: var(--primary); }
+
+/* form half: plain panel, square controls */
+.am-bg { display: none; }
+.auth-main .inp { border-radius: var(--r); }
+.auth-head .theme-t, .ob-top .theme-t { border-radius: var(--r); }
+.sso .btn { border-radius: var(--r); background: var(--panel); }
+.sso .btn:hover { border-color: var(--hover-line); }
+.pw-eye { border-radius: var(--r-sm); }
