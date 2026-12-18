@@ -320,7 +320,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				trig = "hook"
 			}
 			m := map[string]any{"id": p.ID, "name": p.Name, "folder": p.Folder, "serverId": p.ServerID, "kind": p.Source.Kind,
-				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0}
+				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache}
 			if sv != nil {
 				m["server"] = sv.Name
 			}
@@ -1109,6 +1109,7 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 		Action string            `json:"action"`
 		Params map[string]string `json:"params"`
 		Commit string            `json:"commit"`
+		Cache  string            `json:"cache"` // deploy only: "on" | "off" | "" (project setting)
 	}
 	if readJSON(r, &b) != nil {
 		fail(w, 400, "bad request")
@@ -1136,7 +1137,13 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 		fail(w, 400, "rollback needs a commit")
 		return
 	}
-	bd, err := h.enqueue(r.PathValue("id"), b.Action, "manual", u.Login, b.Params, b.Commit)
+	switch b.Cache {
+	case "", "on", "off":
+	default:
+		fail(w, 400, "cache must be on or off")
+		return
+	}
+	bd, err := h.enqueueWith(r.PathValue("id"), b.Action, "manual", u.Login, b.Params, b.Commit, b.Cache)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return

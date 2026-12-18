@@ -155,6 +155,12 @@ func (h *Hub) projectByID(s *store.State, id string) *store.Project {
 }
 
 func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string, commit string) (*store.Build, error) {
+	return h.enqueueWith(pid, action, trigger, by, params, commit, "")
+}
+
+// enqueueWith is enqueue with a one-off build cache choice for a deploy:
+// "on" builds with the cache, "off" without it, "" follows the project.
+func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]string, commit, cache string) (*store.Build, error) {
 	var out *store.Build
 	var err error
 	h.db.Update(func(s *store.State) {
@@ -219,6 +225,9 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
 			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit}
+		if action == "deploy" || action == "rollback" {
+			b.Cache = cache
+		}
 		s.Builds = append(s.Builds, b)
 		c := publicBuild(b)
 		out = &c
@@ -302,6 +311,18 @@ func (h *Hub) pump() {
 	}
 }
 
+// buildNoCache reports whether a build skips the Docker build cache: the
+// deploy's own choice when it made one, otherwise the project's setting.
+func buildNoCache(b store.Build, p store.Project) bool {
+	switch b.Cache {
+	case "off":
+		return true
+	case "on":
+		return false
+	}
+	return p.NoCache
+}
+
 func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 	// a fresh map: b.Params is shared with the stored build, which must never
 	// receive the unsealed secret values
@@ -325,7 +346,7 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: p.StackName(runner.ComposeName),
 		SourceKind: p.Source.Kind, Path: p.Source.Path, CheckoutDir: p.Source.CheckoutDir, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
 		EnvFile: p.EnvFile, Files: jobFiles(p.Files), Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
-		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: p.NoCache, Pull: p.Pull}
+		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: buildNoCache(b, p), Pull: p.Pull}
 	if j.Branch == "" {
 		j.Branch = "main"
 	}

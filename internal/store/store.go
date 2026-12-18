@@ -313,6 +313,7 @@ type Build struct {
 	By        string            `json:"by"`
 	Commit    string            `json:"commit"`
 	Params    map[string]string `json:"params,omitempty"`    // secret parameters hold "****"
+	Cache     string            `json:"cache,omitempty"`     // deploys: "on" or "off" overrides the project's build cache setting, "" uses it
 	SecretEnc string            `json:"secretEnc,omitempty"` // sealed JSON of the secret parameter values
 	ServerID  string            `json:"serverId"`
 	Queued    time.Time         `json:"queued"`

@@ -10,7 +10,7 @@
 | Triggers | Manual, **webhook** (GitHub HMAC / GitLab token / `?token=`), **cron**, **SCM polling** (cron + "only if branch changed") |
 | Agents / nodes | Remote agents over one outbound connection; auto-reconnect; online status, docker version |
 | Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
-| Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, `--no-cache`, `--pull`, profiles |
+| Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit |
 | Cancel | Kills the whole process group, locally or on a remote agent |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |

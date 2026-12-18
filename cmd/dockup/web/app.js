@@ -66,6 +66,7 @@ const ICONS = {
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   rollback: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
@@ -1102,27 +1103,36 @@ const ACTIONS = {
   deploy: { label: 'Deploy', icon: 'rocket' }, restart: { label: 'Restart', icon: 'refresh' }, pull: { label: 'Pull images', icon: 'download' },
   stop: { label: 'Stop', icon: 'pause' }, down: { label: 'Down (remove containers)', icon: 'stop' },
 };
-async function trigger(pid, action, params, commit) {
-  const b = await api('POST', '/api/projects/' + pid + '/builds', { action, params: params || undefined, commit: commit || undefined });
-  toast((ACTIONS[action] ? ACTIONS[action].label : action) + ' queued as #' + b.number);
+async function trigger(pid, action, params, commit, cache) {
+  const b = await api('POST', '/api/projects/' + pid + '/builds', { action, params: params || undefined, commit: commit || undefined, cache: cache || undefined });
+  toast((ACTIONS[action] ? ACTIONS[action].label : action) + (cache === 'off' ? ' without cache' : cache === 'on' ? ' with cache' : '') + ' queued as #' + b.number);
   return b;
 }
-async function deployFlow(p, action) {
+// cache: '' follows the project's build cache setting, 'on' or 'off' picks it
+// for this one deploy
+async function deployFlow(p, action, cache) {
   action = action || 'deploy';
   try {
     const full = await api('GET', '/api/projects/' + p.id);
-    if (action === 'deploy' && full.params && full.params.length) return paramsDialog(full);
+    if (action === 'deploy' && full.params && full.params.length) return paramsDialog(full, null, cache);
     if (action === 'stop' || action === 'down') {
       const ok = await confirmDialog((action === 'down' ? 'Take down ' : 'Stop ') + full.name + '?',
         action === 'down' ? 'Runs docker compose down: containers and networks of this stack are removed (volumes are kept).' : 'Runs docker compose stop: containers are stopped but kept.',
         { danger: true, ok: action === 'down' ? 'Take down' : 'Stop' });
       if (!ok) return;
     }
-    const b = await trigger(full.id, action);
+    const b = await trigger(full.id, action, null, null, action === 'deploy' ? cache : '');
     go('#/builds/' + b.id);
   } catch (e) { fail(e); }
 }
-function paramsDialog(p, preset) {
+// the one-off deploy that does the opposite of the project's cache setting
+const cacheFlip = (p) => p.noCache ? { cache: 'on', label: 'Deploy with cache' } : { cache: 'off', label: 'Deploy without cache' };
+function cacheSelect(noCache, value) {
+  const cur = value || (noCache ? 'off' : 'on');
+  return h('select', { class: 'inp' }, [['on', 'With cache (faster)'], ['off', 'Without cache (from scratch)']]
+    .map(([v, l]) => h('option', { value: v, selected: v === cur }, l + ((v === 'off') === !!noCache ? ' · project default' : ''))));
+}
+function paramsDialog(p, preset, cache) {
   const inputs = {};
   const rows = (p.params || []).map((d) => {
     let el;
@@ -1136,19 +1146,23 @@ function paramsDialog(p, preset) {
     return h('label', { class: 'f' }, h('span', { class: 'flex' }, h('span', { class: 'mono' }, d.name), d.secret ? h('span', { class: 'badge mute' }, icon('lock'), 'secret') : null),
       el, d.help ? h('span', { class: 'hint' }, d.help) : null);
   });
+  const cacheEl = cacheSelect(p.noCache, cache);
+  rows.push(h('label', { class: 'f' }, h('span', {}, 'Build cache'), cacheEl, h('span', { class: 'hint' }, 'Only for this deploy. Without cache runs docker compose build --no-cache first.')));
   modal({
     title: 'Deploy ' + p.name + ' with parameters', sub: 'Values are exported as environment variables for compose interpolation and hooks.',
     body: rows,
     actions: [{ label: 'Cancel', run: () => true }, { label: 'Deploy', kind: 'go', icon: 'rocket', run: async () => {
       const params = {}; for (const k in inputs) params[k] = inputs[k].value;
-      const b = await trigger(p.id, 'deploy', params); go('#/builds/' + b.id);
+      const c = (cacheEl.value === 'off') === !!p.noCache ? '' : cacheEl.value;
+      const b = await trigger(p.id, 'deploy', params, null, c); go('#/builds/' + b.id);
     } }],
   });
 }
 function actionMenu(anchor, p) {
   const items = [{ header: p.name }];
   if (can('operator') && !p.disabled) {
-    items.push({ label: 'Deploy', icon: 'rocket', run: () => deployFlow(p) });
+    const flip = cacheFlip(p);
+    items.push({ label: 'Deploy', icon: 'rocket', run: () => deployFlow(p) }, { label: flip.label + (p.hasParams ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) });
     if (p.hasParams) items.push({ label: 'Deploy with parameters…', icon: 'sliders', run: () => deployFlow(p) });
     items.push({ label: 'Restart', icon: 'refresh', run: () => deployFlow(p, 'restart') }, { label: 'Pull images', icon: 'download', run: () => deployFlow(p, 'pull') },
       { label: 'Stop', icon: 'pause', run: () => deployFlow(p, 'stop') }, { label: 'Down', icon: 'stop', danger: true, run: () => deployFlow(p, 'down') }, '-');
@@ -1409,7 +1423,14 @@ async function pageProject(id, tab) {
   const actions = [];
   if (active) actions.push(h('a', { class: 'btn primary', href: '#/builds/' + active.id }, icon('terminal'), 'Live log #' + active.number));
   if (op) {
-    actions.push(h('button', { class: 'btn go', type: 'button', onclick: () => deployFlow(p) }, icon('rocket'), 'Deploy'));
+    const flip = cacheFlip(p);
+    actions.push(h('div', { class: 'split go' }, h('button', { class: 'btn go', type: 'button', onclick: () => deployFlow(p) }, icon('rocket'), 'Deploy'),
+      h('button', { class: 'btn go', type: 'button', 'aria-label': 'More deploy options', title: 'More deploy options', onclick: (e) => {
+        e.stopPropagation();
+        menu(e.currentTarget, [{ header: 'Build cache' },
+          { label: 'Deploy ' + (p.noCache ? 'without' : 'with') + ' cache (project default)', icon: 'rocket', run: () => deployFlow(p) },
+          { label: flip.label + ' this once' + (p.params && p.params.length ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) }]);
+      } }, icon('down'))));
     if (p.params && p.params.length) actions.push(h('button', { class: 'btn', type: 'button', onclick: () => paramsDialog(p) }, icon('sliders'), 'With parameters'));
     actions.push(h('button', { class: 'btn', type: 'button', onclick: () => deployFlow(p, 'restart') }, icon('refresh'), 'Restart'),
       h('button', { class: 'btn', type: 'button', onclick: () => deployFlow(p, 'pull') }, icon('download'), 'Pull'),
@@ -1860,7 +1881,7 @@ async function pageBuild(id) {
         try {
           const action = b.action === 'rollback' ? 'rollback' : b.action;
           if (project.params && project.params.length && action === 'deploy') return paramsDialog(project, b.params);
-          const nb = await trigger(project.id, action, null, b.action === 'rollback' ? b.commit : ''); go('#/builds/' + nb.id);
+          const nb = await trigger(project.id, action, null, b.action === 'rollback' ? b.commit : '', b.cache); go('#/builds/' + nb.id);
         } catch (e) { fail(e); }
       } }, icon('refresh'), 'Re-run'));
     }
@@ -1875,7 +1896,8 @@ async function pageBuild(id) {
           h('span', {}, icon('server'), h('b', {}, b.server || '?')), b.commit ? h('span', { title: b.changes && b.changes.subject ? b.changes.subject : b.commit }, icon('git'), h('b', {}, short(b.commit)),
             b.changes && b.changes.subject ? h('span', { class: 'head-subj' }, ' ' + b.changes.subject) : null) : null,
           h('span', {}, icon('clock'), el), h('span', { title: fmtDate(b.queued) }, 'queued ', ago(b.queued)),
-          b.params && Object.keys(b.params).length ? h('span', {}, icon('sliders'), Object.entries(b.params).map(([k, v]) => k + '=' + v).join(' ')) : null),
+          b.params && Object.keys(b.params).length ? h('span', {}, icon('sliders'), Object.entries(b.params).map(([k, v]) => k + '=' + v).join(' ')) : null,
+          b.cache ? h('span', { title: 'Chosen for this deploy' }, 'Cache: ', h('b', {}, b.cache === 'off' ? 'not used' : 'used')) : null),
         actions: acts }));
     clear(reasonEl);
     if (b.status === 'failed' && b.reason) {
@@ -2119,6 +2141,11 @@ async function pageEdit(id) {
     el.addEventListener('change', () => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], f)[last] = el.checked; markDirty(); });
     return h('label', { class: 'check' }, el, h('div', {}, h('b', {}, title), text ? h('span', { class: 'hint' }, text) : null));
   };
+  const cacheField = () => {
+    const el = h('select', { class: 'inp', onchange: () => { f.noCache = el.value === 'off'; markDirty(); } },
+      [['on', 'With cache (faster)'], ['off', 'Without cache (from scratch)']].map(([v, l]) => h('option', { value: v, selected: (v === 'off') === !!f.noCache }, l)));
+    return el;
+  };
   const SEC_GUIDE = { general: 'server', source: 'source', env: 'env', steps: 'lifecycle', triggers: 'automate', alerts: 'operate' };
   // each section is a definition; the expandable cards are built further down
   const section = (sid, title, sub, ...content) => ({ sid, title, sub, content });
@@ -2342,7 +2369,8 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'Post-deploy command', inp('postCmd', { tag: 'textarea', mono: true, rows: '3', placeholder: 'docker image prune -f' })),
       h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://web:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400. Use the service or container name with its container port (http://web:3000/health), or 127.0.0.1 with the port it publishes on the server. Dockup joins the stack network for the check when it runs in Docker.')),
       h('label', { class: 'f' }, 'Health timeout (seconds)', inp('healthSecs', { type: 'number', min: '0', max: '3600', placeholder: '60' }))),
-    h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'), chk('noCache', 'Build without cache', 'docker compose build --no-cache')),
+    h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'),
+      h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))),
     h('div', { class: 'ed-subh' }, 'Load balancing & autoscale (preview)'),
     chk('scale.enabled', 'Run one service as 1 to 3 copies behind a load balancer', 'Adds a copy when its average CPU stays high and removes one after 5 quiet minutes. Works on the project’s own server only.'),
     h('div', { class: 'fgrid' },
@@ -4140,7 +4168,7 @@ const GUIDE = [
       '**Health check URL**: polled after deploy, rollback and restart until it answers below 400, for up to the timeout (60 seconds by default). If it never does, the build fails and you are notified.',
       '**Pre-deploy command**: runs in the compose folder before images are pulled and built; a failure stops the deploy. Good for backups or migrations that must run first.',
       '**Post-deploy command**: runs after a successful deploy, for example `docker image prune -f`.',
-      '**Pull images before deploy** fetches newer images for services with an `image:`; **Build without cache** rebuilds from scratch.',
+      '**Pull images before deploy** fetches newer images for services with an `image:`; **Build cache** picks whether deploys build with the Docker cache (faster) or without it (from scratch, `--no-cache`); the Deploy menu can run one deploy the other way.',
     ]),
     dNote('', 'When Dockup runs in a container, `localhost` is Dockup, not your app. Use the server\'s address or the published port, for example `http://172.17.0.1:8080/healthz`.'),
   ] },

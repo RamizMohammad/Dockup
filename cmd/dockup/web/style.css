@@ -1935,3 +1935,9 @@ select.dd-native { display: none !important; }
 .tk-wrap { overflow-wrap: anywhere; }
 .ob-panel { min-width: 0; }
 .tk-wrap code { word-break: break-all; }
+
+/* split Deploy button: keeps the green "go" look on both halves */
+.split.go { border-color: var(--c-ok); }
+.split.go > .btn, .split.go > .btn:hover { background: var(--c-ok); border-color: var(--c-ok); color: var(--ink); }
+.split.go > .btn:hover { filter: brightness(1.08); }
+.split.go > .btn:last-child { border-left: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); color: var(--ink); }
