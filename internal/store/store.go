@@ -243,6 +243,27 @@ type Project struct {
 	LastCommit string    `json:"lastCommit"`
 	Created    time.Time `json:"created"`
 	Scale      *Scale    `json:"scale,omitempty"` // load balancer + autoscaling (preview)
+	// Section is the Projects page section the project was moved to. Empty
+	// lets the section whose Auto rule fits its last deploy hold it.
+	Section string `json:"section,omitempty"`
+}
+
+// Section groups projects on the Projects page. Auto places every project
+// that was never moved by hand: "recent" (deployed in the last 30 days),
+// "months" (in the last year) or "years" (longer ago).
+type Section struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Auto string `json:"auto,omitempty"`
+}
+
+// DefaultSections are the sections a hub starts with.
+func DefaultSections() []*Section {
+	return []*Section{
+		{ID: "active", Name: "Active", Auto: "recent"},
+		{ID: "months", Name: "Every few months", Auto: "months"},
+		{ID: "years", Name: "Rarely updated", Auto: "years"},
+	}
 }
 
 // Scale is a project's opt-in load balancer and autoscaling (preview): one
@@ -397,6 +418,7 @@ type State struct {
 	Servers     []*Server      `json:"servers"`
 	Credentials []*Credential  `json:"credentials"`
 	Projects    []*Project     `json:"projects"`
+	Sections    []*Section     `json:"sections,omitempty"`
 	Builds      []*Build       `json:"builds"`
 	Audit       []*Audit       `json:"audit"`
 	Settings    Settings       `json:"settings"`
@@ -434,6 +456,9 @@ func Open(dir string) (*Store, error) {
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	}
+	if len(s.st.Sections) == 0 {
+		s.st.Sections = DefaultSections()
 	}
 	if s.st.Settings.DefaultRole == "" {
 		s.st.Settings.DefaultRole = "viewer"

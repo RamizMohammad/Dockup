@@ -72,6 +72,11 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/projects/{id}", h.auth("admin", h.deleteProject))
 	m.HandleFunc("GET /api/projects/{id}/env", h.auth("admin", h.getEnv))
 	m.HandleFunc("POST /api/projects/{id}/builds", h.auth("operator", h.triggerBuild))
+	m.HandleFunc("PUT /api/projects/{id}/section", h.auth("operator", h.setProjectSection))
+	m.HandleFunc("POST /api/sections", h.auth("operator", h.createSection))
+	m.HandleFunc("PUT /api/sections/order", h.auth("operator", h.orderSections))
+	m.HandleFunc("PUT /api/sections/{id}", h.auth("operator", h.updateSection))
+	m.HandleFunc("DELETE /api/sections/{id}", h.auth("operator", h.deleteSection))
 	m.HandleFunc("GET /api/builds", h.auth("viewer", h.listBuilds))
 	m.HandleFunc("GET /api/builds/{id}", h.auth("viewer", h.getBuild))
 	m.HandleFunc("GET /api/builds/{id}/log", h.auth("viewer", h.buildLog))
@@ -276,6 +281,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		Health                                   []string `json:"health"`
 	}
 	var projects []map[string]any
+	var sections []store.Section
 	var recent []buildView
 	stats := map[string]int{"running": 0, "queued": 0, "today": 0, "projects": 0, "servers": 0, "online": 0}
 	var week []map[string]int
@@ -283,9 +289,13 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		for _, p := range s.Projects {
 			var last, run *store.Build
 			var hist []string
+			active := p.Created // last deploy, for the section it falls in
 			for _, b := range s.Builds {
 				if b.ProjectID != p.ID || b.Action == "poll" {
 					continue
+				}
+				if b.Action == "deploy" && b.Queued.After(active) {
+					active = b.Queued
 				}
 				if b.Status == "running" || b.Status == "queued" {
 					if run == nil || b.Number > run.Number {
@@ -321,6 +331,8 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			}
 			m := map[string]any{"id": p.ID, "name": p.Name, "folder": p.Folder, "serverId": p.ServerID, "kind": p.Source.Kind,
 				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache}
+			m["section"], m["pinned"] = placeProject(s, p, active, time.Now())
+			m["active"] = active
 			if sv != nil {
 				m["server"] = sv.Name
 			}
@@ -375,6 +387,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			}
 		}
 		stats["projects"] = len(s.Projects)
+		sections = sectionViews(s)
 		week = days
 	})
 	if projects == nil {
@@ -387,7 +400,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		}
 	}
 	stats["servers"], stats["online"] = len(servers), online
-	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "recent": recent, "stats": stats, "week": week})
+	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week})
 }
 
 func (h *Hub) listServers(w http.ResponseWriter, r *http.Request, u *store.User) {

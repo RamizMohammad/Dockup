@@ -61,6 +61,7 @@ const ICONS = {
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   arrowdown: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+  arrowup: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
   globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
@@ -1169,6 +1170,7 @@ function actionMenu(anchor, p) {
   }
   items.push({ label: 'Open project', icon: 'folder', run: () => go('#/projects/' + p.id) });
   if (can('admin')) items.push({ label: 'Configure', icon: 'edit', run: () => go('#/projects/' + p.id + '/edit') });
+  items.push(...moveItems(p));
   menu(anchor, items);
 }
 
@@ -1212,15 +1214,168 @@ function projectCards(projects, opts) {
   const list = projects.filter((p) => (folder === null || (p.folder || '') === folder) &&
     (!filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter)))
     .sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
-  const out = h('div', { class: 'pc-wrap' });
-  if (folders.length > 1 || folders[0] !== '') {
-    const chip = (v, label, n) => h('button', { type: 'button', class: 'pc-chip' + (folder === v ? ' on' : ''),
-      onclick: () => { if (opts.folder) opts.folder.v = v; if (opts.redraw) opts.redraw(); } }, v !== null ? icon('folder') : null, label, h('span', {}, n));
-    out.append(h('div', { class: 'pc-chips' }, chip(null, 'All', projects.length),
-      folders.map((f) => chip(f, f || 'Ungrouped', projects.filter((p) => (p.folder || '') === f).length))));
-  }
+  const out = h('div', { class: 'pc-wrap' }, folderChips(projects, folders, folder, opts));
   out.append(list.length ? h('div', { class: 'pc-grid' }, list.map(projectCard))
     : h('div', { class: 'card' }, h('div', { class: 'empty' }, 'No projects match “' + opts.filter + '”')));
+  return out;
+}
+
+// folderChips filters the cards by folder; nothing when no project has one
+function folderChips(projects, folders, folder, opts) {
+  if (folders.length < 2 && folders[0] === '') return null;
+  const chip = (v, label, n) => h('button', { type: 'button', class: 'pc-chip' + (folder === v ? ' on' : ''),
+    onclick: () => { if (opts.folder) opts.folder.v = v; if (opts.redraw) opts.redraw(); } }, v !== null ? icon('folder') : null, label, h('span', {}, n));
+  return h('div', { class: 'pc-chips' }, chip(null, 'All', projects.length),
+    folders.map((f) => chip(f, f || 'Ungrouped', projects.filter((p) => (p.folder || '') === f).length)));
+}
+
+// =====================================================================
+//  projects page sections (Jira-like groups)
+// =====================================================================
+// A project sits in the section it was moved to. One never moved by hand
+// sits in the section whose auto rule fits its last deploy. Collapsed
+// sections are remembered per browser.
+const AUTO_RULES = [['recent', 'Deployed in the last 30 days'], ['months', 'Deployed in the last year'], ['years', 'Not deployed for over a year']];
+const autoLabel = (r) => (AUTO_RULES.find((x) => x[0] === r) || [])[1] || '';
+let secBusy = false; // a rename or drag is under way: live refresh waits
+let secRedraw = null; // set by the Projects page
+function secCollapsed() { try { return JSON.parse(localStorage.getItem('dockup-sec-closed') || '{}') || {}; } catch (e) { return {}; } }
+function setSecCollapsed(id, v) {
+  const c = secCollapsed(); if (v) c[id] = 1; else delete c[id];
+  try { localStorage.setItem('dockup-sec-closed', JSON.stringify(c)); } catch (e) { /* storage blocked */ }
+}
+async function secReload() { await refreshSummary(); if (secRedraw) secRedraw(); }
+async function moveProject(p, to) {
+  const was = [p.section, p.pinned];
+  if (to) { p.section = to; p.pinned = true; }
+  if (secRedraw) secRedraw();
+  try {
+    await api('PUT', '/api/projects/' + p.id + '/section', { section: to });
+    const sc = (summary.sections || []).find((x) => x.id === to);
+    toast(to ? p.name + ' moved to ' + (sc ? sc.name : 'the section') : p.name + ' is placed by its last deploy again');
+  } catch (e) { [p.section, p.pinned] = was; fail(e); }
+  await secReload();
+}
+// moveItems are the "Move to section" entries of a project's menu
+function moveItems(p) {
+  const secs = (summary && summary.sections) || [];
+  if (!secRedraw || !can('operator') || secs.length < 2 && !p.pinned) return [];
+  const out = ['-', { header: 'Move to section' }];
+  for (const sc of secs) if (sc.id !== p.section) out.push({ label: sc.name, icon: 'right', run: () => moveProject(p, sc.id) });
+  if (p.pinned) out.push({ label: 'Place by last deploy', icon: 'clock', run: () => moveProject(p, '') });
+  return out;
+}
+async function saveSection(id, body) {
+  try { await api('PUT', '/api/sections/' + id, body); return true; } catch (e) { fail(e); return false; } finally { await secReload(); }
+}
+function renameSection(titleEl, sc) {
+  // a live refresh may have redrawn the page since the menu opened
+  if (!titleEl.isConnected) titleEl = document.querySelector('.sec-name[data-sec="' + CSS.escape(sc.id) + '"]');
+  if (!titleEl) return;
+  secBusy = true;
+  let done = false;
+  const inp = h('input', { class: 'inp sm sec-rename', value: sc.name, maxlength: 40, 'aria-label': 'Section name' });
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    secBusy = false;
+    if (save && v && v !== sc.name) { sc.name = v; await saveSection(sc.id, { name: v }); } else if (secRedraw) secRedraw();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('click', (e) => e.stopPropagation());
+  titleEl.replaceWith(inp);
+  inp.focus(); inp.select();
+}
+function addSection() {
+  const name = h('input', { class: 'inp', maxlength: 40, placeholder: 'e.g. Client sites' });
+  modal({ title: 'Add section', sub: 'Sections group the Projects page. Drag cards into it, or use Move to section in a card\'s menu.',
+    body: h('label', { class: 'f' }, h('span', {}, 'Name'), name),
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Add section', kind: 'primary', icon: 'plus', run: async () => {
+      await api('POST', '/api/sections', { name: name.value }); await secReload(); return true;
+    } }] });
+}
+function deleteSection(sc, secs, count) {
+  const others = secs.filter((x) => x.id !== sc.id);
+  const to = h('select', { class: 'inp' }, others.map((x) => h('option', { value: x.id }, x.name)));
+  modal({ title: 'Delete ' + sc.name + '?', sub: 'Projects are never deleted. ' + (count ? 'Its ' + count + ' project' + (count > 1 ? 's move' : ' moves') + ' to the section you pick.' : 'It holds no projects right now.'),
+    body: h('label', { class: 'f' }, h('span', {}, 'Move its projects to'), to,
+      sc.auto ? h('span', { class: 'hint' }, 'That section also takes over “' + autoLabel(sc.auto).toLowerCase() + '” unless it already places projects by another rule.') : null),
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Delete section', kind: 'danger solid', icon: 'trash', run: async () => {
+      await api('DELETE', '/api/sections/' + sc.id + '?to=' + encodeURIComponent(to.value)); await secReload(); return true;
+    } }] });
+}
+function sectionMenu(anchor, sc, i, secs, count, titleEl) {
+  const items = [{ header: sc.name }, { label: 'Rename', icon: 'edit', run: () => renameSection(titleEl, sc) }];
+  const order = (j) => { const ids = secs.map((x) => x.id); [ids[i], ids[j]] = [ids[j], ids[i]];
+    api('PUT', '/api/sections/order', { ids }).catch(fail).then(secReload); };
+  if (i > 0) items.push({ label: 'Move up', icon: 'arrowup', run: () => order(i - 1) });
+  if (i < secs.length - 1) items.push({ label: 'Move down', icon: 'arrowdown', run: () => order(i + 1) });
+  items.push('-', { header: 'Collect unmoved projects' });
+  // an empty icon keeps the unticked rules lined up with the ticked one
+  for (const [r, label] of AUTO_RULES) items.push({ label, icon: sc.auto === r ? 'check' : 'blank', run: () => saveSection(sc.id, { auto: sc.auto === r ? '' : r }) });
+  if (secs.length > 1) items.push('-', { label: 'Delete section…', icon: 'trash', danger: true, run: () => deleteSection(sc, secs, count) });
+  menu(anchor, items);
+}
+
+function projectSections(projects, sections, opts) {
+  opts = opts || {};
+  if (!sections || !sections.length || !projects.length) return projectCards(projects, opts);
+  const filter = (opts.filter || '').toLowerCase();
+  const folders = [...new Set(projects.map((p) => p.folder || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  const folder = opts.folder && folders.includes(opts.folder.v) ? opts.folder.v : null;
+  const narrowed = folder !== null || !!filter;
+  const by = {};
+  sections.forEach((sc) => { by[sc.id] = []; });
+  const shown = projects.filter((p) => (folder === null || (p.folder || '') === folder) &&
+    (!filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter)));
+  shown.forEach((p) => (by[p.section] || by[sections[0].id]).push(p));
+  const edit = can('operator');
+  const closed = secCollapsed();
+  const out = h('div', { class: 'pc-wrap' }, folderChips(projects, folders, folder, opts));
+  if (narrowed && !shown.length) out.append(h('div', { class: 'card' }, h('div', { class: 'empty' }, opts.filter ? 'No projects match “' + opts.filter + '”' : 'No projects in this folder')));
+  let dragId = null;
+  sections.forEach((sc, i) => {
+    const list = by[sc.id].sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
+    if (narrowed && !list.length) return;
+    const isClosed = !narrowed && !!closed[sc.id];
+    const count = projects.filter((p) => p.section === sc.id).length;
+    const title = h('h2', { class: 'sec-name', dataset: { sec: sc.id }, title: edit ? 'Double-click to rename' : null,
+      ondblclick: edit ? (e) => { e.stopPropagation(); renameSection(e.currentTarget, sc); } : null }, sc.name);
+    const toggle = () => { setSecCollapsed(sc.id, !isClosed); if (secRedraw) secRedraw(); };
+    const head = h('div', { class: 'sec-h' },
+      h('button', { type: 'button', class: 'sec-tog', 'aria-expanded': String(!isClosed), 'aria-label': (isClosed ? 'Expand ' : 'Collapse ') + sc.name, onclick: toggle }, icon(isClosed ? 'right' : 'down')),
+      title, h('span', { class: 'sec-n' }, narrowed ? list.length + ' of ' + count : count),
+      sc.auto ? h('span', { class: 'sec-auto', title: 'Projects never moved by hand land here when their last deploy fits' }, icon('clock'), autoLabel(sc.auto)) : null,
+      h('span', { class: 'grow' }),
+      edit ? h('button', { type: 'button', class: 'icon-btn sec-more', 'aria-label': 'Section options', title: 'Section options',
+        onclick: (e) => { e.stopPropagation(); sectionMenu(e.currentTarget, sc, i, sections, count, title); } }, icon('more')) : null);
+    const body = isClosed ? null : list.length ? h('div', { class: 'pc-grid' }, list.map((p) => {
+      const card = projectCard(p);
+      if (edit) {
+        card.draggable = true;
+        card.addEventListener('dragstart', (e) => { dragId = p.id; secBusy = true; card.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.name); });
+        card.addEventListener('dragend', () => { dragId = null; secBusy = false; card.classList.remove('dragging');
+          out.querySelectorAll('.sec.drop').forEach((x) => x.classList.remove('drop')); });
+      }
+      return card;
+    })) : h('div', { class: 'sec-empty' }, edit ? 'No projects here yet. Drag a card here, or use Move to section in a card\'s menu.' : 'No projects here yet.');
+    const el = h('section', { class: 'sec' + (isClosed ? ' closed' : '') }, head, body);
+    if (edit) {
+      el.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop'); });
+      el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+      el.addEventListener('drop', (e) => {
+        if (!dragId) return;
+        e.preventDefault(); el.classList.remove('drop');
+        const p = projects.find((x) => x.id === dragId);
+        dragId = null; secBusy = false;
+        if (p && (p.section !== sc.id || !p.pinned)) moveProject(p, sc.id);
+      });
+    }
+    out.append(el);
+  });
+  if (edit && !narrowed && sections.length < 20) out.append(h('button', { type: 'button', class: 'sec-add', onclick: addSection }, icon('plus'), 'Add section'));
   return out;
 }
 
@@ -1371,10 +1526,12 @@ async function pageProjects() {
   const folder = { v: null };
   const slot = h('div');
   const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
-  main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server.',
+  main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   h('div', { class: 'filters' }, filterInp), slot);
-  const draw = () => { if (summary) clear(slot).append(projectCards(summary.projects, { filter, folder, redraw: draw })); };
+  const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw })); };
+  secBusy = false; secRedraw = draw;
+  onCleanup(() => { secRedraw = null; secBusy = false; });
   await refreshSummary(); draw();
   every(5000, async () => { await refreshSummary(); draw(); });
 }
@@ -4090,7 +4247,7 @@ const GUIDE = [
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
       ['**Dashboard**', '**Overview**: headline cards and every project as a card. **Activity**: the live build queue and the latest deployments.'],
-      ['**Projects**', 'All projects as cards, filtered by folder chips; then each project by name, and New project.'],
+      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, filtered by folder chips; then each project by name, and New project.'],
       ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running and Failed shortcuts.'],
       ['**Servers**', 'The hub and every agent, and Add server.'],
       ['**System Settings**', 'GitHub App, SSO providers, auto sign-up and instance information.'],
