@@ -3598,7 +3598,7 @@ function gettingStarted(ob, onChange) {
 
 function celebrate() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = ['#B4F02C', '#10C26E', '#4F46E5', '#FFE135', '#FF63EA', '#A9A4FF'];
+  const colors = ['#B4F02C', '#10C26E', '#2563EB', '#FFE135', '#F87171', '#93C5FD'];
   const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
   for (let i = 0; i < 90; i++) {
     box.append(h('i', { style: { left: Math.random() * 100 + 'vw', background: colors[i % colors.length], animationDuration: (1.8 + Math.random() * 1.6) + 's',
