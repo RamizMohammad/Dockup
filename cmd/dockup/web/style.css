@@ -1996,3 +1996,101 @@ select.dd-native { display: none !important; }
 .vw-row span { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
 .vw-row .seg { flex: none; }
 @media (max-width: 720px) { .vw-row { flex-direction: column; align-items: flex-start; } }
+
+/* =====================================================================
+   Final palette: calm blue actions, blue-tinted slate greys, emerald /
+   red / amber / blue status. Lime stays in the logo only. Colors only.
+   ===================================================================== */
+:root {
+  --c-ok: #10B981; --c-bad: #EF4444; --c-warn: #F59E0B; --c-info: #2563EB; --c-live: #93C5FD;
+  --on-c: #101828; --on-info: #FFFFFF; --ink: #101828;
+}
+:root[data-theme="light"] {
+  --bg: #F6F7F9; --panel: #FFFFFF; --panel-2: #F2F4F7; --raised: #EBEEF2; --chip: #EEF1F5;
+  --line: #E2E6EC; --line-2: #CDD3DC; --line-soft: #EBEEF2;
+  --text-1: #101828; --text-2: #475467; --text-3: #667085; --text-on-accent: #FFFFFF; --text-on-fill: #101828;
+  --fg: #1D2939; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --primary: #2563EB; --primary-h: #1D4ED8;
+  --link: #1D4ED8; --link-h: #1E40AF; --accent: var(--link);
+  --ok-text: #047857;  --ok-soft: #ECFDF5;  --ok-line: #A7F3D0;  --ok-bar: #059669;
+  --bad-text: #B91C1C; --bad-soft: #FEF2F2; --bad-line: #FECACA; --bad-bar: #DC2626;
+  --warn-text: #B45309; --warn-soft: #FFFBEB; --warn-line: #FDE68A;
+  --info-text: #1D4ED8; --info-soft: #EFF6FF; --info-line: #BFDBFE;
+  --ok: var(--ok-text); --bad: var(--bad-text); --warn: var(--warn-text); --run: var(--info-text); --neutral: #848E9D;
+  --sel-line: color-mix(in srgb, #2563EB 45%, var(--line)); --sel-bar: #2563EB;
+  --console: #0B0F15; --overlay: rgba(16, 24, 40, .38);
+}
+:root[data-theme="dark"] {
+  --bg: #0B0F15; --panel: #121821; --panel-2: #18202B; --raised: #1E2733; --chip: #1A222D;
+  --line: #252E3B; --line-2: #36414F; --line-soft: #1E2733;
+  --text-1: #E6EAF0; --text-2: #A9B2C0; --text-3: #808B9B; --text-on-accent: #FFFFFF; --text-on-fill: #101828;
+  --fg: #D5DBE3; --fg-strong: var(--text-1); --muted: var(--text-2); --faint: var(--text-3);
+  --primary: #2563EB; --primary-h: #2F68ED;
+  --link: #6EA8FE; --link-h: #9EC5FF; --accent: var(--link);
+  --ok-text: #34D399;  --ok-soft: #0B2A20;  --ok-line: #14523C;  --ok-bar: #059669;
+  --bad-text: #F87171; --bad-soft: #2D1215; --bad-line: #6B2227; --bad-bar: #DC2626;
+  --warn-text: #FBBF24; --warn-soft: #2A1F07; --warn-line: #6B4E0E;
+  --info-text: #6EA8FE; --info-soft: #0F1E3A; --info-line: #1E3A6E;
+  --ok: var(--ok-text); --bad: var(--bad-text); --warn: var(--warn-text); --run: var(--info-text); --neutral: #7A8596;
+  --sel-bar: #3B82F6;
+  --console: #070A0F; --overlay: rgba(0, 0, 0, .6);
+}
+:root[data-theme="light"] .wordmark span { color: #4D7C0F; }
+:root[data-theme="dark"] .ed-step.on.req .ed-step-t span, :root[data-theme="dark"] .ed-step.on.danger .ed-step-t b { color: #B91C1C; }
+
+/* build log console (dark in both themes) */
+pre.code, .doc-code pre.code code, .doc-body pre.code { color: #C9D1DB; }
+.console { color: #C9D1DB; }
+.console-bar, .console-foot { background: #0E131B; border-color: #1E2733; }
+.console-foot, .ln .ts { color: #808B9B; }
+.console-bar .inp { background: #121821; border-color: #36414F; color: #E6EAF0; }
+.console-bar .tgl, .grp-h .chev, .grp-h .st { color: #A9B2C0; }
+.console-bar .tgl:hover, .grp-h { color: #E6EAF0; }
+.console-bar .tgl.on { color: #6EA8FE; border-color: #1E3A6E; background: #0F1E3A; }
+.ln:hover { background: #10161F; }
+.ln .no { color: #5F6B7B; }
+.ln.cmd .tx { color: #6EA8FE; } .ln.ok .tx { color: #34D399; } .ln.err .tx { color: #F87171; } .ln.warn .tx { color: #FBBF24; } .ln.hdr .tx { color: #9EC5FF; }
+.ln.hit { background: #2A1F07; }
+.grp-h { background: #0E131B; border-color: #18202B; }
+.grp-h:hover { background: #121821; }
+.grp-h svg.ok { color: #34D399; } .grp-h svg.bad { color: #F87171; } .grp-h svg.run { color: #6EA8FE; }
+
+/* sign-in and onboarding brand panels */
+.ob-rail, .auth-brand { --ab-fg: #E6EAF0; --ab-muted: #A9B2C0; --ab-line: #252E3B; }
+.ob-rail {
+  background:
+    radial-gradient(520px 380px at 10% 95%, rgba(37, 99, 235, .30), transparent 70%),
+    radial-gradient(420px 300px at 95% 5%, rgba(16, 185, 129, .12), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    #0B0F15; }
+.auth-brand {
+  background:
+    radial-gradient(640px 420px at 12% 88%, rgba(37, 99, 235, .30), transparent 70%),
+    radial-gradient(520px 360px at 92% 8%, rgba(16, 185, 129, .12), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    #0B0F15; }
+.ob-eyebrow i { --ping: rgba(16, 185, 129, .6); }
+.ob-rail-h em, .ab-now em { background: linear-gradient(90deg, #6EA8FE, #34D399); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ob-track b, .ad-track b { background: linear-gradient(180deg, #6EA8FE, #34D399); }
+.ad-track b { background: linear-gradient(90deg, #6EA8FE, #34D399); }
+.ob-step i, .ad-st i { background: #1E2733; }
+.ob-step:hover:not(.on) i { border-color: #6EA8FE; }
+.ob-step.done i, .ad-st.done i { background: #10B981; border-color: #10B981; color: #101828; }
+.ob-step.on i, .ad-st.on i { background: #2563EB; border-color: #2563EB; color: #fff; }
+.ab-bg .o2 { background: rgba(16, 185, 129, .20); }
+.ab-ring i { background: #6EA8FE; box-shadow: 0 0 14px #6EA8FE; }
+.ab-ring.r2 i { background: #34D399; box-shadow: 0 0 14px #34D399; }
+.ab-demo { background: rgba(18, 24, 33, .72); }
+.ab-demo.end { border-color: rgba(52, 211, 153, .28); }
+.ad-dots i:nth-child(1) { background: #EF4444; } .ad-dots i:nth-child(2) { background: #F59E0B; } .ad-dots i:nth-child(3) { background: #10B981; }
+.ad-ln .k { color: #6EA8FE; }
+.ad-ln .t { color: #E6EAF0; }
+.ad-ln.ok .k, .ad-ln.ok .t { color: #34D399; }
+
+/* Deploy uses the primary blue */
+.btn.go { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.go:hover { background: var(--primary-h); border-color: var(--primary-h);  filter: none; }
+.split.go { border-color: var(--primary); }
+.split.go > .btn, .split.go > .btn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.split.go > .btn:hover { background: var(--primary-h); border-color: var(--primary-h);  filter: none; }
+.split.go > .btn:last-child { border-left: 1px solid rgba(255, 255, 255, .25); color: #fff; }

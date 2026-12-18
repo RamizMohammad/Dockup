@@ -2152,12 +2152,12 @@ async function pageBuild(id) {
   if (b.status === 'running' || b.status === 'queued') {
     const es = new EventSource('/api/builds/' + id + '/stream');
     onCleanup(() => es.close());
-    es.onopen = () => { connEl.textContent = '● live'; connEl.style.color = '#3FB950'; };
+    es.onopen = () => { connEl.textContent = '● live'; connEl.style.color = '#34D399'; };
     es.addEventListener('log', (e) => ingest(JSON.parse(e.data)));
     es.addEventListener('build', (e) => { const nb = JSON.parse(e.data); const changed = nb.status !== b.status || JSON.stringify(nb.stages) !== JSON.stringify(b.stages); b = nb; if (changed) drawHead(); });
     es.addEventListener('end', () => { es.close(); connEl.textContent = 'finished'; connEl.style.color = ''; if (buf) { addLine(buf); buf = ''; }
       api('GET', '/api/builds/' + id).then((nb) => { b = nb; drawHead(); refreshSummary().then(refreshNav); }).catch(() => {}); });
-    es.onerror = () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#D29922'; };
+    es.onerror = () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#FBBF24'; };
   } else {
     try {
       const txt = await fetch('/api/builds/' + id + '/log', { credentials: 'same-origin' }).then((r) => r.text());
@@ -2167,7 +2167,7 @@ async function pageBuild(id) {
       if (follow) { con.scrollTop = con.scrollHeight; }
     } catch (e) { fail(e); }
   }
-  if (!lineNo && b.status === 'queued') con.append(h('div', { class: 'ln' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx', style: { color: '#8B949E' } }, 'Waiting for an executor…')));
+  if (!lineNo && b.status === 'queued') con.append(h('div', { class: 'ln' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx', style: { color: '#808B9B' } }, 'Waiting for an executor…')));
 }
 
 // =====================================================================
@@ -3808,7 +3808,7 @@ function gettingStarted(ob, onChange) {
 
 function celebrate() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = ['#60A5FA', '#10C26E', '#2563EB', '#FFE135', '#EF4444', '#93C5FD'];
+  const colors = ['#6EA8FE', '#10B981', '#2563EB', '#F59E0B', '#EF4444', '#93C5FD'];
   const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
   for (let i = 0; i < 90; i++) {
     box.append(h('i', { style: { left: Math.random() * 100 + 'vw', background: colors[i % colors.length], animationDuration: (1.8 + Math.random() * 1.6) + 's',
