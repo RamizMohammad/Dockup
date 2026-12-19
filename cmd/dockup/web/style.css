@@ -2285,3 +2285,18 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 :root[data-theme="dark"] .stat[class*="tone-"] .kpi-dh .f { fill: rgba(255, 255, 255, .16); }
 @container (max-width: 250px) { .stat .kpi-dh { display: none; } }
 @media (max-width: 600px) { .stat .kpi-dh { display: none; } }
+
+/* Google profile pictures in avatars */
+.avatar.has-img { padding: 0; overflow: hidden; background: var(--chip); }
+.avatar img { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: cover; }
+
+/* Dockhand on the remaining cards: sidebar agents card, project cards, server cards */
+.cap-dh-row { display: flex; align-items: center; gap: 10px; }
+.cap-dh-row .cap-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.dh-mascot.cap-dh { width: 34px; height: 34px; }
+.dh-mascot.pc-dh { width: 28px; height: 28px; margin: -2px 0; }
+.dh-mascot.srv-dh { width: 38px; height: 38px; }
+.dh-mascot.srv-dh .dh-chip { width: 18px; height: 18px; right: -4px; bottom: -3px; }
+.dh-mascot.srv-dh .dh-chip svg.i { width: 10px; height: 10px; }
+.srv-card.off .srv-dh { opacity: 1; }
+@media (max-width: 600px) { .dh-mascot.pc-dh { display: none; } .dh-mascot.cap-dh { width: 28px; height: 28px; } .dh-mascot.srv-dh { width: 32px; height: 32px; } }

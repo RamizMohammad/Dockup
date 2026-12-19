@@ -25,7 +25,8 @@ type User struct {
 	Login     string `json:"login"`
 	Name      string `json:"name"`
 	Email     string `json:"email"`
-	Provider  string `json:"provider"` // local | github | google | oidc ("" = invited, not yet bound)
+	Avatar    string `json:"avatar,omitempty"` // profile picture URL from Google sign-in
+	Provider  string `json:"provider"`         // local | github | google | oidc ("" = invited, not yet bound)
 	ExtID     string `json:"extId,omitempty"`
 	InviteVia string `json:"inviteVia,omitempty"` // invite only: the provider that may claim it ("" = any)
 	Role      string `json:"role"`                // admin | operator | viewer

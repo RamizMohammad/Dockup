@@ -173,7 +173,7 @@ func (h *Hub) secureHeaders(n http.Handler) http.Handler {
 		hd.Set("Cross-Origin-Opener-Policy", "same-origin")
 		hd.Set("Cross-Origin-Resource-Policy", "same-origin")
 		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
-		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+
+		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com; "+
 			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' "+h.ghWeb+"; frame-ancestors 'none'")
 		if h.secureCookie(r) {
 			hd.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

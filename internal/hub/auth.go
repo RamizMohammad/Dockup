@@ -228,7 +228,7 @@ func sameOrigin(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func publicUser(u *store.User) map[string]any {
-	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider}
+	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar}
 }
 
 // ---------- first-run setup ----------

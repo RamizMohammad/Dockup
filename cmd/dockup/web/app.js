@@ -271,6 +271,15 @@ function buildDur(b) {
 }
 const fmtDate = (t) => isZero(t) ? '–' : new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const short = (c) => (c || '').slice(0, 7);
+// An avatar shows the Google profile picture when there is one, and the
+// initials otherwise or if the picture fails to load.
+function avatarFace(u, el) {
+  if (!u.avatar || !/^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com\//i.test(u.avatar)) return initials(u);
+  const img = h('img', { src: u.avatar, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy', decoding: 'async' });
+  img.addEventListener('error', () => { const box = img.parentNode; img.remove(); if (box) { box.classList.remove('has-img'); box.append(initials(u)); } });
+  if (el) el.classList.add('has-img');
+  return img;
+}
 const initials = (u) => ((u.name || u.login || '?').split(/[\s._@-]+/).filter(Boolean).slice(0, 2).map((s) => s[0]).join('') || '?').toUpperCase();
 const STATUS = {
   success: ['ok', 'Success'], failed: ['bad', 'Failed'], running: ['run', 'Running'], queued: ['warn', 'Queued'], cancelled: ['mute', 'Cancelled'],
@@ -1024,7 +1033,7 @@ function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
 
 function syncTop() {
   const s = shellEls, u = boot.user;
-  const sig = [u.name, u.login, u.email, u.role, boot.instance, boot.version].join('\u0001');
+  const sig = [u.name, u.login, u.email, u.role, u.avatar, boot.instance, boot.version].join('\u0001');
   if (sig !== s.topSig) {
     s.topSig = sig;
     const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
@@ -1034,7 +1043,8 @@ function syncTop() {
         can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
         { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
         '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
-    } }, initials(u));
+    } });
+    userBtn.append(avatarFace(u, userBtn));
     s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
     s.pillQ = null;
     clear(s.top).append(
@@ -1059,10 +1069,12 @@ function syncCap() {
   if (!summary) return;
   const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
   const off = summary.servers.filter((x) => !x.online).map((x) => x.name);
-  s.cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
+  const mood = !st.servers ? 'calm' : off.length ? 'worried' : st.running ? 'busy' : 'happy';
+  s.cap.append(h('div', { class: 'cap-dh-row' }, mascot(mood, null, 'cap-dh'), h('div', { class: 'cap-body' },
+    h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
     h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
     h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
-      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
+      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null))));
 }
 
 // make parent's children exactly kids, in order, moving only what is out of
@@ -1607,8 +1619,9 @@ function projectCard(p) {
     act = h('div', { class: 'split' }, h('button', { class: 'btn sm' + (state === 'bad' ? '' : ''), type: 'button', onclick: () => deployFlow(p) }, icon(last && last.status === 'failed' ? 'refresh' : 'rocket'), last && last.status === 'failed' ? 'Re-run' : 'Deploy'),
       h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
   } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
+  const mood = { run: 'busy', ok: 'happy', bad: 'worried', off: 'sleepy' }[state] || 'calm';
   return h('div', { class: 'pc pc-' + state },
-    h('div', { class: 'pc-top' },
+    h('div', { class: 'pc-top' }, mascot(mood, null, 'pc-dh'),
       h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
       p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
       h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
@@ -3313,7 +3326,7 @@ async function pageServers() {
       const outdated = s.local ? false : s.outdated;
       return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
         h('div', { class: 'srv-h' },
-          h('span', { class: 'sv-opt-ic' }, icon(s.local ? 'box' : 'server')),
+          mascot(!s.online ? 'worried' : s.running.length ? 'busy' : outdated ? 'calm' : 'happy', s.local ? 'box' : 'server', 'srv-dh'),
           h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null),
             h('span', { class: 'srv-host', title: 'Host' }, s.hostname || '–')),
           h('span', { class: 'badge ' + tone }, h('span', { class: 'dot sm ' + tone }), s.online ? 'online' : 'offline'),
@@ -3715,7 +3728,7 @@ async function pageUsers() {
     } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
     const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
     return h('div', { class: 'card um-card' + (me ? ' me' : '') },
-      h('div', { class: 'um-top' }, h('span', { class: 'avatar um-av ' + u.role }, initials(u)),
+      h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + u.role }); a.append(avatarFace(u, a)); return a; })(),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
         roleSel),
       h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn)),
@@ -3986,7 +3999,7 @@ async function pageAccount() {
   };
   main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, password, active sessions and API tokens.' }),
     h('div', { class: 'grid g2', style: { alignItems: 'start' } },
-      h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }, initials(u)),
+      h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, (() => { const a = h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }); a.append(avatarFace(u, a)); return a; })(),
         h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + u.role }, u.role)))),
         h('div', { class: 'um-sec', style: { marginTop: '16px' } }, h('span', { class: 'um-lbl' }, 'Ways to sign in'),
           h('div', { class: 'pc-list' }, sig.map((m) => h('div', { class: 'pc-item ' + (!m.allowed ? '' : m.ready ? 'ok' : 'warn') },
