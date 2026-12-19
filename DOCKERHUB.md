@@ -1,4 +1,4 @@
-![Dockup](https://raw.githubusercontent.com/RamizMohammad/dockup/main/branding/v2/social/github-social-preview.png)
+![Dockup](https://raw.githubusercontent.com/RamizMohammad/dockup/main/branding/v3/social/github-social-preview.png)
 
 # Dockup
 

@@ -18,66 +18,115 @@
 })();
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  // Dockup icons v3: 24px grid, round caps and joins. Names the app used before map to the new drawings.
   logo: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
-  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
-  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
-  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
-  server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>',
-  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
-  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
-  list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
-  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
-  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
-  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
-  rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
-  refresh: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
-  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
-  pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
-  stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
-  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
-  history: '<path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/>',
-  columns: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/>',
-  webhook: '<path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/>',
-  check: '<polyline points="20 6 9 17 4 12"/>',
-  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
-  loader: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
-  down: '<polyline points="6 9 12 15 18 9"/>',
-  right: '<polyline points="9 18 15 12 9 6"/>',
-  left: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
-  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
-  eyeoff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
-  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
-  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  grid: "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"9\" rx=\"1.5\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"5\" rx=\"1.5\"/><rect x=\"13.5\" y=\"11.5\" width=\"7\" height=\"9\" rx=\"1.5\"/><rect x=\"3.5\" y=\"15.5\" width=\"7\" height=\"5\" rx=\"1.5\"/>",
+  folder: "<path d=\"M3.5 7.5a2 2 0 0 1 2-2h3.6a1.5 1.5 0 0 1 1.1.5l1.6 1.5h6.7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z\"/><path d=\"M3.5 10.5h17\"/>",
+  terminal: "<rect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"2\"/><path d=\"m7 10 2.5 2.5L7 15M12 15h5\"/>",
+  server: "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"7\" rx=\"1.75\"/><rect x=\"3.5\" y=\"13\" width=\"17\" height=\"7\" rx=\"1.75\"/><path d=\"M11 7.5h6M11 16.5h6\"/><circle cx=\"7\" cy=\"7.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"7\" cy=\"16.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  key: "<circle cx=\"8\" cy=\"15.5\" r=\"4.5\"/><path d=\"M11.2 12.3 20 3.5M16.5 7l2.5 2.5M14 9.5l2 2\"/>",
+  users: "<circle cx=\"9\" cy=\"8\" r=\"3.5\"/><path d=\"M2.5 20a6.5 6.5 0 0 1 13 0\"/><path d=\"M15.5 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3a6.5 6.5 0 0 1 3.5 5.7\"/>",
+  sliders: "<path d=\"M4 7h9M17 7h3M4 17h3M11 17h9\"/><circle cx=\"15\" cy=\"7\" r=\"2\"/><circle cx=\"9\" cy=\"17\" r=\"2\"/>",
+  list: "<path d=\"M9 6.5h11M9 12h11M9 17.5h11\"/><circle cx=\"4.75\" cy=\"6.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.75\" cy=\"12\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.75\" cy=\"17.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
+  moon: "<path d=\"M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z\"/>",
+  sun: "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4\"/>",
+  plus: "<path d=\"M12 5v14M5 12h14\"/>",
+  rocket: "<path d=\"M12 14.5V3.5M7.5 8 12 3.5 16.5 8\"/><path d=\"M4 13v5.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V13\"/>",
+  refresh: "<path d=\"M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3\"/><path d=\"M18.5 3v4h-4M5.5 21v-4h4\"/>",
+  download: "<path d=\"M12 4v11M7.5 10.5 12 15l4.5-4.5\"/><path d=\"M4 16.5v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2\"/>",
+  pause: "<rect x=\"6\" y=\"5\" width=\"4\" height=\"14\" rx=\"1\"/><rect x=\"14\" y=\"5\" width=\"4\" height=\"14\" rx=\"1\"/>",
+  stop: "<rect x=\"5.5\" y=\"5.5\" width=\"13\" height=\"13\" rx=\"2\"/>",
+  trash: "<path d=\"M4 6.5h16M9.5 6.5v-2a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2\"/><path d=\"m6 6.5 1 12.2a2 2 0 0 0 2 1.8h6a2 2 0 0 0 2-1.8l1-12.2\"/><path d=\"M10 10.5v6M14 10.5v6\"/>",
+  history: "<path d=\"M3.5 4.5V9H8\"/><path d=\"M4 9a8.5 8.5 0 1 1-.3 4.5\"/><path d=\"M12 8v4l3 2\"/>",
+  columns: "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"16\" rx=\"2\"/><path d=\"M9.5 4v16M14.5 4v16\"/>",
+  webhook: "<circle cx=\"12\" cy=\"6\" r=\"2.5\"/><circle cx=\"5.5\" cy=\"17.5\" r=\"2.5\"/><circle cx=\"18.5\" cy=\"17.5\" r=\"2.5\"/><path d=\"M10.8 8.2 7 15M13.2 8.2 17 15M8 17.5h8\"/>",
+  check: "<path d=\"m5 12.5 4.5 4.5L19 7.5\"/>",
+  x: "<path d=\"M6 6l12 12M18 6 6 18\"/>",
+  loader: "<path d=\"M20.5 12a8.5 8.5 0 1 1-5.9-8.1\"/>",
+  down: "<path d=\"m6 9 6 6 6-6\"/>",
+  right: "<path d=\"m9 6 6 6-6 6\"/>",
+  left: "<path d=\"M19 12H5M11 6l-6 6 6 6\"/>",
+  copy: "<rect x=\"8.5\" y=\"8.5\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3\"/>",
+  eye: "<path d=\"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+  eyeoff: "<path d=\"M9.9 5.8a9.8 9.8 0 0 1 2.1-.3c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.4 3.2M6.3 7.1C3.9 8.8 2.5 12 2.5 12S6 18.5 12 18.5c1.7 0 3.2-.5 4.5-1.2\"/><path d=\"M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17\"/>",
+  alert: "<path d=\"M10.3 4.4 3 17.2a2 2 0 0 0 1.7 3h14.6a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0z\"/><path d=\"M12 9.5v4\"/><circle cx=\"12\" cy=\"16.8\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  info: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5\"/><circle cx=\"12\" cy=\"7.9\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
   google: '<g stroke="none" transform="scale(.5)"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></g>',
   github: '<path stroke="none" fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-1.96c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>',
-  git: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>',
-  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
-  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
-  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
-  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
-  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-  arrowdown: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
-  arrowup: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
-  globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
-  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
-  rollback: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
-  power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
-  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
-  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
-  activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
-  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
-  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
-  telegram: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
-  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/>',
-  hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
-  send: '<path d="M14.5 9.5 4 14l3 2 1.5 5 3-3.5L17 21l4-17-17 7.5 3 1.5"/>',
-  mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
+  git: "<circle cx=\"6.5\" cy=\"5.5\" r=\"2\"/><circle cx=\"6.5\" cy=\"18.5\" r=\"2\"/><circle cx=\"17.5\" cy=\"7.5\" r=\"2\"/><path d=\"M6.5 7.5v9M17.5 9.5c0 3.5-2.4 5-5.5 5s-5.5.5-5.5 2\"/>",
+  clock: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/>",
+  logout: "<path d=\"M9.5 20.5H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h3.5\"/><path d=\"M15.5 16.5 20 12l-4.5-4.5M20 12H9.5\"/>",
+  user: "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4.5 20.5a7.5 7.5 0 0 1 15 0\"/>",
+  shield: "<path d=\"M12 3 19.5 6v5.5c0 4.5-3.2 7.7-7.5 9.5-4.3-1.8-7.5-5-7.5-9.5V6z\"/><path d=\"m9 12 2 2 4-4\"/>",
+  more: "<circle cx=\"5.5\" cy=\"12\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"18.5\" cy=\"12\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  edit: "<path d=\"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z\"/><path d=\"m13.5 6.5 4 4\"/>",
+  arrowdown: "<path d=\"M12 5v14M6 13l6 6 6-6\"/>",
+  arrowup: "<path d=\"M12 19V5M6 11l6-6 6 6\"/>",
+  globe: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z\"/>",
+  lock: "<rect x=\"4.5\" y=\"10.5\" width=\"15\" height=\"10\" rx=\"2\"/><path d=\"M8 10.5v-3a4 4 0 0 1 8 0v3M12 14.5v2\"/>",
+  play: "<path d=\"M7.5 5.3v13.4a1 1 0 0 0 1.5.86l10.7-6.7a1 1 0 0 0 0-1.72L9 4.44a1 1 0 0 0-1.5.86z\"/>",
+  rollback: "<path d=\"M3.5 4.5v5h5\"/><path d=\"M4.2 9.5A8 8 0 1 1 4.5 15\"/>",
+  power: "<path d=\"M12 3.5v8\"/><path d=\"M7 6.3a7.5 7.5 0 1 0 10 0\"/>",
+  layers: "<path d=\"m12 3.5 8.5 4.5-8.5 4.5L3.5 8z\"/><path d=\"m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5\"/>",
+  box: "<path d=\"M12 3 20 7.5v9L12 21l-8-4.5v-9z\"/><path d=\"M4 7.5 12 12l8-4.5M12 12v9\"/>",
+  activity: "<path d=\"M3 12h4l2.5-6 5 12 2.5-6h4\"/>",
+  book: "<path d=\"M12 6.5C10.5 5 8 4.5 3.5 4.5v14c4.5 0 7 .5 8.5 2 1.5-1.5 4-2 8.5-2v-14c-4.5 0-7 .5-8.5 2z\"/><path d=\"M12 6.5v14\"/>",
+  help: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.3\"/><circle cx=\"12\" cy=\"16.8\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  file: "<path d=\"M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10z\"/><path d=\"M14 3.5v5h5\"/>",
+  telegram: "<path d=\"M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z\"/>",
+  chat: "<path d=\"M4 19V6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8z\"/><path d=\"M8.5 10.5h7\"/>",
+  hash: "<path d=\"M4.5 9h15M4.5 15h15M10 4 8 20M16 4l-2 16\"/>",
+  send: "<path d=\"M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z\"/>",
+  mail: "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3.5 6.5 8.5 6.5 8.5-6.5\"/>",
+  dashboard: "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"9\" rx=\"1.5\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"5\" rx=\"1.5\"/><rect x=\"13.5\" y=\"11.5\" width=\"7\" height=\"9\" rx=\"1.5\"/><rect x=\"3.5\" y=\"15.5\" width=\"7\" height=\"5\" rx=\"1.5\"/>",
+  projects: "<path d=\"M3.5 7.5a2 2 0 0 1 2-2h3.6a1.5 1.5 0 0 1 1.1.5l1.6 1.5h6.7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z\"/><path d=\"M3.5 10.5h17\"/>",
+  builds: "<rect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"2\"/><path d=\"m7 10 2.5 2.5L7 15M12 15h5\"/>",
+  logs: "<rect x=\"4\" y=\"3.5\" width=\"16\" height=\"17\" rx=\"2\"/><path d=\"M8 8h8M8 12h8M8 16h4.5\"/>",
+  servers: "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"7\" rx=\"1.75\"/><rect x=\"3.5\" y=\"13\" width=\"17\" height=\"7\" rx=\"1.75\"/><path d=\"M11 7.5h6M11 16.5h6\"/><circle cx=\"7\" cy=\"7.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"7\" cy=\"16.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  credentials: "<circle cx=\"8\" cy=\"15.5\" r=\"4.5\"/><path d=\"M11.2 12.3 20 3.5M16.5 7l2.5 2.5M14 9.5l2 2\"/>",
+  settings: "<path d=\"M4 7h9M17 7h3M4 17h3M11 17h9\"/><circle cx=\"15\" cy=\"7\" r=\"2\"/><circle cx=\"9\" cy=\"17\" r=\"2\"/>",
+  audit: "<path d=\"M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2\"/><rect x=\"9\" y=\"3\" width=\"6\" height=\"3\" rx=\"1\"/><path d=\"m9 13.5 2 2 4-4\"/>",
+  guide: "<path d=\"M12 6.5C10.5 5 8 4.5 3.5 4.5v14c4.5 0 7 .5 8.5 2 1.5-1.5 4-2 8.5-2v-14c-4.5 0-7 .5-8.5 2z\"/><path d=\"M12 6.5v14\"/>",
+  alerts: "<path d=\"M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z\"/><path d=\"M10 21a2.2 2.2 0 0 0 4 0\"/>",
+  webhooks: "<circle cx=\"12\" cy=\"6\" r=\"2.5\"/><circle cx=\"5.5\" cy=\"17.5\" r=\"2.5\"/><circle cx=\"18.5\" cy=\"17.5\" r=\"2.5\"/><path d=\"M10.8 8.2 7 15M13.2 8.2 17 15M8 17.5h8\"/>",
+  stacks: "<path d=\"m12 3.5 8.5 4.5-8.5 4.5L3.5 8z\"/><path d=\"m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5\"/>",
+  board: "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"16\" rx=\"2\"/><path d=\"M9.5 4v16M14.5 4v16\"/>",
+  deploy: "<path d=\"M12 14.5V3.5M7.5 8 12 3.5 16.5 8\"/><path d=\"M4 13v5.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V13\"/>",
+  rerun: "<path d=\"M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3\"/><path d=\"M18.5 3v4h-4M5.5 21v-4h4\"/>",
+  update: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 16V8M8.5 11.5 12 8l3.5 3.5\"/>",
+  add: "<path d=\"M12 5v14M5 12h14\"/>",
+  filter: "<path d=\"M4 5h16l-6.2 7.5V18l-3.6 2v-7.5z\"/>",
+  external: "<path d=\"M13.5 4.5h6v6M19.5 4.5 11 13\"/><path d=\"M17 14v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2h4.5\"/>",
+  link: "<path d=\"M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1\"/><path d=\"M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1\"/>",
+  close: "<path d=\"M6 6l12 12M18 6 6 18\"/>",
+  success: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.5 12.3 2.4 2.4 4.6-4.9\"/>",
+  failed: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6\"/>",
+  warning: "<path d=\"M10.3 4.4 3 17.2a2 2 0 0 0 1.7 3h14.6a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0z\"/><path d=\"M12 9.5v4\"/><circle cx=\"12\" cy=\"16.8\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  running: "<circle cx=\"12\" cy=\"12\" r=\"8.5\" opacity=\".28\"/><path d=\"M12 3.5a8.5 8.5 0 0 1 8.5 8.5\"/><path d=\"M10.5 9.3v5.4l4.2-2.7z\" fill=\"currentColor\"/>",
+  queued: "<circle cx=\"12\" cy=\"12\" r=\"8.5\" stroke-dasharray=\"2.4 2.9\"/><path d=\"M12 8v4l2.6 1.6\"/>",
+  cancelled: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m6 18 12-12\"/>",
+  skipped: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9 8.8 3.4 3.2L9 15.2M14.8 8.8v6.4\"/>",
+  paused: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M10 9v6M14 9v6\"/>",
+  container: "<rect x=\"3\" y=\"6.5\" width=\"18\" height=\"11\" rx=\"1.5\"/><path d=\"M7.5 9.5v5M10.5 9.5v5M13.5 9.5v5M16.5 9.5v5\"/>",
+  image: "<path d=\"M12 3 20 7.5v9L12 21l-8-4.5v-9z\"/><path d=\"M4 7.5 12 12l8-4.5M12 12v9\"/>",
+  compose: "<path d=\"M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10z\"/><path d=\"M14 3.5v5h5M8.5 13h7M8.5 16.5h4\"/>",
+  branch: "<circle cx=\"6.5\" cy=\"5.5\" r=\"2\"/><circle cx=\"6.5\" cy=\"18.5\" r=\"2\"/><circle cx=\"17.5\" cy=\"7.5\" r=\"2\"/><path d=\"M6.5 7.5v9M17.5 9.5c0 3.5-2.4 5-5.5 5s-5.5.5-5.5 2\"/>",
+  commit: "<circle cx=\"12\" cy=\"12\" r=\"3.5\"/><path d=\"M3 12h5.5M15.5 12H21\"/>",
+  tag: "<path d=\"M3.5 12.4V4.5a1 1 0 0 1 1-1h7.9a1 1 0 0 1 .7.3l7.6 7.6a1 1 0 0 1 0 1.4l-7.9 7.9a1 1 0 0 1-1.4 0l-7.6-7.6a1 1 0 0 1-.3-.7z\"/><circle cx=\"8\" cy=\"8\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  variables: "<path d=\"M8.5 4H8a2 2 0 0 0-2 2v3.5L4 12l2 2.5V18a2 2 0 0 0 2 2h.5M15.5 4h.5a2 2 0 0 1 2 2v3.5l2 2.5-2 2.5V18a2 2 0 0 1-2 2h-.5\"/>",
+  agent: "<rect x=\"3.5\" y=\"12\" width=\"11\" height=\"8.5\" rx=\"1.75\"/><path d=\"M10 16.25h1.5M13 9.5 20 3.5M15.5 3.5H20V8\"/><circle cx=\"7\" cy=\"16.25\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
+  loadbalancer: "<circle cx=\"12\" cy=\"5\" r=\"2\"/><path d=\"M12 7v8M5.5 15v-1.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2V15\"/><rect x=\"3.5\" y=\"15\" width=\"4\" height=\"5\" rx=\"1\"/><rect x=\"10\" y=\"15\" width=\"4\" height=\"5\" rx=\"1\"/><rect x=\"16.5\" y=\"15\" width=\"4\" height=\"5\" rx=\"1\"/>",
+  autoscale: "<rect x=\"3.5\" y=\"12.5\" width=\"8\" height=\"8\" rx=\"1.5\"/><path d=\"M8 8.5V7a2 2 0 0 1 2-2h1M15 5h3.5a2 2 0 0 1 2 2v3.5M20.5 14v2.5a2 2 0 0 1-2 2H15\"/><path d=\"m13 11 4.5-4.5M14 6.5h3.5V10\"/>",
+  cache: "<ellipse cx=\"12\" cy=\"6\" rx=\"7.5\" ry=\"2.5\"/><path d=\"M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5\"/>",
+  cpu: "<rect x=\"6.5\" y=\"6.5\" width=\"11\" height=\"11\" rx=\"1.5\"/><path d=\"M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3\"/>",
+  memory: "<rect x=\"3\" y=\"6.5\" width=\"18\" height=\"10.5\" rx=\"1.5\"/><path d=\"M7 17v3M12 17v3M17 17v3M7 10v3.5M12 10v3.5M17 10v3.5\"/>",
+  calendar: "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/>",
+  "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>",
+  "chevron-right": "<path d=\"m9 6 6 6-6 6\"/>",
+  "arrow-left": "<path d=\"M19 12H5M11 6l-6 6 6 6\"/>",
+  "arrow-up": "<path d=\"M12 19V5M6 11l6-6 6 6\"/>",
+  "arrow-down": "<path d=\"M12 5v14M6 13l6 6 6-6\"/>",
 };
 
 function icon(name, cls) {
@@ -89,11 +138,11 @@ function icon(name, cls) {
   return s;
 }
 
-// The Dockup logo: Dockhand, a dock worker in a lime hard hat. The square
+// The Dockup logo: Dockhand, a dock worker in a blue hard hat. The square
 // mark (his head on an ink tile) is for small sizes; the round badge is for
 // places with room (48 px and up). Constant markup only.
-const BRAND_MARK = '<rect width="64" height="64" rx="15" fill="#111318"/><circle cx="32" cy="39" r="15" fill="#F2C29B"/><path d="M15 32A17 17 0 0 1 49 32Z" fill="#B4F02C"/><rect x="10" y="30" width="44" height="6" rx="3" fill="#B4F02C"/><path d="M28 22l4-4 4 4" fill="none" stroke="#111318" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26.5" cy="43" r="2.4" fill="#111318"/><circle cx="37.5" cy="43" r="2.4" fill="#111318"/><path d="M27 48.5Q32 52 37 48.5" fill="none" stroke="#111318" stroke-width="2.4" stroke-linecap="round"/>';
-const BRAND_BADGE = '<defs><clipPath id="CID"><circle cx="64" cy="64" r="56"/></clipPath></defs><circle class="o" cx="64" cy="64" r="63" fill="#111318"/><circle cx="64" cy="64" r="60" fill="#111318"/><circle cx="64" cy="64" r="56" fill="#F3FBDF"/><g clip-path="url(#CID)"><rect x="0" y="96" width="128" height="40" fill="#4F46E5" opacity=".18"/><path d="M22 132C22 104 38 92 64 92S106 104 106 132Z" fill="#4F46E5"/><path d="M48 94L56 132H48L40 98ZM80 94L72 132H80L88 98Z" fill="#B4F02C"/><path d="M57 92H71L64 102Z" fill="#F2C29B"/><rect x="57" y="80" width="14" height="14" rx="4" fill="#F2C29B"/><circle cx="64" cy="64" r="22" fill="#F2C29B"/><circle cx="42.5" cy="66" r="4" fill="#F2C29B"/><circle cx="85.5" cy="66" r="4" fill="#F2C29B"/><circle cx="56" cy="66" r="2.8" fill="#111318"/><circle cx="72" cy="66" r="2.8" fill="#111318"/><circle cx="51" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><circle cx="77" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><path d="M57 74Q64 80.5 71 74" fill="none" stroke="#111318" stroke-width="3" stroke-linecap="round"/><path d="M40 56A24 24 0 0 1 88 56Z" fill="#B4F02C"/><rect x="34" y="53" width="60" height="7" rx="3.5" fill="#B4F02C" stroke="#111318" stroke-width="2"/><path d="M40 56A24 24 0 0 1 88 56" fill="none" stroke="#111318" stroke-width="2"/><path d="M58 46l6-6 6 6" fill="none" stroke="#111318" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>';
+const BRAND_MARK = '<rect width="64" height="64" rx="15" fill="#101828"/><circle cx="32" cy="39" r="15" fill="#F2C29B"/><path d="M15 32A17 17 0 0 1 49 32Z" fill="#2563EB"/><rect x="10" y="30" width="44" height="6" rx="3" fill="#2563EB"/><path d="M28 22l4-4 4 4" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26.5" cy="43" r="2.4" fill="#101828"/><circle cx="37.5" cy="43" r="2.4" fill="#101828"/><path d="M27 48.5Q32 52 37 48.5" fill="none" stroke="#101828" stroke-width="2.4" stroke-linecap="round"/>';
+const BRAND_BADGE = '<defs><clipPath id="CID"><circle cx="64" cy="64" r="56"/></clipPath></defs><circle class="o" cx="64" cy="64" r="63" fill="#101828"/><circle cx="64" cy="64" r="60" fill="#101828"/><circle cx="64" cy="64" r="56" fill="#EFF4FF"/><g clip-path="url(#CID)"><rect x="0" y="96" width="128" height="40" fill="#B4F02C" opacity=".18"/><path d="M22 132C22 104 38 92 64 92S106 104 106 132Z" fill="#B4F02C"/><path d="M48 94L56 132H48L40 98ZM80 94L72 132H80L88 98Z" fill="#2563EB"/><path d="M57 92H71L64 102Z" fill="#F2C29B"/><rect x="57" y="80" width="14" height="14" rx="4" fill="#F2C29B"/><circle cx="64" cy="64" r="22" fill="#F2C29B"/><circle cx="42.5" cy="66" r="4" fill="#F2C29B"/><circle cx="85.5" cy="66" r="4" fill="#F2C29B"/><circle cx="56" cy="66" r="2.8" fill="#101828"/><circle cx="72" cy="66" r="2.8" fill="#101828"/><circle cx="51" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><circle cx="77" cy="73" r="3.6" fill="#FF63EA" opacity=".35"/><path d="M57 74Q64 80.5 71 74" fill="none" stroke="#101828" stroke-width="3" stroke-linecap="round"/><path d="M40 56A24 24 0 0 1 88 56Z" fill="#2563EB"/><rect x="34" y="53" width="60" height="7" rx="3.5" fill="#2563EB" stroke="#101828" stroke-width="2"/><path d="M40 56A24 24 0 0 1 88 56" fill="none" stroke="#101828" stroke-width="2"/><path d="M58 46l6-6 6 6" fill="none" stroke="#101828" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>';
 let brandSeq = 0;
 function brandMark(cls) {
   const big = /(^| )badge( |$)/.test(cls || '');
@@ -106,6 +155,36 @@ function brandMark(cls) {
   tile.append(s);
   return tile;
 }
+// Dockhand, the mascot, for empty states and a few result panels. One small
+// head-and-shoulders drawing with a mood, plus a chip that keeps the page's own
+// icon, so the meaning stays clear. Constant markup only.
+const DH_FACE = {
+  happy: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M28.5 39.5Q32 42.5 35.5 39.5"/>',
+  calm: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M29.5 40.2Q32 41.4 34.5 40.2"/>',
+  sleepy: '<path class="s" d="M26.6 35.4q1.4 1.1 2.8 0M34.6 35.4q1.4 1.1 2.8 0"/><path class="s" d="M30.6 40.4h2.8"/>',
+  busy: '<circle cx="28" cy="35.6" r="1.5"/><circle cx="36" cy="35.6" r="1.5"/><path class="s" d="M26.6 32.6h2.8M34.6 32.6h2.8M29.6 40.4h4.8"/><path d="M45.5 26.5q1.6 2.4 0 3.6q-1.6-1.2 0-3.6z" fill="#93C5FD"/>',
+  worried: '<circle cx="28" cy="35.4" r="1.5"/><circle cx="36" cy="35.4" r="1.5"/><path class="s" d="M26.4 32.4l3-1M37.6 32.4l-3-1M29 41.4Q32 39 35 41.4"/>',
+  cheer: '<path class="s" d="M26.6 35.6q1.4-1.6 2.8 0M34.6 35.6q1.4-1.6 2.8 0"/><path d="M28.2 39h7.6q-.6 4.2-3.8 4.2T28.2 39z"/>',
+};
+let dhSeq = 0;
+function mascot(mood, ic, cls) {
+  const id = 'dh-m' + (++dhSeq);
+  const wrap = h('span', { class: 'dh-mascot' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' });
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', '0 0 64 64');
+  s.innerHTML = '<defs><clipPath id="' + id + '"><circle cx="32" cy="32" r="30"/></clipPath></defs><circle class="f" cx="32" cy="32" r="30"/>' +
+    '<g clip-path="url(#' + id + ')"><path d="M11 70C11 55 19 49 32 49S53 55 53 70Z" fill="#B4F02C"/>' +
+    '<path d="M24.5 50L28.5 70H24.5L20.5 52.5ZM39.5 50L35.5 70H39.5L43.5 52.5Z" fill="#2563EB"/>' +
+    '<rect x="28.5" y="43" width="7" height="7" rx="2" fill="#F2C29B"/><circle cx="20.6" cy="35.5" r="2.2" fill="#F2C29B"/><circle cx="43.4" cy="35.5" r="2.2" fill="#F2C29B"/>' +
+    '<circle cx="32" cy="34.5" r="11.5" fill="#F2C29B"/>' +
+    '<path d="M19.5 30A12.5 12.5 0 0 1 44.5 30Z" fill="#2563EB"/><rect x="16.5" y="28.5" width="31" height="4" rx="2" fill="#2563EB"/>' +
+    '<path d="M29.4 24.2l2.6-2.6 2.6 2.6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<g class="face" fill="#101828">' + (DH_FACE[mood] || DH_FACE.happy) + '</g></g>';
+  wrap.append(s);
+  if (ic) wrap.append(h('span', { class: 'dh-chip' }, icon(ic)));
+  return wrap;
+}
+const DH_MOOD = { alert: 'worried', x: 'worried', lock: 'calm', shield: 'calm', history: 'sleepy', terminal: 'sleepy', list: 'sleepy', columns: 'sleepy', check: 'happy' };
 const wordmark = (cls) => h('span', { class: 'wordmark' + (cls ? ' ' + cls : '') }, 'dock', h('span', {}, 'up'));
 
 function h(tag, attrs, ...kids) {
@@ -131,7 +210,8 @@ function h(tag, attrs, ...kids) {
 // kpi is a headline card. tone carries status, never decoration:
 // ok = healthy, bad = broken now, warn = needs attention, info = neutral fact.
 function kpi(o) {
-  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : ''), title: o.title || null },
+  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : '') + (o.dh ? ' has-dh' : ''), title: o.title || null },
+    o.dh ? mascot(o.dh, null, 'kpi-dh') : null,
     h('div', { class: 'top-r' }, h('span', { class: 'ic' }, icon(o.ic || 'info')), o.chip ? h('span', { class: 'chip' }, o.chip) : null),
     h('div', { class: 'k' }, o.label),
     o.value !== undefined ? h('div', { class: 'v' }, h('b', {}, o.value), o.sub ? h('span', {}, o.sub) : null) : null,
@@ -191,6 +271,15 @@ function buildDur(b) {
 }
 const fmtDate = (t) => isZero(t) ? '–' : new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const short = (c) => (c || '').slice(0, 7);
+// An avatar shows the Google profile picture when there is one, and the
+// initials otherwise or if the picture fails to load.
+function avatarFace(u, el) {
+  if (!u.avatar || !/^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com\//i.test(u.avatar)) return initials(u);
+  const img = h('img', { src: u.avatar, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy', decoding: 'async' });
+  img.addEventListener('error', () => { const box = img.parentNode; img.remove(); if (box) { box.classList.remove('has-img'); box.append(initials(u)); } });
+  if (el) el.classList.add('has-img');
+  return img;
+}
 const initials = (u) => ((u.name || u.login || '?').split(/[\s._@-]+/).filter(Boolean).slice(0, 2).map((s) => s[0]).join('') || '?').toUpperCase();
 const STATUS = {
   success: ['ok', 'Success'], failed: ['bad', 'Failed'], running: ['run', 'Running'], queued: ['warn', 'Queued'], cancelled: ['mute', 'Cancelled'],
@@ -223,13 +312,31 @@ function runCleanups() { cleanups.forEach((f) => { try { f(); } catch (e) { /* i
 // =====================================================================
 //  toasts, menus, modals
 // =====================================================================
-function toast(msg, kind) {
-  kind = kind || 'ok';
-  const el = h('div', { class: 'toast ' + kind, role: 'status' },
-    icon(kind === 'ok' ? 'check' : kind === 'bad' ? 'alert' : 'info'), h('div', { class: 'grow' }, msg),
-    h('span', { class: 'x', onclick: () => el.remove() }, icon('x')));
-  $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 4000);
+// Toasts: success, error, warning and info, stacked top right, newest last.
+// They close by themselves (errors stay longer) and pause while hovered or
+// focused; a close button is always there.
+const TOAST_IC = { ok: 'success', bad: 'failed', warn: 'warning', info: 'info' };
+function toast(msg, kind, opts) {
+  kind = { success: 'ok', error: 'bad', warning: 'warn' }[kind] || kind || 'ok';
+  opts = opts || {};
+  const box = $('#toasts'); if (!box) return () => {};
+  const ms = opts.ms !== undefined ? opts.ms : kind === 'bad' ? 8000 : kind === 'warn' ? 6000 : 4000;
+  const x = h('button', { type: 'button', class: 'x', 'aria-label': 'Dismiss' }, icon('x'));
+  const bar = ms ? h('i', { class: 't-bar', style: { animationDuration: ms + 'ms' } }) : null;
+  const el = h('div', { class: 'toast ' + kind, role: kind === 'bad' || kind === 'warn' ? 'alert' : 'status' },
+    h('span', { class: 't-ic' }, icon(TOAST_IC[kind] || 'info')),
+    h('div', { class: 'grow t-body' }, opts.title ? h('b', { class: 't-title' }, opts.title) : null, h('div', { class: 't-msg' }, msg)), x, bar);
+  let left = ms, started = 0, timer = null, paused = true;
+  const remove = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+  const run = () => { if (!ms || !paused) return; paused = false; started = Date.now(); timer = setTimeout(remove, left); el.classList.remove('paused'); };
+  const pause = () => { if (!ms || paused) return; paused = true; clearTimeout(timer); left -= Date.now() - started; el.classList.add('paused'); };
+  x.addEventListener('click', remove);
+  el.addEventListener('mouseenter', pause); el.addEventListener('mouseleave', run);
+  el.addEventListener('focusin', pause); el.addEventListener('focusout', run);
+  box.append(el);
+  while (box.children.length > 4) box.firstElementChild.remove();
+  run();
+  return remove;
 }
 const fail = (e) => { if (e && e.status !== 401) toast(e.message || String(e), 'bad'); };
 
@@ -521,13 +628,28 @@ function menu(anchor, items) {
 window.addEventListener('scroll', closeMenu, true);
 window.addEventListener('resize', closeMenu);
 
+const MODAL_TONE = { danger: 'warning', warn: 'warning', info: 'info', ok: 'success' };
 function modal(opts) {
   // opts: title, sub, body (node|array), actions: [{label, kind, run(close) -> bool|Promise}], wide, onclose
   const prev = document.activeElement;
   const ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov && !opts.sticky) close(); } });
   const close = () => { ov.remove(); document.removeEventListener('keydown', esc); if (opts.onclose) opts.onclose(); if (prev && prev.focus) prev.focus(); };
-  const esc = (e) => { if (e.key === 'Escape' && !opts.sticky) close(); };
+  const esc = (e) => {
+    const all = document.querySelectorAll('.overlay');
+    if (all[all.length - 1] !== ov) return; // only the top dialog reacts
+    if (e.key === 'Escape' && !opts.sticky) { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    // keep keyboard focus inside the dialog
+    const f = [...form.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled):not([type=hidden]),select:not(:disabled):not(.dd-native),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')]
+      .filter((n) => n.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (!form.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
   document.addEventListener('keydown', esc);
+  const titleId = 'dlg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const foot = h('div', { class: 'modal-f' });
   const errEl = h('div', { class: 'err hidden' });
   const setBusy = (b) => foot.querySelectorAll('button').forEach((x) => { x.disabled = b; });
@@ -538,43 +660,93 @@ function modal(opts) {
       errEl.classList.add('hidden');
       try {
         setBusy(true);
-        const res = a.run ? await a.run(close) : true;
+        const r = a.run ? a.run(close) : true;
+        if (r && typeof r.then === 'function') busy(btn, true, a.label);
+        const res = await r;
         if (res !== false) close();
       } catch (err) {
         if (err && err.status === 401) return close();
         errEl.textContent = err.message || String(err); errEl.classList.remove('hidden');
-      } finally { setBusy(false); }
+      } finally { busy(btn, false); setBusy(false); }
     });
     foot.append(btn);
   }
-  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', onsubmit: (e) => {
+  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : '') + (opts.tone ? ' toned' : ''), role: opts.tone === 'danger' ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, onsubmit: (e) => {
     e.preventDefault(); const p = foot.querySelector('.btn.primary,.btn.go,.btn.danger.solid'); if (p) p.click();
   } },
-  h('div', { class: 'modal-h' }, h('div', {}, h('h3', {}, opts.title), opts.sub ? h('div', { class: 'sub' }, opts.sub) : null),
+  h('div', { class: 'modal-h' }, opts.tone ? h('span', { class: 'modal-tone ' + opts.tone, 'aria-hidden': 'true' }, icon(MODAL_TONE[opts.tone] || 'info')) : null,
+    h('div', { class: 'grow' }, h('h3', { id: titleId }, opts.title), opts.sub ? h('div', { class: 'sub' }, opts.sub) : null),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('x'))),
   h('div', { class: 'modal-b' }, opts.body, errEl), foot);
   ov.append(form);
   document.body.append(ov);
-  setTimeout(() => { const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea'); if (first) first.focus(); }, 30);
+  setTimeout(() => {
+    const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea');
+    const btns = [...foot.querySelectorAll('button')];
+    const pick = first || (opts.focus === 'cancel' ? btns[0] : opts.focus === 'primary' ? btns[btns.length - 1] : null) || form.querySelector('.modal-h .icon-btn');
+    if (pick) pick.focus();
+  }, 30);
   return { close, el: form, foot };
 }
 
+// Confirm: resolves true or false. Danger confirms (deletes, removals) get a
+// red header icon and start with Cancel focused.
 function confirmDialog(title, text, opts) {
   opts = opts || {};
   return new Promise((resolve) => {
     let done = false;
     const typed = opts.typeToConfirm ? h('input', { class: 'inp mono', placeholder: opts.typeToConfirm, autocomplete: 'off' }) : null;
     modal({
-      title, body: [h('div', { class: 'sub', style: { marginTop: 0 } }, text),
+      title, tone: opts.tone || (opts.danger ? 'danger' : null), focus: opts.danger ? 'cancel' : 'primary',
+      body: [h('div', { class: 'sub', style: { marginTop: 0 } }, text),
         typed ? h('label', { class: 'f' }, h('span', {}, 'Type ', h('b', { class: 'mono' }, opts.typeToConfirm), ' to confirm'), typed) : null],
       onclose: () => { if (!done) resolve(false); },
-      actions: [{ label: 'Cancel', run: () => true },
+      actions: [{ label: opts.cancel || 'Cancel', run: () => true },
         { label: opts.ok || 'Confirm', kind: opts.danger ? 'danger solid' : 'primary', run: () => {
           if (typed && typed.value !== opts.typeToConfirm) throw new Error('Confirmation text does not match');
           done = true; resolve(true); return true;
         } }],
     });
   });
+}
+// Prompt: resolves the text entered, or null when cancelled.
+function promptDialog(title, text, opts) {
+  opts = opts || {};
+  return new Promise((resolve) => {
+    let done = false;
+    const inp = h('input', { class: 'inp', value: opts.value || '', placeholder: opts.placeholder || '', autocomplete: 'off', maxlength: opts.max || 200 });
+    modal({
+      title, tone: opts.tone || null,
+      body: [text ? h('div', { class: 'sub', style: { marginTop: 0 } }, text) : null, h('label', { class: 'f' }, opts.label ? h('span', {}, opts.label) : null, inp)],
+      onclose: () => { if (!done) resolve(null); },
+      actions: [{ label: 'Cancel', run: () => true },
+        { label: opts.ok || 'Save', kind: 'primary', submit: true, run: () => {
+          const v = inp.value.trim();
+          if (opts.required !== false && !v) throw new Error((opts.label || 'A value') + ' is required');
+          done = true; resolve(v); return true;
+        } }],
+    });
+  });
+}
+// A message with one button, in place of the browser's alert().
+function alertDialog(title, text, tone) {
+  return new Promise((resolve) => modal({ title, tone: tone || 'info', focus: 'primary', body: h('div', { class: 'sub', style: { marginTop: 0 } }, text),
+    onclose: () => resolve(), actions: [{ label: 'OK', kind: 'primary', run: () => true }] }));
+}
+
+// Loaders: a spinner, skeleton blocks for cards, rows and KPI tiles, and the
+// button state in busy() below.
+function spinner(cls) { return h('span', { class: 'spinner' + (cls ? ' ' + cls : ''), role: 'status', 'aria-label': 'Loading' }); }
+function skeleton(kind, n) {
+  n = n || (kind === 'kpis' ? 4 : kind === 'rows' ? 6 : 3);
+  const line = (w) => h('i', { class: 'sk-line', style: { width: w + '%' } });
+  const wrap = h('div', { class: 'sk sk-' + kind, 'aria-busy': 'true', 'aria-label': 'Loading' });
+  for (let i = 0; i < n; i++) {
+    if (kind === 'rows') wrap.append(h('div', { class: 'sk-row' }, h('i', { class: 'sk-dot' }), line(28 + (i * 17) % 30), line(14), line(10)));
+    else if (kind === 'kpis') wrap.append(h('div', { class: 'sk-card' }, line(45), h('i', { class: 'sk-big' }), line(60)));
+    else wrap.append(h('div', { class: 'sk-card' }, h('div', { class: 'sk-head' }, h('i', { class: 'sk-av' }), line(40)), line(90), line(70), line(55)));
+  }
+  return wrap;
 }
 
 // =====================================================================
@@ -833,13 +1005,17 @@ function shell(active) {
   old.before(main);
   old.classList.add('leaving');
   s.pending = main;
-  main._timer = setTimeout(() => revealMain(main), 1200);
+  main._timer = setTimeout(() => revealMain(main, true), 1200);
+  document.body.classList.add('routing');
   return main;
 }
-function revealMain(main) {
+function revealMain(main, slow) {
   const s = shellEls;
   if (!s || s.pending !== main || !s.frame.isConnected) return;
   clearTimeout(main._timer);
+  document.body.classList.remove('routing');
+  // still loading after a moment: show a page skeleton until content arrives
+  if (slow && !main.childElementCount) main.append(skeleton('page', 3));
   s.pending = null;
   main.classList.remove('pending'); main.style.left = ''; main.style.width = '';
   if (s.main && s.main !== main) s.main.remove();
@@ -857,7 +1033,7 @@ function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
 
 function syncTop() {
   const s = shellEls, u = boot.user;
-  const sig = [u.name, u.login, u.email, u.role, boot.instance, boot.version].join('\u0001');
+  const sig = [u.name, u.login, u.email, u.role, u.avatar, boot.instance, boot.version].join('\u0001');
   if (sig !== s.topSig) {
     s.topSig = sig;
     const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
@@ -867,7 +1043,8 @@ function syncTop() {
         can('admin') ? { label: 'Getting started guide', icon: 'play', run: async () => { await setDismissed(false); go('#/welcome'); } } : null,
         { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
         '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
-    } }, initials(u));
+    } });
+    userBtn.append(avatarFace(u, userBtn));
     s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
     s.pillQ = null;
     clear(s.top).append(
@@ -892,10 +1069,12 @@ function syncCap() {
   if (!summary) return;
   const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
   const off = summary.servers.filter((x) => !x.online).map((x) => x.name);
-  s.cap.append(h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
+  const mood = !st.servers ? 'calm' : off.length ? 'worried' : st.running ? 'busy' : 'happy';
+  s.cap.append(h('div', { class: 'cap-dh-row' }, mascot(mood, null, 'cap-dh'), h('div', { class: 'cap-body' },
+    h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
     h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
     h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
-      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null));
+      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null))));
 }
 
 // make parent's children exactly kids, in order, moving only what is out of
@@ -1034,7 +1213,7 @@ function pageHeader(crumbs, title, opts) {
 
 async function signOut() {
   try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
-  boot.user = null; summary = null; location.hash = '#/'; renderAuth();
+  boot.user = null; summary = null; rememberName(null); location.hash = '#/'; renderAuth();
 }
 
 // =====================================================================
@@ -1193,7 +1372,7 @@ function histBars(hist, running) {
   return h('span', { class: 'hist' }, cells);
 }
 function emptyState(ic, title, text, action) {
-  return h('div', { class: 'empty' }, icon(ic), h('b', {}, title), h('div', {}, text), action ? h('div', { class: 'mt12' }, action) : null);
+  return h('div', { class: 'empty' }, mascot(DH_MOOD[ic] || 'happy', ic), h('b', {}, title), h('div', {}, text), action ? h('div', { class: 'mt12' }, action) : null);
 }
 
 function projectsEmpty() {
@@ -1440,8 +1619,9 @@ function projectCard(p) {
     act = h('div', { class: 'split' }, h('button', { class: 'btn sm' + (state === 'bad' ? '' : ''), type: 'button', onclick: () => deployFlow(p) }, icon(last && last.status === 'failed' ? 'refresh' : 'rocket'), last && last.status === 'failed' ? 'Re-run' : 'Deploy'),
       h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
   } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
+  const mood = { run: 'busy', ok: 'happy', bad: 'worried', off: 'sleepy' }[state] || 'calm';
   return h('div', { class: 'pc pc-' + state },
-    h('div', { class: 'pc-top' },
+    h('div', { class: 'pc-top' }, mascot(mood, null, 'pc-dh'),
       h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
       p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
       h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
@@ -1471,14 +1651,15 @@ async function pageDashboard() {
   const main = shell('dashboard');
   const folder = { v: null };
   let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }), tableSlot = h('div');
+  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards')), dashDrafts = h('div');
   const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div');
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, statsSlot,
   h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
-    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), tableSlot));
+    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
+  draftsStrip().then((n) => { if (n && dashDrafts.isConnected) { n.classList.add('compact'); dashDrafts.append(n); } });
   const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
   const draw = () => {
     const d = summary, st = d.stats;
@@ -1489,14 +1670,17 @@ async function pageDashboard() {
     const offline = d.servers.filter((x) => !x.online).map((x) => x.name);
     const active = d.projects.filter((p) => !p.disabled).length;
     clear(statsSlot).append(
-      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
+      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, dh: active ? 'happy' : 'calm', chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
         sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
         foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + st.servers + ' server' + (st.servers > 1 ? 's' : '') : 'Create your first project' }),
       kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
+        dh: !st.servers ? 'calm' : st.online < st.servers ? 'worried' : 'happy',
         foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
       kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
+        dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
         chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
-      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
+      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days',
+        dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[rateTone(rate, 90, 70)] || 'sleepy', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
         body: h('div', { class: 'spark' }, d.week.map((x, i) => {
           const n = x.success + x.failed;
           const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
@@ -1535,7 +1719,7 @@ function refreshNav() {
 function dashCard(title, ic, count, countTone, rows, empty, foot) {
   return h('div', { class: 'card dash-card' },
     h('div', { class: 'dash-h' }, h('h2', {}, icon(ic), title), count !== null ? h('span', { class: 'badge ' + countTone }, count) : null),
-    rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, icon(empty[0]), h('b', {}, empty[1]), h('span', {}, empty[2])),
+    rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, mascot(DH_MOOD[empty[0]] || 'happy', empty[0], 'sm'), h('b', {}, empty[1]), h('span', {}, empty[2])),
     foot ? h('div', { class: 'dash-f' }, foot) : null);
 }
 function queueCard(d) {
@@ -1560,7 +1744,7 @@ function recentCard(d, limit) {
 // Activity: what is running right now and what just shipped, live.
 async function pageActivity() {
   const main = shell('activity');
-  const slot = h('div', { class: 'grid g2 dash-row' });
+  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
   main.append(pageHeader([{ label: 'activity' }], 'Activity', { sub: 'What is running now and what just shipped. Updates live.',
     actions: [h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs')] }), slot);
   const draw = () => { if (summary) clear(slot).append(queueCard(summary), recentCard(summary, 12)); };
@@ -1568,17 +1752,46 @@ async function pageActivity() {
   every(3000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
 
+// Drafts: new projects started but not created yet, shown only to the
+// person who started them. They never deploy and are not counted anywhere.
+async function draftsStrip() {
+  if (!can('admin')) return null;
+  let list = [];
+  try { list = await api('GET', '/api/drafts'); } catch (e) { return null; }
+  if (!list.length) return null;
+  const count = h('span', { class: 'badge mute' }, list.length);
+  const box = h('section', { class: 'drafts' }, h('div', { class: 'section-h' }, h('h2', {}, icon('edit'), 'Drafts', count),
+    h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Only you can see these. They deploy only once created.')));
+  const grid = h('div', { class: 'draft-list' });
+  const drop = (card) => { card.remove(); const n = grid.children.length; count.textContent = n; if (!n) box.remove(); };
+  for (const d of list) {
+    const href = '#/projects/new?draft=' + encodeURIComponent(d.id);
+    const card = h('div', { class: 'draft-card' },
+      h('a', { class: 'dc-main', href }, h('div', { class: 'dc-t' }, h('b', { class: 'ellip' }, d.name || 'Untitled project'), h('span', { class: 'badge draft' }, 'Draft')),
+        h('div', { class: 'dc-s ellip' }, d.summary || 'No source chosen yet'), h('div', { class: 'dc-f' }, 'Edited ' + ago(d.updatedAt))),
+      h('div', { class: 'dc-acts' }, h('a', { class: 'btn xs primary', href }, icon('edit'), 'Continue'),
+        h('button', { type: 'button', class: 'btn xs ghost danger', onclick: async () => {
+          if (!(await confirmDialog('Discard this draft?', (d.name ? '“' + d.name + '”' : 'This untitled project') + ' and everything filled in so far will be deleted. This cannot be undone.', { danger: true, ok: 'Discard draft' }))) return;
+          try { await api('DELETE', '/api/drafts/' + encodeURIComponent(d.id)); drop(card); toast('Draft discarded'); } catch (e) { fail(e); }
+        } }, icon('trash'), 'Discard')));
+    grid.append(card);
+  }
+  box.append(grid);
+  return box;
+}
+
 async function pageProjects() {
   const main = shell('projects');
   let filter = '';
   const folder = { v: null };
-  const slot = h('div');
+  const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
   const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   h('div', { class: 'filters' }, filterInp, h('span', { class: 'grow' }), layoutSlot,
-    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), slot);
+    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
+  draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
   const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
   // the Rows / Board switch beside Customize, redrawn when the dialog changes it
   function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
@@ -1884,7 +2097,7 @@ const buildsClosed = new Set(), buildsOpenAll = new Set();
 async function pageBuilds() {
   const main = shell('builds');
   let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
-  const slot = h('div', { class: 'bg-wrap' });
+  const slot = h('div', { class: 'bg-wrap' }, skeleton('rows'));
   const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
   const search = h('input', { class: 'inp', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
   const chips = h('div', { class: 'pc-chips' });
@@ -2112,7 +2325,7 @@ async function pageBuild(id) {
     clear(reasonEl);
     if (b.status === 'failed' && b.reason) {
       const hint = fixHint(b.reason);
-      reasonEl.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
+      reasonEl.append(h('div', { class: 'callout bad' }, mascot('worried', null, 'xs'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
         hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
         h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, rollbackSlot,
           can('admin') && project ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
@@ -2152,12 +2365,12 @@ async function pageBuild(id) {
   if (b.status === 'running' || b.status === 'queued') {
     const es = new EventSource('/api/builds/' + id + '/stream');
     onCleanup(() => es.close());
-    es.onopen = () => { connEl.textContent = '● live'; connEl.style.color = '#3FB950'; };
+    es.onopen = () => { connEl.textContent = '● live'; connEl.style.color = '#34D399'; };
     es.addEventListener('log', (e) => ingest(JSON.parse(e.data)));
     es.addEventListener('build', (e) => { const nb = JSON.parse(e.data); const changed = nb.status !== b.status || JSON.stringify(nb.stages) !== JSON.stringify(b.stages); b = nb; if (changed) drawHead(); });
     es.addEventListener('end', () => { es.close(); connEl.textContent = 'finished'; connEl.style.color = ''; if (buf) { addLine(buf); buf = ''; }
       api('GET', '/api/builds/' + id).then((nb) => { b = nb; drawHead(); refreshSummary().then(refreshNav); }).catch(() => {}); });
-    es.onerror = () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#D29922'; };
+    es.onerror = () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#FBBF24'; };
   } else {
     try {
       const txt = await fetch('/api/builds/' + id + '/log', { credentials: 'same-origin' }).then((r) => r.text());
@@ -2167,7 +2380,7 @@ async function pageBuild(id) {
       if (follow) { con.scrollTop = con.scrollHeight; }
     } catch (e) { fail(e); }
   }
-  if (!lineNo && b.status === 'queued') con.append(h('div', { class: 'ln' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx', style: { color: '#8B949E' } }, 'Waiting for an executor…')));
+  if (!lineNo && b.status === 'queued') con.append(h('div', { class: 'ln' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx', style: { color: '#808B9B' } }, 'Waiting for an executor…')));
 }
 
 // =====================================================================
@@ -2324,17 +2537,74 @@ async function pageEdit(id) {
     [servers, creds, gh] = await Promise.all([api('GET', '/api/servers'), api('GET', '/api/credentials'), api('GET', '/api/github').catch(() => null)]);
     if (!isNew) p = await api('GET', '/api/projects/' + id);
   } catch (e) { main.append(emptyState('alert', 'Could not load', e.message)); return; }
+  // a new project can continue a saved draft (#/projects/new?draft=<id>)
+  let draftId = null, draftData = null, draftTimer = null, draftStop = false, draftChain = Promise.resolve();
+  const draftParam = isNew ? new URLSearchParams(location.hash.split('?')[1] || '').get('draft') : null;
+  if (draftParam) {
+    try { draftData = (await api('GET', '/api/drafts/' + encodeURIComponent(draftParam))).data; draftId = draftParam; }
+    catch (e) { toast('That draft is no longer there, so this is a new project', 'warn'); history.replaceState(null, '', '#/projects/new'); lastHash = location.hash; }
+  }
   await refreshSummary(); refreshNav();
   const folders = [...new Set((summary ? summary.projects : []).map((x) => x.folder).filter(Boolean))].sort();
-  const f = projectInput(p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } });
-  let envRows = null; // null = not loaded (keep stored value)
+  const f = projectInput(draftData || p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } });
+  let envRows = draftData && draftData._env ? parseEnv(draftData._env) : null; // null = not loaded (keep stored value)
   let envRaw = false;
   const initial = JSON.stringify(f);
   let dirty = false;
   const isDirty = () => JSON.stringify(f) !== initial || envRows !== null;
   const bindings = [];
   let updNav = () => {};
-  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); };
+  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); queueDraft(); };
+  // Drafts: a new project with real details in it is saved as a draft a
+  // moment after each change. A blank form is never saved, and clearing the
+  // form again removes its draft.
+  function hasDetails() {
+    const t = (v) => String(v || '').trim();
+    return !!(t(f.name) || t(f.desc) || t(f.folder) || t(f.source.repo) || t(f.source.path) || t(f.source.composeFile) || t(f.source.checkoutDir) ||
+      t(f.envFile) || t(f.profiles) || t(f.preCmd) || t(f.postCmd) || t(f.healthUrl) || t(f.cron) ||
+      f.params.some((x) => t(x.name)) || f.files.some((x) => t(x.src)) || f.notifyUrls.some((x) => t(x)) || f.alerts.length ||
+      (envRows && envRows.some((r) => !r.comment && t(r.k))));
+  }
+  function draftPayload() { return Object.assign({}, f, { _env: envRows !== null ? envText(envRows) : null }); }
+  function setDraftNote(text) { try { draftNote.textContent = text; } catch (e) { /* not drawn yet */ } }
+  async function writeDraft() {
+    if (!isNew || draftStop) return;
+    if (hasDetails()) {
+      const r = await api('PUT', '/api/drafts/' + (draftId || 'new'), { data: draftPayload() });
+      if (!draftId && !draftStop) { draftId = r.id; if (location.hash.startsWith('#/projects/new')) { history.replaceState(null, '', '#/projects/new?draft=' + draftId); lastHash = location.hash; } }
+      setDraftNote('Draft saved ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
+    } else if (draftId) {
+      const id = draftId; draftId = null;
+      await api('DELETE', '/api/drafts/' + id + '?quiet=1').catch(() => {});
+      if (location.hash.startsWith('#/projects/new')) { history.replaceState(null, '', '#/projects/new'); lastHash = location.hash; }
+      setDraftNote('');
+    }
+  }
+  function flushDraft() {
+    clearTimeout(draftTimer); draftTimer = null;
+    draftChain = draftChain.then(writeDraft).catch((e) => { if (e && e.status !== 401) setDraftNote('Draft not saved: ' + e.message); });
+    return draftChain;
+  }
+  function queueDraft() {
+    if (!isNew || draftStop) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushDraft, 1200);
+  }
+  // leaving a new project with details: keep it as a draft, discard it, or stay
+  function askLeaveNew() {
+    return new Promise((resolve) => {
+      let done = false;
+      const end = (v) => { done = true; resolve(v); return true; };
+      modal({ title: 'Keep this project as a draft?', tone: 'info', focus: 'primary',
+        body: h('div', { class: 'sub', style: { marginTop: 0 } }, 'It stays under Drafts on the Projects page, so you can finish it later. It will not deploy until you create it.'),
+        onclose: () => { if (!done) resolve(false); },
+        actions: [
+          { label: 'Discard', kind: 'danger', run: async () => { draftStop = true; clearTimeout(draftTimer); await draftChain;
+            if (draftId) await api('DELETE', '/api/drafts/' + draftId).catch(() => {}); draftId = null; return end(true); } },
+          { label: 'Stay', run: () => end(false) },
+          { label: 'Keep draft', kind: 'primary', run: async () => { await flushDraft(); draftStop = true; toast('Saved as a draft'); return end(true); } }] });
+    });
+  }
   const inp = (path, opts) => {
     const { tag, mono, after, ...attrs } = opts || {};
     const get = () => path.split('.').reduce((o, k) => o[k], f);
@@ -2852,8 +3122,11 @@ async function pageEdit(id) {
   };
 
   const saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), isNew ? 'Create project' : 'Save changes');
-  const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? 'New project' : 'Unsaved changes'),
-    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
+  const draftNote = h('span', { class: 'draft-note', 'aria-live': 'polite' }, draftId ? 'Continuing a draft' : '');
+  const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? (draftId ? 'Draft project' : 'New project') : 'Unsaved changes', isNew ? draftNote : null),
+    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
+      if (isNew && hasDetails() && !(await askLeaveNew())) return;
+      dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
       h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check'), saveBtn));
   const save = async () => {
     const miss = firstMissing();
@@ -2863,6 +3136,7 @@ async function pageEdit(id) {
     saveBtn.disabled = true;
     try {
       const saved = await api(isNew ? 'POST' : 'PUT', isNew ? '/api/projects' : '/api/projects/' + p.id, body);
+      if (isNew) { draftStop = true; clearTimeout(draftTimer); await draftChain.catch(() => {}); if (draftId) await api('DELETE', '/api/drafts/' + draftId + '?quiet=1').catch(() => {}); draftId = null; }
       dirty = false; leaveGuard = null; toast(isNew ? 'Project created' : 'Changes saved');
       go('#/projects/' + saved.id);
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
@@ -2879,8 +3153,16 @@ async function pageEdit(id) {
   else open(defs[0].sid);
   const keySave = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', keySave); onCleanup(() => document.removeEventListener('keydown', keySave));
-  leaveGuard = () => (isNew ? (f.name.trim() ? 'Discard this new project?' : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
-  onCleanup(() => { leaveGuard = null; });
+  leaveGuard = () => (isNew ? (hasDetails() && !draftStop ? askLeaveNew : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
+  // closing or reloading the tab: send the latest draft without waiting
+  const sendDraftOnHide = () => {
+    if (!isNew || draftStop || !draftTimer || !hasDetails()) return;
+    clearTimeout(draftTimer); draftTimer = null;
+    try { fetch('/api/drafts/' + (draftId || 'new'), { method: 'PUT', keepalive: true, credentials: 'same-origin',
+      headers: { 'X-Dockup': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ data: draftPayload() }) }); } catch (e) { /* best effort */ }
+  };
+  window.addEventListener('pagehide', sendDraftOnHide);
+  onCleanup(() => { leaveGuard = null; window.removeEventListener('pagehide', sendDraftOnHide); clearTimeout(draftTimer); });
 }
 
 // =====================================================================
@@ -2982,7 +3264,7 @@ function addServerFlow() {
 }
 async function pageServers() {
   const main = shell('servers');
-  const slot = h('div');
+  const slot = h('div', {}, skeleton('cards', 2));
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
   // the hub updates agents that run an older version by itself, unless an admin turns it off
@@ -3044,7 +3326,7 @@ async function pageServers() {
       const outdated = s.local ? false : s.outdated;
       return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
         h('div', { class: 'srv-h' },
-          h('span', { class: 'sv-opt-ic' }, icon(s.local ? 'box' : 'server')),
+          mascot(!s.online ? 'worried' : s.running.length ? 'busy' : outdated ? 'calm' : 'happy', s.local ? 'box' : 'server', 'srv-dh'),
           h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null),
             h('span', { class: 'srv-host', title: 'Host' }, s.hostname || '–')),
           h('span', { class: 'badge ' + tone }, h('span', { class: 'dot sm ' + tone }), s.online ? 'online' : 'offline'),
@@ -3446,7 +3728,7 @@ async function pageUsers() {
     } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
     const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
     return h('div', { class: 'card um-card' + (me ? ' me' : '') },
-      h('div', { class: 'um-top' }, h('span', { class: 'avatar um-av ' + u.role }, initials(u)),
+      h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + u.role }); a.append(avatarFace(u, a)); return a; })(),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
         roleSel),
       h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn)),
@@ -3604,7 +3886,7 @@ let auditGroup = (() => { try { return localStorage.getItem('dockup-audit-group'
 const auditClosed = new Set(), auditOpenAll = new Set();
 async function pageAudit() {
   const main = shell('audit'); if (adminOnly(main)) return;
-  const slot = h('div', { class: 'bg-wrap au' }), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  const slot = h('div', { class: 'bg-wrap au' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
   const q = h('input', { class: 'inp', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
   let t = null, list = [], op = '';
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
@@ -3717,7 +3999,7 @@ async function pageAccount() {
   };
   main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, password, active sessions and API tokens.' }),
     h('div', { class: 'grid g2', style: { alignItems: 'start' } },
-      h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }, initials(u)),
+      h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, (() => { const a = h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }); a.append(avatarFace(u, a)); return a; })(),
         h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + u.role }, u.role)))),
         h('div', { class: 'um-sec', style: { marginTop: '16px' } }, h('span', { class: 'um-lbl' }, 'Ways to sign in'),
           h('div', { class: 'pc-list' }, sig.map((m) => h('div', { class: 'pc-item ' + (!m.allowed ? '' : m.ready ? 'ok' : 'warn') },
@@ -3808,7 +4090,7 @@ function gettingStarted(ob, onChange) {
 
 function celebrate() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const colors = ['#B4F02C', '#10C26E', '#4F46E5', '#FFE135', '#FF63EA', '#A9A4FF'];
+  const colors = ['#6EA8FE', '#10B981', '#2563EB', '#F59E0B', '#EF4444', '#93C5FD'];
   const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
   for (let i = 0; i < 90; i++) {
     box.append(h('i', { style: { left: Math.random() * 100 + 'vw', background: colors[i % colors.length], animationDuration: (1.8 + Math.random() * 1.6) + 's',
@@ -4056,7 +4338,7 @@ async function pageWelcome(step) {
     celebrate();
     const firstGit = p.source.kind === 'git' ? p : (summary.projects.find((x) => x.kind === 'git') || null);
     clear(result).append(h('div', { class: 'win mt16' },
-      h('div', { class: 'big' }, icon('check')), h('h1', { style: { justifyContent: 'center' } }, 'Your stack is live'),
+      mascot('cheer', 'check', 'win-dh'), h('h1', { style: { justifyContent: 'center' } }, 'Your stack is live'),
       h('p', { class: 'lead', style: { margin: '6px auto 0' } }, p.name + ' deployed in ' + dur(buildDur(b) || 0) + ' on ' + (b.server || 'your server') + '. Nicely done.'),
       h('div', { class: 'next' },
         [[firstGit ? '#/projects/' + firstGit.id + '/webhook' : '#/projects/new', 'webhook', 'Deploy on every push', 'Add the webhook to GitHub or GitLab.'],
@@ -4563,22 +4845,43 @@ async function route() {
   } catch (e) { if (e && e.status !== 401) { console.error(e); fail(e); } }
   finally { if (gen === routeGen) settleShell(); }
 }
-window.addEventListener('hashchange', (e) => {
-  if (leaveGuard) {
+let leaveOk = false;
+window.addEventListener('hashchange', async () => {
+  if (leaveGuard && !leaveOk) {
     const msg = leaveGuard();
-    if (msg && !window.confirm(msg)) { history.replaceState(null, '', lastHash || '#/'); return; }
+    if (msg) {
+      const to = location.hash;
+      history.replaceState(null, '', lastHash || '#/');
+      const ok = typeof msg === 'function' ? await msg() : await confirmDialog('Leave this page?', msg, { ok: 'Leave page', cancel: 'Stay', danger: true });
+      if (ok) { leaveOk = true; location.hash = to; }
+      return;
+    }
   }
+  leaveOk = false;
   route();
 });
-window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { const g = leaveGuard && leaveGuard(); if (g && typeof g !== 'function') { e.preventDefault(); e.returnValue = ''; } }); // drafts save themselves
 
+// Loading screen: greet the person by first name while the panel loads. The
+// name from the last visit shows at once; /api/boot confirms or clears it.
+const firstName = (u) => ((u && (u.name || u.login)) || '').trim().split(/\s+/)[0] || '';
+function bootHello(name) {
+  const el = document.getElementById('boot-hi');
+  if (el) el.textContent = name ? 'Welcome ' + name : 'Welcome';
+}
+function rememberName(u) {
+  try { if (u) localStorage.setItem('dockup-hello', firstName(u)); else localStorage.removeItem('dockup-hello'); } catch (e) { /* storage unavailable */ }
+}
 async function start() {
+  try { bootHello(localStorage.getItem('dockup-hello') || ''); } catch (e) { bootHello(''); }
   try { boot = await api('GET', '/api/boot'); } catch (e) {
     clear($('#app')).append(h('div', { class: 'auth' }, h('div', { class: 'auth-card' }, h('div', { class: 'card' }, h('h3', {}, 'Cannot reach Dockup'), h('div', { class: 'sub' }, e.message),
       h('button', { class: 'btn primary', type: 'button', onclick: start }, 'Retry')))));
     return;
   }
+  rememberName(boot.user);
   if (!boot.user) return renderAuth();
+  bootHello(firstName(boot.user));
   await refreshSummary();
   route();
 }

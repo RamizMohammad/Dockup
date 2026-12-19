@@ -274,7 +274,18 @@ func (h *Hub) loginError(w http.ResponseWriter, r *http.Request, msg string) {
 
 type oauthProfile struct {
 	Sub, Login, Name, Email string
+	Picture                 string // Google only: profile picture URL
 	Verified                bool
+}
+
+// googlePicture accepts only an https URL on Google's image host, so the
+// panel never loads an avatar from anywhere else.
+func googlePicture(v string) bool {
+	if v == "" || len(v) > 1024 {
+		return false
+	}
+	u, err := url.Parse(v)
+	return err == nil && u.Scheme == "https" && (u.Host == "googleusercontent.com" || strings.HasSuffix(u.Host, ".googleusercontent.com"))
 }
 
 func (h *Hub) oauthExchange(p *OAuthProvider, code, verifier, redirect string) (*oauthProfile, error) {
@@ -345,11 +356,15 @@ func (h *Hub) oauthExchange(p *OAuthProvider, code, verifier, redirect string) (
 			Email    string   `json:"email"`
 			Verified flexBool `json:"email_verified"`
 			Username string   `json:"preferred_username"`
+			Picture  string   `json:"picture"`
 		}
 		if err := get(p.UserURL, &u); err != nil {
 			return nil, err
 		}
 		prof.Sub, prof.Name, prof.Email, prof.Verified, prof.Login = u.Sub, u.Name, u.Email, bool(u.Verified), u.Username
+		if p.Kind == "google" && googlePicture(u.Picture) {
+			prof.Picture = u.Picture
+		}
 		if prof.Login == "" {
 			prof.Login = strings.Split(u.Email, "@")[0]
 		}
@@ -415,6 +430,9 @@ func (h *Hub) resolveOAuthUser(prov string, p *oauthProfile) (*store.User, strin
 					why = "signing in with " + label + " is turned off for this account. Ask an admin, or use another way to sign in"
 					return
 				}
+				if p.Picture != "" { // keep the Google picture current
+					u.Avatar = p.Picture
+				}
 				c := *u
 				out = &c
 				return
@@ -429,6 +447,9 @@ func (h *Hub) resolveOAuthUser(prov string, p *oauthProfile) (*store.User, strin
 					u.InviteVia = ""
 					if u.Name == "" {
 						u.Name = p.Name
+					}
+					if p.Picture != "" {
+						u.Avatar = p.Picture
 					}
 					c := *u
 					out = &c
@@ -453,7 +474,7 @@ func (h *Hub) resolveOAuthUser(prov string, p *oauthProfile) (*store.User, strin
 				login = prov + ":" + login
 			}
 		}
-		nu := &store.User{ID: store.NewID(), Login: login, Name: p.Name, Email: p.Email, Provider: prov, ExtID: p.Sub, Role: role, CreatedAt: time.Now()}
+		nu := &store.User{ID: store.NewID(), Login: login, Name: p.Name, Email: p.Email, Avatar: p.Picture, Provider: prov, ExtID: p.Sub, Role: role, CreatedAt: time.Now()}
 		s.Users = append(s.Users, nu)
 		c := *nu
 		out = &c

@@ -1,4 +1,4 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="branding/v2/svg/dockup-logo-on-dark.svg"><img src="branding/v2/svg/dockup-logo.svg" alt="Dockup" height="64"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="branding/v3/logo/svg/dockup-logo-on-dark.svg"><img src="branding/v3/logo/svg/dockup-logo.svg" alt="Dockup" height="64"></picture></p>
 
 <p align="center"><b>Push-to-deploy for Docker Compose.</b><br>A self-hosted hub with a clean web UI, and a tiny agent for every other server.</p>
 

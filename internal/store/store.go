@@ -25,7 +25,8 @@ type User struct {
 	Login     string `json:"login"`
 	Name      string `json:"name"`
 	Email     string `json:"email"`
-	Provider  string `json:"provider"` // local | github | google | oidc ("" = invited, not yet bound)
+	Avatar    string `json:"avatar,omitempty"` // profile picture URL from Google sign-in
+	Provider  string `json:"provider"`         // local | github | google | oidc ("" = invited, not yet bound)
 	ExtID     string `json:"extId,omitempty"`
 	InviteVia string `json:"inviteVia,omitempty"` // invite only: the provider that may claim it ("" = any)
 	Role      string `json:"role"`                // admin | operator | viewer
@@ -411,6 +412,19 @@ type GitHubApp struct {
 	CreatedBy     string    `json:"createdBy"`
 }
 
+// Draft is a new project someone started filling in but has not created
+// yet. Data is the form, sealed like other secrets, because it can hold
+// environment values and webhook URLs. A draft never deploys.
+type Draft struct {
+	ID        string    `json:"id"`
+	Owner     string    `json:"owner"` // user ID
+	Name      string    `json:"name"`
+	Summary   string    `json:"summary"` // repository or path, for the list
+	DataEnc   string    `json:"dataEnc"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 type State struct {
 	Users       []*User        `json:"users"`
 	Sessions    []*Session     `json:"sessions"`
@@ -419,6 +433,7 @@ type State struct {
 	Credentials []*Credential  `json:"credentials"`
 	Projects    []*Project     `json:"projects"`
 	Sections    []*Section     `json:"sections,omitempty"`
+	Drafts      []*Draft       `json:"drafts,omitempty"`
 	Builds      []*Build       `json:"builds"`
 	Audit       []*Audit       `json:"audit"`
 	Settings    Settings       `json:"settings"`
