@@ -2274,3 +2274,14 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .savebar .draft-note { margin-left: 8px; font-size: 12px; color: var(--text-3, var(--muted)); }
 .savebar .draft-note:empty { display: none; }
 @media (max-width: 600px) { .savebar .draft-note { display: none; } }
+
+/* Dockhand on the dashboard KPI tiles: top right, under any chip, never over
+   the number or the chart; hidden when a tile gets narrow */
+.stat.has-dh { container-type: inline-size; }
+.stat .kpi-dh { position: absolute; right: 16px; top: 46px; width: 52px; height: 52px; pointer-events: none; z-index: 0; }
+.stat.has-dh > :not(.kpi-dh) { position: relative; z-index: 1; }
+.stat.has-dh .top-r .chip { position: relative; z-index: 2; }
+.stat[class*="tone-"] .kpi-dh .f { fill: rgba(255, 255, 255, .22); }
+:root[data-theme="dark"] .stat[class*="tone-"] .kpi-dh .f { fill: rgba(255, 255, 255, .16); }
+@container (max-width: 250px) { .stat .kpi-dh { display: none; } }
+@media (max-width: 600px) { .stat .kpi-dh { display: none; } }

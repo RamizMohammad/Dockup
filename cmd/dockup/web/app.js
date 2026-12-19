@@ -162,6 +162,7 @@ const DH_FACE = {
   happy: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M28.5 39.5Q32 42.5 35.5 39.5"/>',
   calm: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M29.5 40.2Q32 41.4 34.5 40.2"/>',
   sleepy: '<path class="s" d="M26.6 35.4q1.4 1.1 2.8 0M34.6 35.4q1.4 1.1 2.8 0"/><path class="s" d="M30.6 40.4h2.8"/>',
+  busy: '<circle cx="28" cy="35.6" r="1.5"/><circle cx="36" cy="35.6" r="1.5"/><path class="s" d="M26.6 32.6h2.8M34.6 32.6h2.8M29.6 40.4h4.8"/><path d="M45.5 26.5q1.6 2.4 0 3.6q-1.6-1.2 0-3.6z" fill="#93C5FD"/>',
   worried: '<circle cx="28" cy="35.4" r="1.5"/><circle cx="36" cy="35.4" r="1.5"/><path class="s" d="M26.4 32.4l3-1M37.6 32.4l-3-1M29 41.4Q32 39 35 41.4"/>',
   cheer: '<path class="s" d="M26.6 35.6q1.4-1.6 2.8 0M34.6 35.6q1.4-1.6 2.8 0"/><path d="M28.2 39h7.6q-.6 4.2-3.8 4.2T28.2 39z"/>',
 };
@@ -209,7 +210,8 @@ function h(tag, attrs, ...kids) {
 // kpi is a headline card. tone carries status, never decoration:
 // ok = healthy, bad = broken now, warn = needs attention, info = neutral fact.
 function kpi(o) {
-  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : ''), title: o.title || null },
+  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : '') + (o.dh ? ' has-dh' : ''), title: o.title || null },
+    o.dh ? mascot(o.dh, null, 'kpi-dh') : null,
     h('div', { class: 'top-r' }, h('span', { class: 'ic' }, icon(o.ic || 'info')), o.chip ? h('span', { class: 'chip' }, o.chip) : null),
     h('div', { class: 'k' }, o.label),
     o.value !== undefined ? h('div', { class: 'v' }, h('b', {}, o.value), o.sub ? h('span', {}, o.sub) : null) : null,
@@ -1655,14 +1657,17 @@ async function pageDashboard() {
     const offline = d.servers.filter((x) => !x.online).map((x) => x.name);
     const active = d.projects.filter((p) => !p.disabled).length;
     clear(statsSlot).append(
-      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
+      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, dh: active ? 'happy' : 'calm', chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
         sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
         foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + st.servers + ' server' + (st.servers > 1 ? 's' : '') : 'Create your first project' }),
       kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
+        dh: !st.servers ? 'calm' : st.online < st.servers ? 'worried' : 'happy',
         foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
       kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
+        dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
         chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
-      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
+      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days',
+        dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[rateTone(rate, 90, 70)] || 'sleepy', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
         body: h('div', { class: 'spark' }, d.week.map((x, i) => {
           const n = x.success + x.failed;
           const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
