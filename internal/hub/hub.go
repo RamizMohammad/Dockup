@@ -31,6 +31,13 @@ type Config struct {
 	TrustProxy    bool
 	WebFS         fs.FS
 	SessionDays   int
+	// Idle holds how long a session lasts without activity, by role.
+	// Missing roles get the defaults: admin 1 hour, operator 30 minutes,
+	// viewer 15 minutes.
+	Idle map[string]time.Duration
+	// ResetMFA names an account (login or email) whose authenticator app and
+	// passkeys are removed at start: the way back in when nobody can.
+	ResetMFA string
 }
 
 type Hub struct {
@@ -47,6 +54,9 @@ type Hub struct {
 	logins    map[string]*loginBucket
 	oauthSt   map[string]oauthState
 	setupCode string
+	totpPend  map[string]totpPending // userID -> authenticator being set up
+	mfaPend   map[string]*mfaPending // sha256(cookie) -> sign-in waiting for a code
+	wanChal   map[string]wanChallenge
 	ghAPI     string // GitHub REST API base (tests point it at a fake)
 	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
@@ -67,6 +77,13 @@ func New(cfg Config) (*Hub, error) {
 	if cfg.SessionDays == 0 {
 		cfg.SessionDays = 14
 	}
+	idle := map[string]time.Duration{"admin": time.Hour, "operator": 30 * time.Minute, "viewer": 15 * time.Minute}
+	for k, v := range cfg.Idle {
+		if v > 0 {
+			idle[k] = v
+		}
+	}
+	cfg.Idle = idle
 	h := &Hub{
 		cfg:       cfg,
 		db:        db,
@@ -77,6 +94,9 @@ func New(cfg Config) (*Hub, error) {
 		logs:      newLogHub(db),
 		logins:    map[string]*loginBucket{},
 		oauthSt:   map[string]oauthState{},
+		totpPend:  map[string]totpPending{},
+		mfaPend:   map[string]*mfaPending{},
+		wanChal:   map[string]wanChallenge{},
 		agentRun:  map[string]map[string]bool{},
 		agentUpd:  map[string]string{},
 		updates:   map[string]*agentUpdate{},
@@ -89,6 +109,7 @@ func New(cfg Config) (*Hub, error) {
 	h.logs.onStage = h.stageEvent
 	os.MkdirAll(cfg.DataDir+"/work", 0o750)
 	h.bootstrap()
+	h.resetMFA()
 	h.initSetupCode()
 	return h, nil
 }

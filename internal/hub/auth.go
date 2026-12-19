@@ -106,6 +106,12 @@ func (h *Hub) secureCookie(r *http.Request) bool {
 }
 
 func (h *Hub) newSession(w http.ResponseWriter, r *http.Request, userID, method string) {
+	h.openSession(w, r, userID, method, false)
+}
+
+// openSession signs the browser in. mfa records that an authenticator code
+// was given on the way.
+func (h *Hub) openSession(w http.ResponseWriter, r *http.Request, userID, method string, mfa bool) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	tok := base64.RawURLEncoding.EncodeToString(raw)
@@ -117,7 +123,7 @@ func (h *Hub) newSession(w http.ResponseWriter, r *http.Request, userID, method 
 	}
 	h.db.Update(func(s *store.State) {
 		s.Sessions = append(s.Sessions, &store.Session{ID: store.NewID(), Token: store.Hash(tok), UserID: userID,
-			Created: now, Seen: now, IP: h.clientIP(r), Agent: ua, Expires: exp, Method: method})
+			Created: now, Seen: now, Active: now, IP: h.clientIP(r), Agent: ua, Expires: exp, Method: method, MFA: mfa})
 		for _, u := range s.Users {
 			if u.ID == userID {
 				u.LastLogin = now
@@ -168,19 +174,27 @@ func (h *Hub) authenticate(r *http.Request) *principal {
 	hash := store.Hash(c.Value)
 	var out *principal
 	h.db.Mutate(func(s *store.State) bool {
+		changed := false
 		for _, se := range s.Sessions {
 			if subtle.ConstantTimeCompare([]byte(se.Token), []byte(hash)) == 1 && se.Expires.After(now) {
 				for _, u := range s.Users {
 					// a session from a sign-in method that has since been
 					// turned off for the account no longer counts
-					if u.ID == se.UserID && (se.Method == "" || u.Allows(se.Method)) {
-						out = &principal{user: *u, sessionID: se.ID, viaCookie: true}
-						se.Seen = now
+					if u.ID != se.UserID || !sessionMethodOK(u, se.Method) {
+						continue
 					}
+					if se.Active.IsZero() { // from before idle times: counts from now
+						se.Active, changed = now, true
+					}
+					if !h.sessionEnd(se, u).After(now) {
+						continue // idle for longer than the role allows
+					}
+					out = &principal{user: *u, sessionID: se.ID, viaCookie: true}
+					se.Seen = now
 				}
 			}
 		}
-		return false
+		return changed
 	})
 	return out
 }
@@ -210,6 +224,11 @@ func (h *Hub) auth(min string, fn authed) http.HandlerFunc {
 			fail(w, 403, "insufficient role")
 			return
 		}
+		// a change made by the person counts as activity; reads do not, so
+		// a page left open and refreshing itself still times out
+		if p.viaCookie && r.Method != "GET" && r.Method != "HEAD" {
+			h.touch(p.sessionID)
+		}
 		fn(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, p.sessionID)), &p.user)
 	}
 }
@@ -228,7 +247,8 @@ func sameOrigin(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func publicUser(u *store.User) map[string]any {
-	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar}
+	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar,
+		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys)}
 }
 
 // ---------- first-run setup ----------
@@ -325,10 +345,11 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var uid, hash string
+	var twoStep bool
 	h.db.View(func(s *store.State) {
 		for _, u := range s.Users {
 			if u.Allows("password") && u.PassHash != "" && strings.EqualFold(u.Login, b.Login) {
-				uid, hash = u.ID, u.PassHash
+				uid, hash, twoStep = u.ID, u.PassHash, u.HasTOTP()
 			}
 		}
 	})
@@ -344,6 +365,15 @@ func (h *Hub) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.clearHits(acctIP)
+	if twoStep {
+		if err := h.startMFA(w, r, uid, "password"); err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
+		h.audit(r, b.Login, "login.step1", "password ok, waiting for the authenticator code")
+		writeJSON(w, 200, map[string]bool{"mfa": true})
+		return
+	}
 	h.newSession(w, r, uid, "password")
 	h.audit(r, b.Login, "login", "local")
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -364,6 +394,7 @@ func (h *Hub) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: h.secureCookie(r)})
+	h.dropMFA(w, r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -374,10 +405,14 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 	for _, p := range h.providers() {
 		provs = append(provs, map[string]string{"id": p.ID, "name": p.Label, "kind": p.Kind})
 	}
+	_, _, pkErr := h.rp(r)
 	out := map[string]any{"needSetup": needSetup, "providers": provs, "version": h.cfg.Version, "instance": h.instanceName(r),
-		"tls": h.secureCookie(r)}
+		"tls": h.secureCookie(r), "passkeys": pkErr == nil}
 	if p := h.authenticate(r); p != nil {
 		out["user"] = publicUser(&p.user)
+		out["session"] = h.sessionInfo(p.sessionID)
+	} else if mp := h.mfaState(r); mp != nil {
+		out["mfa"] = mp
 	}
 	writeJSON(w, 200, out)
 }
@@ -439,11 +474,19 @@ func (h *Hub) changePassword(w http.ResponseWriter, r *http.Request, u *store.Us
 func (h *Hub) listSessions(w http.ResponseWriter, r *http.Request, u *store.User) {
 	cur := sessionID(r)
 	out := []map[string]any{}
+	now := time.Now()
 	h.db.View(func(s *store.State) {
 		for _, se := range s.Sessions {
-			if se.UserID == u.ID && se.Expires.After(time.Now()) {
+			if se.UserID != u.ID || !se.Expires.After(now) {
+				continue
+			}
+			end := se.Expires
+			if !se.Active.IsZero() {
+				end = h.sessionEnd(se, u)
+			}
+			if end.After(now) {
 				out = append(out, map[string]any{"id": se.ID, "created": se.Created, "seen": se.Seen, "ip": se.IP,
-					"agent": se.Agent, "expires": se.Expires, "current": se.ID == cur && cur != ""})
+					"agent": se.Agent, "expires": end, "current": se.ID == cur && cur != "", "method": se.Method, "mfa": se.MFA})
 			}
 		}
 	})
@@ -481,9 +524,14 @@ func (h *Hub) janitor(ctx interface{ Done() <-chan struct{} }) {
 		case <-t.C:
 			now := time.Now()
 			h.db.Mutate(func(s *store.State) bool {
+				users := map[string]*store.User{}
+				for _, u := range s.Users {
+					users[u.ID] = u
+				}
 				out := s.Sessions[:0]
 				for _, se := range s.Sessions {
-					if se.Expires.After(now) {
+					u := users[se.UserID]
+					if se.Expires.After(now) && (u == nil || se.Active.IsZero() || h.sessionEnd(se, u).After(now)) {
 						out = append(out, se)
 					}
 				}
@@ -500,6 +548,21 @@ func (h *Hub) janitor(ctx interface{ Done() <-chan struct{} }) {
 			for k, st := range h.oauthSt {
 				if now.After(st.exp) {
 					delete(h.oauthSt, k)
+				}
+			}
+			for k, st := range h.totpPend {
+				if now.After(st.exp) {
+					delete(h.totpPend, k)
+				}
+			}
+			for k, st := range h.mfaPend {
+				if now.After(st.exp) {
+					delete(h.mfaPend, k)
+				}
+			}
+			for k, st := range h.wanChal {
+				if now.After(st.exp) {
+					delete(h.wanChal, k)
 				}
 			}
 			h.mu.Unlock()

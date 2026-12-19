@@ -38,6 +38,44 @@ type User struct {
 	Links     map[string]string `json:"links,omitempty"`
 	CreatedAt time.Time         `json:"createdAt"`
 	LastLogin time.Time         `json:"lastLogin"`
+	// TOTP is the authenticator app, asked for after a password or provider
+	// sign-in. nil = not set up.
+	TOTP *TOTP `json:"totp,omitempty"`
+	// Passkeys sign in on their own, with no password and no code.
+	Passkeys []*Passkey `json:"passkeys,omitempty"`
+}
+
+// TOTP is an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds).
+type TOTP struct {
+	SecretEnc string    `json:"secretEnc"` // sealed base32 secret
+	Enabled   time.Time `json:"enabled"`
+	LastStep  int64     `json:"lastStep"` // last time step accepted; a code works once
+	Recovery  []string  `json:"recovery"` // sha256 of each unused recovery code
+}
+
+// Passkey is a WebAuthn credential. Its public key is not secret.
+type Passkey struct {
+	ID        string    `json:"id"`     // NewID, used by the UI and API
+	CredID    string    `json:"credId"` // credential id, base64url without padding
+	Name      string    `json:"name"`
+	PubKey    string    `json:"pubKey"` // SubjectPublicKeyInfo DER, base64
+	Alg       int       `json:"alg"`    // COSE algorithm: -7 ES256, -8 EdDSA, -257 RS256
+	SignCount uint32    `json:"signCount"`
+	Created   time.Time `json:"created"`
+	Used      time.Time `json:"used"`
+}
+
+// HasTOTP reports whether the authenticator app is turned on.
+func (u *User) HasTOTP() bool { return u.TOTP != nil && u.TOTP.SecretEnc != "" }
+
+// Passkey returns the passkey with id ("" id or none: nil).
+func (u *User) Passkey(id string) *Passkey {
+	for _, p := range u.Passkeys {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
 }
 
 // Allows reports whether the account may sign in with method m ("password"
@@ -111,8 +149,11 @@ func (u *User) Linked() []string {
 }
 
 // CanSignIn reports whether some allowed method works right now: a password
-// is set, or a provider identity is linked.
+// is set, a provider identity is linked, or a passkey is registered.
 func (u *User) CanSignIn() bool {
+	if len(u.Passkeys) > 0 {
+		return true
+	}
 	if u.Allows("password") && u.PassHash != "" {
 		return true
 	}
@@ -132,8 +173,12 @@ type Session struct {
 	Seen    time.Time `json:"seen"`
 	IP      string    `json:"ip"`
 	Agent   string    `json:"agent"`
-	Expires time.Time `json:"expires"`
-	Method  string    `json:"method,omitempty"` // how it signed in: "password" or a provider id
+	Expires time.Time `json:"expires"`          // absolute end, whatever the activity
+	Method  string    `json:"method,omitempty"` // how it signed in: "password", a provider id or "passkey:<id>"
+	// Active is the last time the person did something. The session ends
+	// once it is older than the idle time of the user's role.
+	Active time.Time `json:"active,omitempty"`
+	MFA    bool      `json:"mfa,omitempty"` // an authenticator code was given
 }
 
 type APIToken struct {

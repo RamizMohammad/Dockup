@@ -23,6 +23,8 @@ Names from the earlier DeployHub releases (`DEPLOYHUB_*`) are still accepted.
 | `DOCKUP_GITHUB_CLIENT_ID` / `_SECRET` | – | Sign in with GitHub through a classic OAuth app (not needed with the [GitHub App](github-app.md)) |
 | `DOCKUP_GOOGLE_CLIENT_ID` / `_SECRET` | – | Sign in with Google |
 | `DOCKUP_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_NAME` | – | Any OIDC provider (Keycloak, Authentik, Okta, Entra…) |
+| `DOCKUP_IDLE_ADMIN` / `_OPERATOR` / `_VIEWER` | `60` / `30` / `15` | Minutes without activity before a session of that role is signed out |
+| `DOCKUP_RESET_2FA` | – | A login or email: that account's authenticator app and passkeys are removed when the hub starts. Remove it again after use |
 | `DOCKUP_HUB` / `DOCKUP_TOKEN` | – | Agent mode: hub URL and server token |
 
 ## Compose file variables

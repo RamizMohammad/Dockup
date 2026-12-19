@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -46,6 +47,10 @@ hub environment:
   (otherwise the first admin is created in the browser with the one-time
    setup code printed to the log and written to <data>/setup-code)
   DOCKUP_SECRET_KEY           key for encrypting stored secrets
+  DOCKUP_IDLE_ADMIN / _OPERATOR / _VIEWER   minutes without activity before
+                              sign-out (default 60 / 30 / 15)
+  DOCKUP_RESET_2FA=<login>    remove that account's authenticator app and
+                              passkeys at start (lost phone, no other admin)
   DOCKUP_GITHUB_CLIENT_ID / _SECRET   (or connect a GitHub App in System Settings)
   DOCKUP_GOOGLE_CLIENT_ID / _SECRET
   DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME
@@ -91,6 +96,9 @@ func main() {
 			OAuth:         hub.OAuthFromEnv(),
 			TrustProxy:    envx.Get("TRUST_PROXY") == "1",
 			WebFS:         sub,
+			Idle: map[string]time.Duration{"admin": minutes("IDLE_ADMIN"), "operator": minutes("IDLE_OPERATOR"),
+				"viewer": minutes("IDLE_VIEWER")},
+			ResetMFA: envx.Get("RESET_2FA"),
 		})
 		if err != nil {
 			log.Fatal(err)
@@ -141,6 +149,15 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+// minutes reads DOCKUP_<name> as a number of minutes (0 when unset or bad).
+func minutes(name string) time.Duration {
+	n, err := strconv.Atoi(envx.Get(name))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Minute
 }
 
 // loopback reports whether host is this machine or a Tailscale address, where

@@ -2399,3 +2399,18 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .lb-copy.on { border-style: solid; border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--panel)); color: var(--fg-strong); }
 .lb-copy.on svg { color: var(--primary); }
 .lb-rules { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+
+/* Two-step sign-in, passkeys and the idle warning */
+.auth-pk-wrap .err:empty { display: none; }
+.otp-inp { font: 600 20px var(--mono); letter-spacing: .28em; text-align: center; }
+.otp-inp::placeholder { letter-spacing: .12em; color: var(--faint); font-weight: 400; }
+.modal .otp-inp, .card .otp-inp { font-size: 16px; letter-spacing: .16em; text-align: left; }
+.totp-setup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; }
+.totp-qr { width: 200px; height: 200px; padding: 8px; background: #fff; border: 1px solid var(--line-2); border-radius: var(--r); image-rendering: pixelated; }
+.totp-setup .code-box code { font: 600 13px var(--mono); letter-spacing: .06em; white-space: nowrap; }
+@media (max-width: 620px) { .totp-setup { grid-template-columns: 1fr; justify-items: center; } }
+.rc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 10px 12px; border-radius: var(--r); background: var(--console, var(--panel-2)); border: 1px solid var(--line-2); }
+.rc-grid code { font: 600 13px var(--mono); letter-spacing: .04em; color: var(--fg-strong); }
+.toast .t-act { margin-top: 8px; }
+.badge svg { width: 11px; height: 11px; }
+td .badge + .badge, td .ellip + .badge { margin-left: 6px; }

@@ -217,6 +217,16 @@ func (h *Hub) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		h.loginError(w, r, why)
 		return
 	}
+	if u.HasTOTP() {
+		// the sign-in page asks for the authenticator code next
+		if err := h.startMFA(w, r, u.ID, p.ID); err != nil {
+			h.loginError(w, r, err.Error())
+			return
+		}
+		h.audit(r, u.Login, "login.step1", p.ID+" ok, waiting for the authenticator code")
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
 	h.newSession(w, r, u.ID, p.ID)
 	h.audit(r, u.Login, "login", p.ID)
 	http.Redirect(w, r, "/", http.StatusFound)

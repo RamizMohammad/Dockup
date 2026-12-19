@@ -249,7 +249,10 @@ async function api(method, path, body) {
   });
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json().catch(() => null) : await r.text();
-  if (r.status === 401 && path !== '/api/login' && path !== '/api/boot') { boot.user = null; renderAuth(); throw new ApiError('signed out', 401); }
+  if (r.status === 401 && !path.startsWith('/api/login') && path !== '/api/boot') {
+    if (!sess.note && sess.exp && Date.now() >= sess.exp - 10000) sess.note = 'You were signed out after ' + idleText(sess.idle) + ' without activity.';
+    boot.user = null; renderAuth(); throw new ApiError('signed out', 401);
+  }
   if (!r.ok) throw new ApiError((data && data.error) || r.statusText || ('HTTP ' + r.status), r.status);
   return data;
 }
@@ -340,9 +343,11 @@ function toast(msg, kind, opts) {
   const ms = opts.ms !== undefined ? opts.ms : kind === 'bad' ? 8000 : kind === 'warn' ? 6000 : 4000;
   const x = h('button', { type: 'button', class: 'x', 'aria-label': 'Dismiss' }, icon('x'));
   const bar = ms ? h('i', { class: 't-bar', style: { animationDuration: ms + 'ms' } }) : null;
+  // opts.action = { label, run }: one button in the toast, which closes it
+  const act = opts.action ? h('button', { type: 'button', class: 'btn xs primary t-act', onclick: () => { remove(); opts.action.run(); } }, opts.action.label) : null;
   const el = h('div', { class: 'toast ' + kind, role: kind === 'bad' || kind === 'warn' ? 'alert' : 'status' },
     h('span', { class: 't-ic' }, icon(TOAST_IC[kind] || 'info')),
-    h('div', { class: 'grow t-body' }, opts.title ? h('b', { class: 't-title' }, opts.title) : null, h('div', { class: 't-msg' }, msg)), x, bar);
+    h('div', { class: 'grow t-body' }, opts.title ? h('b', { class: 't-title' }, opts.title) : null, h('div', { class: 't-msg' }, msg), act), x, bar);
   let left = ms, started = 0, timer = null, paused = true;
   const remove = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 200); };
   const run = () => { if (!ms || !paused) return; paused = false; started = Date.now(); timer = setTimeout(remove, left); el.classList.remove('paused'); };
@@ -779,24 +784,126 @@ function toggleTheme() {
 const themeBtn = () => h('button', { class: 'icon-btn theme-t', type: 'button', title: 'Toggle theme', 'aria-label': 'Toggle theme', onclick: toggleTheme }, icon(theme() === 'dark' ? 'sun' : 'moon'));
 
 // =====================================================================
+//  passkeys (WebAuthn): base64url in JSON, ArrayBuffers for the browser
+// =====================================================================
+const b64uEnc = (buf) => { let s = ''; new Uint8Array(buf).forEach((b) => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64uDec = (v) => { const s = atob(v.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((v.length + 3) % 4)); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out.buffer; };
+const passkeySupported = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+function passkeyErr(e) {
+  const n = e && e.name;
+  return new Error(n === 'NotAllowedError' ? 'The passkey prompt was closed or timed out'
+    : n === 'InvalidStateError' ? 'This device already has a passkey for your account'
+    : n === 'SecurityError' ? 'This browser will not use passkeys for this address: open Dockup at its https:// address'
+    : (e && e.message) || 'The passkey did not work');
+}
+// Options are fetched ahead of the click: Safari only shows the passkey
+// prompt when it opens straight from the click.
+const pkPre = { login: null, create: null };
+async function passkeyOpts(kind) {
+  const c = pkPre[kind];
+  pkPre[kind] = null;
+  if (c && Date.now() - c.at < 4 * 60000) return c.o;
+  return api('POST', kind === 'login' ? '/api/login/passkey/options' : '/api/me/passkeys/options');
+}
+function passkeyPrefetch(kind) {
+  api('POST', kind === 'login' ? '/api/login/passkey/options' : '/api/me/passkeys/options').then((o) => { pkPre[kind] = { o, at: Date.now() }; }).catch(() => {});
+}
+async function passkeySignIn() {
+  const o = await passkeyOpts('login');
+  let cred;
+  try {
+    cred = await navigator.credentials.get({ publicKey: { challenge: b64uDec(o.challenge), rpId: o.rpId, userVerification: o.userVerification, timeout: o.timeout, allowCredentials: [] } });
+  } catch (e) { throw passkeyErr(e); }
+  if (!cred) throw new Error('No passkey was chosen');
+  const r = cred.response;
+  await api('POST', '/api/login/passkey', { id: cred.id, clientDataJSON: b64uEnc(r.clientDataJSON), authenticatorData: b64uEnc(r.authenticatorData), signature: b64uEnc(r.signature) });
+}
+async function passkeyCreate(name) {
+  const o = await passkeyOpts('create');
+  const pub = Object.assign({}, o, { challenge: b64uDec(o.challenge), user: Object.assign({}, o.user, { id: b64uDec(o.user.id) }),
+    excludeCredentials: (o.excludeCredentials || []).map((c) => ({ type: c.type, id: b64uDec(c.id) })) });
+  let cred;
+  try { cred = await navigator.credentials.create({ publicKey: pub }); } catch (e) { throw passkeyErr(e); }
+  if (!cred) throw new Error('No passkey was made');
+  const r = cred.response;
+  if (!r.getPublicKey || !r.getAuthenticatorData || !r.getPublicKeyAlgorithm) throw new Error('This browser is too old to add passkeys: update it and try again');
+  const key = r.getPublicKey();
+  if (!key) throw new Error('This device made a kind of passkey Dockup cannot read: try another device or browser');
+  return api('POST', '/api/me/passkeys', { name, id: cred.id, clientDataJSON: b64uEnc(r.clientDataJSON), authenticatorData: b64uEnc(r.getAuthenticatorData()),
+    publicKey: b64uEnc(key), alg: r.getPublicKeyAlgorithm() });
+}
+
+// =====================================================================
+//  session idle time
+// =====================================================================
+// The hub signs a session out after a stretch without activity that depends
+// on the role: by default 1 hour for admins, 30 minutes for operators and 15
+// for viewers. Clicks, taps and key presses here count: the page reports
+// them at most once a minute. Pages refreshing themselves do not count. Two
+// minutes before the end a warning offers to stay signed in.
+const sess = { exp: 0, idle: 0, sent: 0, warn: null, checking: false, note: '' };
+const idleText = (sec) => (sec >= 3600 && sec % 3600 === 0 ? (sec / 3600) + (sec === 3600 ? ' hour' : ' hours') : Math.max(1, Math.round(sec / 60)) + ' minutes');
+function sessionSet(s) {
+  if (!s || !s.expires) return;
+  sess.exp = new Date(s.expires).getTime();
+  sess.idle = s.idle || sess.idle;
+  if (sess.warn && sess.exp - Date.now() > 120000) { sess.warn(); sess.warn = null; }
+}
+async function sessionPing() {
+  sess.sent = Date.now();
+  try { sessionSet(await api('POST', '/api/me/session')); } catch (e) { /* a 401 shows the sign-in page */ }
+}
+function sessionActive() {
+  if (boot.user && sess.exp && Date.now() - sess.sent > 60000) sessionPing();
+}
+async function sessionTick() {
+  if (!boot.user || !sess.exp || sess.checking || sess.exp - Date.now() > 120000) return;
+  // another tab may have kept the session going: ask the hub before warning
+  sess.checking = true;
+  sess.note = 'You were signed out after ' + idleText(sess.idle) + ' without activity.';
+  try { sessionSet(await api('GET', '/api/me/session')); sess.note = ''; } catch (e) { return; } finally { sess.checking = false; }
+  const left = sess.exp - Date.now();
+  if (left > 120000 || sess.warn) return;
+  sess.warn = toast('You will be signed out in about ' + Math.max(1, Math.round(left / 60000)) + ' min, after ' + idleText(sess.idle) + ' without activity.', 'warn',
+    { title: 'Still there?', ms: 0, action: { label: 'Stay signed in', run: () => { sess.warn = null; sessionPing(); } } });
+}
+let sessWatching = false;
+function sessionWatch(s) {
+  sessionSet(s);
+  if (sessWatching) return;
+  sessWatching = true;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, sessionActive, { passive: true, capture: true }));
+  setInterval(sessionTick, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sessionTick(); });
+}
+
+// =====================================================================
 //  auth screen
 // =====================================================================
 function renderAuth() {
   runCleanups();
   const app = clear($('#app'));
+  if (sess.warn) { sess.warn(); sess.warn = null; }
+  sess.exp = 0;
+  const note = sess.note; sess.note = '';
   const q = new URLSearchParams(location.search).get('error');
   if (q) history.replaceState(null, '', location.pathname + location.hash);
-  let mode = boot.needSetup ? 'setup' : 'signin';
+  let mode = boot.mfa ? 'mfa' : boot.needSetup ? 'setup' : 'signin';
   const panel = h('div', { class: 'auth-panel' });
   const draw = () => {
     clear(panel);
-    const setup = mode === 'setup';
+    const setup = mode === 'setup', two = mode === 'mfa';
     panel.append(h('div', { class: 'auth-head' },
-      h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), setup ? 'First run' : 'Welcome back'),
-        h('h1', {}, setup ? 'Set up Dockup' : 'Sign in to Dockup'),
+      h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), setup ? 'First run' : two ? 'Two-step sign-in' : 'Welcome back'),
+        h('h1', {}, setup ? 'Set up Dockup' : two ? 'Enter your code' : 'Sign in to Dockup'),
         h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
+          : two ? (boot.mfa.methodLabel || 'Password') + ' accepted' + (boot.mfa.name ? ' for ' + boot.mfa.name : '') + '. Now enter the 6-digit code from your authenticator app.'
           : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
       themeBtn()));
+    if (note) panel.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, note)));
+    if (two) {
+      panel.append(mfaForm());
+    } else {
     if (boot.needSetup && boot.providers.length) { // sign-in only makes sense for an invited SSO admin
       panel.append(h('div', { class: 'seg', style: { width: '100%' } },
         h('button', { type: 'button', class: mode === 'signin' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'signin'; draw(); } }, 'Sign in'),
@@ -804,6 +911,7 @@ function renderAuth() {
     }
     if (q) panel.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
     panel.append(setup ? setupForm() : signinForm());
+    }
     panel.append(h('div', { class: 'auth-foot' },
       boot.tls ? h('span', { class: 'okc' }, icon('lock'), 'Encrypted connection')
         : h('span', { class: 'warnc', title: 'Put a TLS reverse proxy in front and set DOCKUP_URL' }, icon('alert'), 'Not encrypted (http)'),
@@ -900,12 +1008,24 @@ function signinForm() {
   const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Sign in', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; busy(btn, true, 'Signing in…');
-    try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); }
+    try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); } // with an authenticator app, start() shows the code step
     catch (x) { err.textContent = x.message; shake(f); pw.select(); } finally { busy(btn, false); }
   } },
   h('label', { class: 'f' }, 'Username', h('div', { class: 'inp-ic' }, icon('user'), login)),
   h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn);
-  if (!boot.providers.length) return [f];
+  // passkeys: offered when the hub is on https (or localhost) and the browser can do them
+  let pk = null;
+  if (boot.passkeys && passkeySupported()) {
+    passkeyPrefetch('login');
+    const pkErr = h('div', { class: 'err', role: 'alert' });
+    const pkBtn = h('button', { type: 'button', class: 'btn sso-pk', onclick: async () => {
+      pkErr.textContent = ''; busy(pkBtn, true, 'Waiting for your passkey…');
+      try { await passkeySignIn(); await start(); }
+      catch (x) { pkErr.textContent = x.message; passkeyPrefetch('login'); } finally { busy(pkBtn, false); }
+    } }, h('span', { class: 'sso-ic' }, icon('key')), h('span', {}, 'Sign in with a passkey'), icon('right', 'go'));
+    pk = h('div', { class: 'sso auth-pk-wrap' }, pkBtn, pkErr);
+  }
+  if (!boot.providers.length) return pk ? [pk, h('div', { class: 'or' }, 'or sign in with a password'), f] : [f];
   const provIcon = (k) => k === 'github' ? 'github' : k === 'google' ? 'google' : 'shield';
   return [h('div', { class: 'sso' }, boot.providers.map((p) => {
       const a = h('a', { class: 'btn sso-' + (p.kind || 'oidc'), href: '/auth/' + encodeURIComponent(p.id) + '/login',
@@ -913,7 +1033,48 @@ function signinForm() {
         h('span', { class: 'sso-ic' }, icon(provIcon(p.kind)), h('span', { class: 'btn-spin', 'aria-hidden': 'true' })), h('span', {}, 'Continue with ' + p.name), icon('right', 'go'));
       return a;
     })),
-    h('div', { class: 'or' }, 'or sign in with a password'), f];
+    pk, h('div', { class: 'or' }, 'or sign in with a password'), f];
+}
+
+// Second step: the code from the authenticator app, or a recovery code.
+function mfaForm() {
+  let rec = false;
+  const inp = h('input', { class: 'inp mono otp-inp', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '123456', required: true, autofocus: true, 'aria-label': 'Authenticator code' });
+  const lbl = h('span', {}, 'Authenticator code');
+  const err = h('div', { class: 'err', role: 'alert' });
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Verify', icon('right'));
+  const swap = h('button', { type: 'button', class: 'btn sm ghost', onclick: () => {
+    rec = !rec; inp.value = ''; err.textContent = '';
+    lbl.textContent = rec ? 'Recovery code' : 'Authenticator code';
+    inp.setAttribute('aria-label', lbl.textContent);
+    inp.placeholder = rec ? 'xxxx-xxxx-xxxx' : '123456';
+    inp.maxLength = rec ? 14 : 7;
+    inp.inputMode = rec ? 'text' : 'numeric';
+    inp.autocomplete = rec ? 'off' : 'one-time-code';
+    swap.textContent = rec ? 'Use the authenticator app' : 'Use a recovery code';
+    inp.focus();
+  } }, 'Use a recovery code');
+  const back = h('button', { type: 'button', class: 'btn sm ghost', onclick: async () => {
+    try { await api('POST', '/api/login/mfa/cancel'); } catch (e) { /* start over anyway */ }
+    boot.mfa = null; start();
+  } }, icon('left'), 'Start over');
+  const f = h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Checking…');
+    try {
+      const r = await api('POST', '/api/login/mfa', { code: inp.value.trim() });
+      boot.mfa = null;
+      await start();
+      if (r && r.recovery) toast('You used a recovery code: ' + r.left + ' left. You can make new ones on your Account page.', 'warn', { ms: 12000 });
+    } catch (x) {
+      if (x.status === 401) { sess.note = x.message; boot.mfa = null; renderAuth(); return; }
+      err.textContent = x.message; shake(f); inp.select();
+    } finally { busy(btn, false); }
+  } },
+  h('label', { class: 'f' }, lbl, h('div', { class: 'inp-ic' }, icon('shield'), inp)), err, btn,
+  h('div', { class: 'flex', style: { justifyContent: 'space-between' } }, back, (boot.mfa && boot.mfa.recovery === false) ? null : swap));
+  // six digits typed or pasted: send at once
+  inp.addEventListener('input', () => { if (!rec && /^\d{6}$/.test(inp.value.replace(/\s/g, '')) && !btn.disabled) f.requestSubmit(); });
+  return f;
 }
 
 function setupForm() {
@@ -3820,6 +3981,22 @@ function editMethods(u, done) {
       await api('PUT', '/api/users/' + u.id, b); toast('Sign-in methods saved'); done();
     } }] });
 }
+// an admin turns off someone's authenticator app or removes their passkeys
+function resetSecurity(u) {
+  const pick = { totp: !!u.totp, passkeys: false };
+  const row = (k, label, sub) => h('label', { class: 'um-m' + (pick[k] ? ' on' : '') }, h('span', { class: 'um-m-l' },
+    h('input', { type: 'checkbox', checked: pick[k], onchange: (e) => { pick[k] = e.target.checked; e.target.closest('.um-m').classList.toggle('on', pick[k]); } }),
+    h('span', { class: 'grow' }, h('b', {}, label), h('span', {}, sub))));
+  modal({ title: 'Reset two-step sign-in for ' + (u.name || u.login), sub: 'Use this when they lost the phone or key. They can set it up again from their Account page.',
+    body: h('div', { class: 'um-methods' },
+      u.totp ? row('totp', 'Turn off the authenticator app', 'Their next sign-in asks for no code') : null,
+      u.passkeys ? row('passkeys', 'Remove ' + (u.passkeys === 1 ? 'their passkey' : 'all ' + u.passkeys + ' passkeys'), 'Sessions signed in with a passkey end now') : null),
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset', kind: 'danger solid', run: async () => {
+      if (!pick.totp && !pick.passkeys) throw new Error('Choose what to reset');
+      await api('POST', '/api/users/' + u.id + '/security', pick); toast('Two-step sign-in reset for ' + (u.name || u.login)); route();
+      return true;
+    } }] });
+}
 let usersClosed = new Set();
 async function pageUsers() {
   const main = shell('users'); if (adminOnly(main)) return;
@@ -3865,7 +4042,10 @@ async function pageUsers() {
       h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + u.role }); a.append(avatarFace(u, a)); return a; })(),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
         roleSel),
-      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn)),
+      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn),
+        u.totp || u.passkeys ? h('div', { class: 'um-chips' },
+          u.passkeys ? h('span', { class: 'um-chip ok', title: 'Signs in with a passkey, no code needed' }, icon('key'), u.passkeys === 1 ? '1 passkey' : u.passkeys + ' passkeys') : null,
+          u.totp ? h('span', { class: 'um-chip ok', title: 'Asked for an authenticator code after a password or provider sign-in' }, icon('shield'), 'Authenticator app') : null) : null),
       h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
         h('div', { class: 'flex' },
           h('button', { class: 'btn xs', type: 'button', onclick: () => editMethods(u, route) }, icon('shield'), 'Sign-in methods'),
@@ -3874,6 +4054,7 @@ async function pageUsers() {
             modal({ title: 'Reset password for ' + (u.name || u.login), sub: 'All of their sessions are signed out.', body: h('label', { class: 'f' }, 'New password (10+ chars)', pw),
               actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset password', kind: 'primary', run: async () => { await api('PUT', '/api/users/' + u.id, { password: pw.value }); toast('Password reset'); route(); } }] });
           } }, 'Reset password') : null,
+          u.totp || u.passkeys ? h('button', { class: 'btn xs ghost', type: 'button', title: 'For a lost phone or security key', onclick: () => resetSecurity(u) }, 'Reset 2-step') : null,
           me ? null : h('button', { class: 'btn xs danger', type: 'button', title: 'Remove user', onclick: async () => {
             if (!(await confirmDialog('Remove ' + (u.name || u.login) + '?', 'Their sessions and API tokens are revoked immediately.', { danger: true, ok: 'Remove user' }))) return;
             try { await api('DELETE', '/api/users/' + u.id); toast('User removed'); route(); } catch (e) { fail(e); }
@@ -4110,7 +4291,8 @@ async function pageAudit() {
 async function pageAccount() {
   const main = shell('account');
   const u = boot.user;
-  const [sessions, tokens, meInfo] = await Promise.all([api('GET', '/api/me/sessions').catch(() => []), api('GET', '/api/tokens').catch(() => []), api('GET', '/api/me').catch(() => ({}))]);
+  const [sessions, tokens, meInfo, pks] = await Promise.all([api('GET', '/api/me/sessions').catch(() => []), api('GET', '/api/tokens').catch(() => []), api('GET', '/api/me').catch(() => ({})),
+    api('GET', '/api/me/passkeys').catch(() => ({ passkeys: [], unavailable: '' }))]);
   const aq = new URLSearchParams(location.hash.split('?')[1] || '');
   if (aq.get('link_error')) toast(aq.get('link_error'), 'bad');
   else if (aq.get('linked')) toast(((boot.providers.find((x) => x.id === aq.get('linked')) || {}).name || aq.get('linked')) + ' is now linked to your account');
@@ -4148,12 +4330,15 @@ async function pageAccount() {
           try { await api('PUT', '/api/me/password', { current: cur.value, new: nw.value }); toast('Password changed: other sessions were signed out'); cur.value = nw.value = nw2.value = ''; } catch (x) { fail(x); }
         } }, h('label', { class: 'f' }, 'Current password', cur), h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', nw), h('label', { class: 'f' }, 'Confirm', nw2)),
         h('div', {}, h('button', { class: 'btn primary', type: 'submit' }, 'Update password'))))
-        : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in through ' + (sig.filter((m) => m.allowed && m.ready).map((m) => m.label).join(' or ') || 'a provider') + '. Password and MFA are managed there.'))),
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'), h('div', { class: 'sub' }, 'Browsers signed in to your account.')),
+        : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in through ' + (sig.filter((m) => m.allowed && m.ready).map((m) => m.label).join(' or ') || 'a provider') + '. That account\'s password is managed there; you can still add a passkey or an authenticator app below.'))),
+    securityCards(meInfo, pks),
+    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'),
+      h('div', { class: 'sub' }, 'Browsers signed in to your account. As ' + (ROLE_NAME[u.role] || u.role).toLowerCase() + ', a session ends after ' + idleText(sess.idle || ({ admin: 3600, operator: 1800, viewer: 900 }[u.role] || 900)) + ' without activity; you get a warning two minutes before.')),
       sessions.length > 1 ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { const r = await api('DELETE', '/api/me/sessions/others'); toast(r.revoked + ' session(s) signed out'); route(); } catch (e) { fail(e); } } }, 'Sign out other sessions') : null),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP'), h('th', {}, 'Signed in'), h('th', {}, 'Last active'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, sessions.sort((a, b) => b.current - a.current).map((s) => h('tr', {},
-        h('td', {}, h('div', { class: 'ellip', style: { maxWidth: '360px' }, title: s.agent }, uaName(s.agent)), s.current ? h('span', { class: 'badge ok' }, 'this browser') : null),
+        h('td', {}, h('div', { class: 'ellip', style: { maxWidth: '360px' }, title: s.agent }, uaName(s.agent)), s.current ? h('span', { class: 'badge ok' }, 'this browser') : null,
+          (s.method || '').startsWith('passkey:') ? h('span', { class: 'badge', title: 'Signed in with a passkey' }, icon('key'), 'passkey') : s.mfa ? h('span', { class: 'badge', title: 'An authenticator code was given' }, icon('shield'), '2-step') : null),
         h('td', { class: 'm' }, s.ip || '–'), h('td', { class: 'm mute' }, ago(s.created)), h('td', { class: 'm mute' }, ago(s.seen)), h('td', { class: 'm mute' }, fmtDate(s.expires)),
         h('td', { class: 'num' }, s.current ? null : h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('DELETE', '/api/me/sessions/' + s.id); toast('Session signed out'); route(); } catch (e) { fail(e); } } }, 'Revoke'))))))),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'API tokens'), h('div', { class: 'sub' }, 'For CI pipelines and scripts. Tokens carry your role.')),
@@ -4168,6 +4353,93 @@ async function pageAccount() {
             try { await api('DELETE', '/api/tokens/' + t.id); toast('Token revoked'); route(); } catch (e) { fail(e); }
           } }, 'Revoke')));
       }))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No API tokens.'))));
+}
+// Account page: authenticator app and passkeys.
+function recoveryBox(codes) {
+  const txt = 'Dockup recovery codes for ' + boot.user.login + ' on ' + (boot.instance || location.host) + '\nEach code signs you in once, in place of the authenticator code.\n\n' + codes.join('\n') + '\n';
+  const url = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
+  onCleanup(() => URL.revokeObjectURL(url));
+  return h('div', { class: 'secret-once' }, h('b', {}, 'Save these recovery codes now: they are not shown again.'),
+    h('div', { class: 'sub' }, 'Each one works once, in place of a code from the app. Keep them somewhere other than your phone.'),
+    h('div', { class: 'rc-grid' }, codes.map((c) => h('code', {}, c))),
+    h('div', { class: 'flex' }, copyBtn(codes.join('\n'), 'Recovery codes'), h('a', { class: 'btn sm', href: url, download: 'dockup-recovery-codes.txt' }, icon('download'), 'Download')));
+}
+function codeModal(title, sub, ok, path, after) {
+  const inp = h('input', { class: 'inp mono otp-inp', autocomplete: 'one-time-code', placeholder: '123456 or a recovery code', maxlength: '14', autofocus: true });
+  const m = modal({ title, sub, body: h('label', { class: 'f' }, 'Code from your authenticator app', inp),
+    actions: [{ label: 'Cancel', run: () => true }, { label: ok, kind: 'primary', submit: true, run: async () => {
+      if (!inp.value.trim()) throw new Error('Enter a code');
+      const r = await api('POST', path, { code: inp.value.trim() });
+      return after(r, m);
+    } }] });
+}
+function totpSetup() {
+  const body = h('div', { class: 'stack' }, spinner());
+  const code = h('input', { class: 'inp mono otp-inp', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', maxlength: '7' });
+  const m = modal({ title: 'Set up an authenticator app', sub: 'Google Authenticator, Microsoft Authenticator, 1Password, Authy or any app that shows 6-digit codes.', body, wide: true,
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Turn on', kind: 'primary', submit: true, run: async () => {
+      if (!/^\d{6}$/.test(code.value.replace(/\s/g, ''))) throw new Error('Enter the 6-digit code the app shows');
+      const r = await api('POST', '/api/me/totp', { code: code.value });
+      clear(m.el.querySelector('.modal-b')).append(h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'The authenticator app is on. After a password or ' + (boot.providers.length ? 'provider ' : '') + 'sign-in, Dockup now asks for a code.')), recoveryBox(r.recovery));
+      clear(m.foot).append(h('button', { type: 'button', class: 'btn primary', onclick: () => { m.close(); route(); } }, 'I saved them'));
+      return false;
+    } }] });
+  api('POST', '/api/me/totp/setup').then((r) => {
+    clear(body).append(h('div', { class: 'totp-setup' },
+      r.qr ? h('img', { class: 'totp-qr', src: r.qr, alt: 'QR code for your authenticator app', width: '200', height: '200' }) : null,
+      h('div', { class: 'stack' },
+        h('div', {}, h('b', {}, '1. Scan the QR code'), h('div', { class: 'sub' }, 'Or add an account by hand with this key (time based):')),
+        h('div', { class: 'code-box' }, h('code', {}, r.secret), copyBtn(r.secret.replace(/\s/g, ''), 'Key')),
+        h('div', { class: 'hint' }, 'Account: ', r.account),
+        h('label', { class: 'f' }, h('b', {}, '2. Enter the code the app shows'), code))));
+    setTimeout(() => code.focus(), 30);
+  }).catch((e) => { clear(body).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message))); });
+}
+function securityCards(me, pks) {
+  const list = pks.passkeys || [];
+  const canPk = passkeySupported() && !pks.unavailable;
+  if (canPk) passkeyPrefetch('create');
+  const addPk = async (btn) => {
+    busy(btn, true, 'Waiting for your device…');
+    try {
+      const p = await passkeyCreate(uaName(navigator.userAgent));
+      toast('Passkey added: ' + p.name + '. You can now sign in with it.');
+      route();
+    } catch (e) { fail(e); passkeyPrefetch('create'); } finally { busy(btn, false); }
+  };
+  const totpOn = !!me.totp;
+  return h('div', { class: 'grid g2', style: { alignItems: 'start' } },
+    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'Authenticator app'),
+      h('div', { class: 'sub' }, 'A 6-digit code after your password' + (boot.providers.length ? ' or provider sign-in' : '') + '. Passkey sign-ins skip it.')),
+      h('span', { class: 'badge ' + (totpOn ? 'ok' : 'mute') }, totpOn ? 'On' : 'Off')),
+    h('div', { class: 'card-b stack' }, totpOn
+      ? [h('div', { class: 'sub' }, 'Lost your phone? Use one of your recovery codes, then turn the app off and set it up again. An admin can also turn it off for you.'),
+        h('div', { class: 'flex' },
+          h('button', { class: 'btn sm', type: 'button', onclick: () => codeModal('New recovery codes', 'Your old recovery codes stop working.', 'Make new codes', '/api/me/totp/recovery', (r, m) => {
+            clear(m.el.querySelector('.modal-b')).append(recoveryBox(r.recovery));
+            clear(m.foot).append(h('button', { type: 'button', class: 'btn primary', onclick: () => m.close() }, 'I saved them'));
+            return false;
+          }) }, icon('refresh'), 'New recovery codes'),
+          h('button', { class: 'btn sm danger', type: 'button', onclick: () => codeModal('Turn off the authenticator app?', 'Sign-in then needs only your password' + (boot.providers.length ? ' or provider' : '') + '.', 'Turn off', '/api/me/totp/disable', () => { toast('Authenticator app turned off'); route(); return true; }) }, 'Turn off'))]
+      : [h('div', { class: 'sub' }, 'Adds a second step that a stolen password alone cannot pass. You get 10 recovery codes for when the phone is not at hand.'),
+        h('div', {}, h('button', { class: 'btn sm primary', type: 'button', onclick: totpSetup }, icon('plus'), 'Set up'))])),
+    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'Passkeys'),
+      h('div', { class: 'sub' }, 'Sign in with your fingerprint, face or device PIN instead of a password. No code needed.')),
+      canPk ? h('button', { class: 'btn sm go', type: 'button', onclick: (e) => addPk(e.currentTarget) }, icon('plus'), 'Add a passkey') : null),
+    pks.unavailable ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, pks.unavailable))) :
+      !passkeySupported() ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, 'This browser cannot use passkeys here.'))) : null,
+    list.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Added'), h('th', {}, 'Last used'), h('th', { class: 'num' }, ''))),
+      h('tbody', {}, list.map((p) => h('tr', {}, h('td', { class: 'm cell-title' }, p.name), h('td', { class: 'm mute' }, fmtDate(p.created)), h('td', { class: 'm mute' }, isZero(p.used) ? 'never' : ago(p.used)),
+        h('td', { class: 'num' }, h('div', { class: 'flex', style: { justifyContent: 'flex-end' } },
+          h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => {
+            const n = await promptDialog('Rename passkey', null, { value: p.name, label: 'Name', max: 60 });
+            if (!n) return;
+            try { await api('PUT', '/api/me/passkeys/' + p.id, { name: n }); toast('Passkey renamed'); route(); } catch (e) { fail(e); }
+          } }, 'Rename'),
+          h('button', { class: 'btn xs danger', type: 'button', onclick: async () => {
+            if (!(await confirmDialog('Remove passkey ' + p.name + '?', 'It stops working for Dockup, and sessions it signed in are signed out. Also delete it from the device or password manager that holds it.', { danger: true, ok: 'Remove' }))) return;
+            try { await api('DELETE', '/api/me/passkeys/' + p.id); toast('Passkey removed'); route(); } catch (e) { fail(e); }
+          } }, 'Remove'))))))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No passkeys yet.'))));
 }
 function uaName(ua) {
   if (!ua) return 'Unknown device';
@@ -5015,6 +5287,7 @@ async function start() {
   }
   rememberName(boot.user);
   if (!boot.user) return renderAuth();
+  sessionWatch(boot.session);
   bootHello(firstName(boot.user));
   await refreshSummary();
   route();
