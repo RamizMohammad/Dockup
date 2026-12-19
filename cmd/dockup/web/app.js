@@ -1112,7 +1112,7 @@ function pageHeader(crumbs, title, opts) {
 
 async function signOut() {
   try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
-  boot.user = null; summary = null; location.hash = '#/'; renderAuth();
+  boot.user = null; summary = null; rememberName(null); location.hash = '#/'; renderAuth();
 }
 
 // =====================================================================
@@ -4650,13 +4650,26 @@ window.addEventListener('hashchange', (e) => {
 });
 window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard()) { e.preventDefault(); e.returnValue = ''; } });
 
+// Loading screen: greet the person by first name while the panel loads. The
+// name from the last visit shows at once; /api/boot confirms or clears it.
+const firstName = (u) => ((u && (u.name || u.login)) || '').trim().split(/\s+/)[0] || '';
+function bootHello(name) {
+  const el = document.getElementById('boot-hi');
+  if (el) el.textContent = name ? 'Welcome ' + name : 'Welcome';
+}
+function rememberName(u) {
+  try { if (u) localStorage.setItem('dockup-hello', firstName(u)); else localStorage.removeItem('dockup-hello'); } catch (e) { /* storage unavailable */ }
+}
 async function start() {
+  try { bootHello(localStorage.getItem('dockup-hello') || ''); } catch (e) { bootHello(''); }
   try { boot = await api('GET', '/api/boot'); } catch (e) {
     clear($('#app')).append(h('div', { class: 'auth' }, h('div', { class: 'auth-card' }, h('div', { class: 'card' }, h('h3', {}, 'Cannot reach Dockup'), h('div', { class: 'sub' }, e.message),
       h('button', { class: 'btn primary', type: 'button', onclick: start }, 'Retry')))));
     return;
   }
+  rememberName(boot.user);
   if (!boot.user) return renderAuth();
+  bootHello(firstName(boot.user));
   await refreshSummary();
   route();
 }

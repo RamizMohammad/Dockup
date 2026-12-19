@@ -2121,3 +2121,15 @@ pre.code, .doc-code pre.code code, .doc-body pre.code { color: #C9D1DB; }
   .callout .dh-mascot.xs { display: none; }
 }
 @media print { .dh-mascot { display: none; } }
+
+/* Loading screen: Dockhand, a welcome line and a thin progress bar */
+.boot-splash { background: var(--bg); }
+.boot-box { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px; }
+.boot-dh.dh-mascot { width: 96px; height: 96px; margin-bottom: 18px; animation: dh-bob 2.4s ease-in-out infinite; }
+.boot-hi { margin: 0; font: 600 20px/1.3 var(--display, var(--font)); color: var(--fg-strong); letter-spacing: -.01em; }
+.boot-sub { margin: 4px 0 18px; font-size: 13.5px; color: var(--muted); }
+.boot-bar { position: relative; width: 160px; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.boot-bar i { position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 3px; background: var(--primary, #2563EB); animation: boot-slide 1.2s ease-in-out infinite; }
+@keyframes dh-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes boot-slide { from { left: -40%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .boot-dh.dh-mascot, .boot-bar i { animation: none; } .boot-bar i { left: 0; width: 100%; opacity: .5; } }
