@@ -73,6 +73,10 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/projects/{id}/env", h.auth("admin", h.getEnv))
 	m.HandleFunc("POST /api/projects/{id}/builds", h.auth("operator", h.triggerBuild))
 	m.HandleFunc("PUT /api/projects/{id}/section", h.auth("operator", h.setProjectSection))
+	m.HandleFunc("GET /api/drafts", h.auth("admin", h.listDrafts))
+	m.HandleFunc("GET /api/drafts/{id}", h.auth("admin", h.getDraft))
+	m.HandleFunc("PUT /api/drafts/{id}", h.auth("admin", h.saveDraft))
+	m.HandleFunc("DELETE /api/drafts/{id}", h.auth("admin", h.deleteDraft))
 	m.HandleFunc("POST /api/sections", h.auth("operator", h.createSection))
 	m.HandleFunc("PUT /api/sections/order", h.auth("operator", h.orderSections))
 	m.HandleFunc("PUT /api/sections/{id}", h.auth("operator", h.updateSection))
@@ -1737,6 +1741,13 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 			}
 		}
 		s.Sessions = so
+		dr := s.Drafts[:0]
+		for _, d := range s.Drafts {
+			if d.Owner != id {
+				dr = append(dr, d)
+			}
+		}
+		s.Drafts = dr
 		to := s.Tokens[:0]
 		for _, t := range s.Tokens {
 			if t.UserID != id {

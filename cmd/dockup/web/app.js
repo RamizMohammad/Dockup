@@ -1636,14 +1636,15 @@ async function pageDashboard() {
   const main = shell('dashboard');
   const folder = { v: null };
   let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards'));
+  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards')), dashDrafts = h('div');
   const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div');
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, statsSlot,
   h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
-    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), tableSlot));
+    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
+  draftsStrip().then((n) => { if (n && dashDrafts.isConnected) { n.classList.add('compact'); dashDrafts.append(n); } });
   const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
   const draw = () => {
     const d = summary, st = d.stats;
@@ -1733,17 +1734,46 @@ async function pageActivity() {
   every(3000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
 
+// Drafts: new projects started but not created yet, shown only to the
+// person who started them. They never deploy and are not counted anywhere.
+async function draftsStrip() {
+  if (!can('admin')) return null;
+  let list = [];
+  try { list = await api('GET', '/api/drafts'); } catch (e) { return null; }
+  if (!list.length) return null;
+  const count = h('span', { class: 'badge mute' }, list.length);
+  const box = h('section', { class: 'drafts' }, h('div', { class: 'section-h' }, h('h2', {}, icon('edit'), 'Drafts', count),
+    h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Only you can see these. They deploy only once created.')));
+  const grid = h('div', { class: 'draft-list' });
+  const drop = (card) => { card.remove(); const n = grid.children.length; count.textContent = n; if (!n) box.remove(); };
+  for (const d of list) {
+    const href = '#/projects/new?draft=' + encodeURIComponent(d.id);
+    const card = h('div', { class: 'draft-card' },
+      h('a', { class: 'dc-main', href }, h('div', { class: 'dc-t' }, h('b', { class: 'ellip' }, d.name || 'Untitled project'), h('span', { class: 'badge draft' }, 'Draft')),
+        h('div', { class: 'dc-s ellip' }, d.summary || 'No source chosen yet'), h('div', { class: 'dc-f' }, 'Edited ' + ago(d.updatedAt))),
+      h('div', { class: 'dc-acts' }, h('a', { class: 'btn xs primary', href }, icon('edit'), 'Continue'),
+        h('button', { type: 'button', class: 'btn xs ghost danger', onclick: async () => {
+          if (!(await confirmDialog('Discard this draft?', (d.name ? '“' + d.name + '”' : 'This untitled project') + ' and everything filled in so far will be deleted. This cannot be undone.', { danger: true, ok: 'Discard draft' }))) return;
+          try { await api('DELETE', '/api/drafts/' + encodeURIComponent(d.id)); drop(card); toast('Draft discarded'); } catch (e) { fail(e); }
+        } }, icon('trash'), 'Discard')));
+    grid.append(card);
+  }
+  box.append(grid);
+  return box;
+}
+
 async function pageProjects() {
   const main = shell('projects');
   let filter = '';
   const folder = { v: null };
-  const slot = h('div', {}, skeleton('cards'));
+  const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
   const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   h('div', { class: 'filters' }, filterInp, h('span', { class: 'grow' }), layoutSlot,
-    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), slot);
+    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
+  draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
   const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
   // the Rows / Board switch beside Customize, redrawn when the dialog changes it
   function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
@@ -2489,17 +2519,74 @@ async function pageEdit(id) {
     [servers, creds, gh] = await Promise.all([api('GET', '/api/servers'), api('GET', '/api/credentials'), api('GET', '/api/github').catch(() => null)]);
     if (!isNew) p = await api('GET', '/api/projects/' + id);
   } catch (e) { main.append(emptyState('alert', 'Could not load', e.message)); return; }
+  // a new project can continue a saved draft (#/projects/new?draft=<id>)
+  let draftId = null, draftData = null, draftTimer = null, draftStop = false, draftChain = Promise.resolve();
+  const draftParam = isNew ? new URLSearchParams(location.hash.split('?')[1] || '').get('draft') : null;
+  if (draftParam) {
+    try { draftData = (await api('GET', '/api/drafts/' + encodeURIComponent(draftParam))).data; draftId = draftParam; }
+    catch (e) { toast('That draft is no longer there, so this is a new project', 'warn'); history.replaceState(null, '', '#/projects/new'); lastHash = location.hash; }
+  }
   await refreshSummary(); refreshNav();
   const folders = [...new Set((summary ? summary.projects : []).map((x) => x.folder).filter(Boolean))].sort();
-  const f = projectInput(p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } });
-  let envRows = null; // null = not loaded (keep stored value)
+  const f = projectInput(draftData || p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } });
+  let envRows = draftData && draftData._env ? parseEnv(draftData._env) : null; // null = not loaded (keep stored value)
   let envRaw = false;
   const initial = JSON.stringify(f);
   let dirty = false;
   const isDirty = () => JSON.stringify(f) !== initial || envRows !== null;
   const bindings = [];
   let updNav = () => {};
-  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); };
+  const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); queueDraft(); };
+  // Drafts: a new project with real details in it is saved as a draft a
+  // moment after each change. A blank form is never saved, and clearing the
+  // form again removes its draft.
+  function hasDetails() {
+    const t = (v) => String(v || '').trim();
+    return !!(t(f.name) || t(f.desc) || t(f.folder) || t(f.source.repo) || t(f.source.path) || t(f.source.composeFile) || t(f.source.checkoutDir) ||
+      t(f.envFile) || t(f.profiles) || t(f.preCmd) || t(f.postCmd) || t(f.healthUrl) || t(f.cron) ||
+      f.params.some((x) => t(x.name)) || f.files.some((x) => t(x.src)) || f.notifyUrls.some((x) => t(x)) || f.alerts.length ||
+      (envRows && envRows.some((r) => !r.comment && t(r.k))));
+  }
+  function draftPayload() { return Object.assign({}, f, { _env: envRows !== null ? envText(envRows) : null }); }
+  function setDraftNote(text) { try { draftNote.textContent = text; } catch (e) { /* not drawn yet */ } }
+  async function writeDraft() {
+    if (!isNew || draftStop) return;
+    if (hasDetails()) {
+      const r = await api('PUT', '/api/drafts/' + (draftId || 'new'), { data: draftPayload() });
+      if (!draftId && !draftStop) { draftId = r.id; if (location.hash.startsWith('#/projects/new')) { history.replaceState(null, '', '#/projects/new?draft=' + draftId); lastHash = location.hash; } }
+      setDraftNote('Draft saved ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
+    } else if (draftId) {
+      const id = draftId; draftId = null;
+      await api('DELETE', '/api/drafts/' + id + '?quiet=1').catch(() => {});
+      if (location.hash.startsWith('#/projects/new')) { history.replaceState(null, '', '#/projects/new'); lastHash = location.hash; }
+      setDraftNote('');
+    }
+  }
+  function flushDraft() {
+    clearTimeout(draftTimer); draftTimer = null;
+    draftChain = draftChain.then(writeDraft).catch((e) => { if (e && e.status !== 401) setDraftNote('Draft not saved: ' + e.message); });
+    return draftChain;
+  }
+  function queueDraft() {
+    if (!isNew || draftStop) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushDraft, 1200);
+  }
+  // leaving a new project with details: keep it as a draft, discard it, or stay
+  function askLeaveNew() {
+    return new Promise((resolve) => {
+      let done = false;
+      const end = (v) => { done = true; resolve(v); return true; };
+      modal({ title: 'Keep this project as a draft?', tone: 'info', focus: 'primary',
+        body: h('div', { class: 'sub', style: { marginTop: 0 } }, 'It stays under Drafts on the Projects page, so you can finish it later. It will not deploy until you create it.'),
+        onclose: () => { if (!done) resolve(false); },
+        actions: [
+          { label: 'Discard', kind: 'danger', run: async () => { draftStop = true; clearTimeout(draftTimer); await draftChain;
+            if (draftId) await api('DELETE', '/api/drafts/' + draftId).catch(() => {}); draftId = null; return end(true); } },
+          { label: 'Stay', run: () => end(false) },
+          { label: 'Keep draft', kind: 'primary', run: async () => { await flushDraft(); draftStop = true; toast('Saved as a draft'); return end(true); } }] });
+    });
+  }
   const inp = (path, opts) => {
     const { tag, mono, after, ...attrs } = opts || {};
     const get = () => path.split('.').reduce((o, k) => o[k], f);
@@ -3017,8 +3104,11 @@ async function pageEdit(id) {
   };
 
   const saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), isNew ? 'Create project' : 'Save changes');
-  const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? 'New project' : 'Unsaved changes'),
-    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
+  const draftNote = h('span', { class: 'draft-note', 'aria-live': 'polite' }, draftId ? 'Continuing a draft' : '');
+  const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? (draftId ? 'Draft project' : 'New project') : 'Unsaved changes', isNew ? draftNote : null),
+    h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
+      if (isNew && hasDetails() && !(await askLeaveNew())) return;
+      dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
       h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check'), saveBtn));
   const save = async () => {
     const miss = firstMissing();
@@ -3028,6 +3118,7 @@ async function pageEdit(id) {
     saveBtn.disabled = true;
     try {
       const saved = await api(isNew ? 'POST' : 'PUT', isNew ? '/api/projects' : '/api/projects/' + p.id, body);
+      if (isNew) { draftStop = true; clearTimeout(draftTimer); await draftChain.catch(() => {}); if (draftId) await api('DELETE', '/api/drafts/' + draftId + '?quiet=1').catch(() => {}); draftId = null; }
       dirty = false; leaveGuard = null; toast(isNew ? 'Project created' : 'Changes saved');
       go('#/projects/' + saved.id);
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
@@ -3044,8 +3135,16 @@ async function pageEdit(id) {
   else open(defs[0].sid);
   const keySave = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', keySave); onCleanup(() => document.removeEventListener('keydown', keySave));
-  leaveGuard = () => (isNew ? (f.name.trim() ? 'Discard this new project?' : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
-  onCleanup(() => { leaveGuard = null; });
+  leaveGuard = () => (isNew ? (hasDetails() && !draftStop ? askLeaveNew : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
+  // closing or reloading the tab: send the latest draft without waiting
+  const sendDraftOnHide = () => {
+    if (!isNew || draftStop || !draftTimer || !hasDetails()) return;
+    clearTimeout(draftTimer); draftTimer = null;
+    try { fetch('/api/drafts/' + (draftId || 'new'), { method: 'PUT', keepalive: true, credentials: 'same-origin',
+      headers: { 'X-Dockup': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ data: draftPayload() }) }); } catch (e) { /* best effort */ }
+  };
+  window.addEventListener('pagehide', sendDraftOnHide);
+  onCleanup(() => { leaveGuard = null; window.removeEventListener('pagehide', sendDraftOnHide); clearTimeout(draftTimer); });
 }
 
 // =====================================================================
@@ -4735,14 +4834,15 @@ window.addEventListener('hashchange', async () => {
     if (msg) {
       const to = location.hash;
       history.replaceState(null, '', lastHash || '#/');
-      if (await confirmDialog('Leave this page?', msg, { ok: 'Leave page', cancel: 'Stay', danger: true })) { leaveOk = true; location.hash = to; }
+      const ok = typeof msg === 'function' ? await msg() : await confirmDialog('Leave this page?', msg, { ok: 'Leave page', cancel: 'Stay', danger: true });
+      if (ok) { leaveOk = true; location.hash = to; }
       return;
     }
   }
   leaveOk = false;
   route();
 });
-window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { const g = leaveGuard && leaveGuard(); if (g && typeof g !== 'function') { e.preventDefault(); e.returnValue = ''; } }); // drafts save themselves
 
 // Loading screen: greet the person by first name while the panel loads. The
 // name from the last visit shows at once; /api/boot confirms or clears it.
