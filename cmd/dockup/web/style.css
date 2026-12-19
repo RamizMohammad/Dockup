@@ -2133,3 +2133,45 @@ pre.code, .doc-code pre.code code, .doc-body pre.code { color: #C9D1DB; }
 @keyframes dh-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
 @keyframes boot-slide { from { left: -40%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .boot-dh.dh-mascot, .boot-bar i { animation: none; } .boot-bar i { left: 0; width: 100%; opacity: .5; } }
+
+/* Onboarding and sign-in in the final palette: calm blue progress, soft tinted
+   tiles instead of solid colour blocks, no lime or green glows. Colours only. */
+.ob-rail { background:
+    radial-gradient(520px 380px at 10% 95%, rgba(37, 99, 235, .30), transparent 70%),
+    radial-gradient(420px 300px at 95% 5%, rgba(110, 168, 254, .10), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    #0B0F15; }
+.auth-brand { background:
+    radial-gradient(640px 420px at 12% 88%, rgba(37, 99, 235, .30), transparent 70%),
+    radial-gradient(520px 360px at 92% 8%, rgba(110, 168, 254, .10), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    #0B0F15; }
+.ab-bg .o2 { background: rgba(110, 168, 254, .14); }
+.ob-rail-h em, .ab-now em { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: #6EA8FE; }
+.ob-track b { background: #2563EB; }
+.ad-track b { background: #2563EB; }
+.ab-ring.r2 i { background: #6EA8FE; box-shadow: 0 0 12px #6EA8FE; }
+.ab-badge { box-shadow: 0 12px 34px rgba(37, 99, 235, .22); }
+.ab-demo.end { border-color: rgba(16, 185, 129, .30); }
+.ad-ln.ok .k, .ad-ln.ok .t { color: #6EE7B7; }
+.ob-mini b { background: var(--primary); }
+
+/* intro tiles: soft tint, coloured icon, dark text */
+.ob-feature { box-shadow: none; border: 1px solid var(--line); }
+.ob-feature:nth-child(1) { background: var(--info-soft); border-color: var(--info-line); color: var(--text-1); }
+.ob-feature:nth-child(2) { background: var(--ok-soft); border-color: var(--ok-line); color: var(--text-1); }
+.ob-feature:nth-child(3) { background: var(--warn-soft); border-color: var(--warn-line); color: var(--text-1); }
+.ob-feature span { color: var(--text-2); opacity: 1; }
+.ob-feature .ic, .ob-feature:nth-child(1) .ic { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.ob-feature:nth-child(1) .ic { color: var(--info-text); }
+.ob-feature:nth-child(2) .ic { color: var(--ok-text); }
+.ob-feature:nth-child(3) .ic { color: var(--warn-text); }
+
+/* choice cards: soft blue selection in both themes */
+.choice.sel .ic { background: var(--primary); color: #fff; }
+.choice .rec { background: var(--ok-soft); color: var(--ok-text); border: 1px solid var(--ok-line); }
+:root[data-theme="dark"] .choice.sel, :root[data-theme="dark"] .choice.sel:hover { background: #15233F; border-color: #2F68ED; }
+:root[data-theme="dark"] .choice.sel b { color: var(--text-1); }
+:root[data-theme="dark"] .choice.sel span { color: var(--text-2); }
+:root[data-theme="dark"] .choice.sel .rec { color: var(--ok-text); }
+.deploy-hero { box-shadow: inset 3px 0 0 var(--primary), var(--e1); }
