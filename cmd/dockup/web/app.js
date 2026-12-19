@@ -184,6 +184,20 @@ function mascot(mood, ic, cls) {
   if (ic) wrap.append(h('span', { class: 'dh-chip' }, icon(ic)));
   return wrap;
 }
+// A project's own logo, set in Configure. projIcon draws it, or the fallback
+// (Dockhand or an icon) when there is none or the picture fails to load.
+function projLogoUrl(p) {
+  return p && p.id && /^[0-9a-f]{12}$/.test(p.logo || '') ? '/api/projects/' + encodeURIComponent(p.id) + '/logo?v=' + p.logo : null;
+}
+function projIcon(p, cls, fallback) {
+  const u = projLogoUrl(p);
+  if (!u) return fallback ? fallback() : null;
+  const img = h('img', { src: u, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  const wrap = h('span', { class: 'proj-logo' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' }, img);
+  img.addEventListener('error', () => { const fb = fallback ? fallback() : null; if (fb) wrap.replaceWith(fb); else wrap.remove(); }, { once: true });
+  return wrap;
+}
+const logoOf = (id) => { const p = summary && summary.projects.find((x) => x.id === id); return p && p.logo ? p : null; };
 const DH_MOOD = { alert: 'worried', x: 'worried', lock: 'calm', shield: 'calm', history: 'sleepy', terminal: 'sleepy', list: 'sleepy', columns: 'sleepy', check: 'happy' };
 const wordmark = (cls) => h('span', { class: 'wordmark' + (cls ? ' ' + cls : '') }, 'dock', h('span', {}, 'up'));
 
@@ -227,10 +241,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 // =====================================================================
 class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 async function api(method, path, body) {
+  const raw = body instanceof Blob; // a file is sent as it is (project logos)
   const r = await fetch(path, {
     method, credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-Dockup': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { 'X-Dockup': '1', ...(body !== undefined ? { 'Content-Type': raw ? (body.type || 'application/octet-stream') : 'application/json' } : {}) },
+    body: body !== undefined ? (raw ? body : JSON.stringify(body)) : undefined,
   });
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json().catch(() => null) : await r.text();
@@ -941,7 +956,7 @@ const NAV = [
   { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects,
     subs: () => [{ href: '#/projects', label: 'All projects', icon: 'list' }]
       .concat((summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map((p) => ({
-        href: '#/projects/' + p.id, prefix: true, label: p.name,
+        href: '#/projects/' + p.id, prefix: true, label: p.name, logo: projLogoUrl(p) ? p : null,
         dot: p.running ? 'run pulse' : p.last ? (p.last.status === 'success' ? 'ok' : p.last.status === 'failed' ? 'bad' : '') : '' })))
       .concat(can('admin') ? [{ href: '#/projects/new', label: 'New project', icon: 'plus' }] : []) },
   { id: 'builds', href: '#/builds', icon: 'terminal', label: 'Builds & Logs',
@@ -1159,7 +1174,8 @@ function syncNav(active) {
     const ui = group._ui;
     syncKids(ui.row, [link('r:' + n.id, n, mod, own), ui.chev]);
     syncKids(ui.subIn, subs.map((x) => link('s:' + n.id + ':' + x.href, x, x === best,
-      x.dot !== undefined ? ['d' + x.dot, () => h('span', { class: 'dot sm ' + x.dot })] : x.icon ? ['i' + x.icon, () => icon(x.icon)] : ['d', () => h('span', { class: 'dot sm' })], true)));
+      x.logo ? ['l' + x.logo.logo + (x.dot || ''), () => h('span', { class: 'nav-logo' }, projIcon(x.logo, 'xs'), h('span', { class: 'dot sm ' + (x.dot || '') }))]
+        : x.dot !== undefined ? ['d' + x.dot, () => h('span', { class: 'dot sm ' + x.dot })] : x.icon ? ['i' + x.icon, () => icon(x.icon)] : ['d', () => h('span', { class: 'dot sm' })], true)));
     group.classList.toggle('cur', mod);
     ui.chev.setAttribute('aria-expanded', open ? 'true' : 'false');
     ui.chev.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + n.label);
@@ -1233,7 +1249,7 @@ function openPalette() {
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
     for (const p of (summary ? summary.projects : [])) {
-      out.push({ g: 'Projects', label: p.name, sub: p.server, icon: 'folder', run: () => go('#/projects/' + p.id) });
+      out.push({ g: 'Projects', label: p.name, sub: p.server, icon: 'folder', lead: projLogoUrl(p) ? () => projIcon(p, 'xs', () => icon('folder')) : null, run: () => go('#/projects/' + p.id) });
       if (can('operator') && !p.disabled) out.push({ g: 'Deploy', label: 'Deploy ' + p.name + (p.server ? ' to ' + p.server : ''), icon: 'rocket', run: () => deployFlow(p) });
     }
     for (const b of (summary ? summary.recent : [])) out.push({ g: 'Recent builds', label: (b.project || '?') + ' #' + b.number + ' (' + b.status + ')', icon: 'terminal', run: () => go('#/builds/' + b.id) });
@@ -1254,7 +1270,7 @@ function openPalette() {
     items.forEach((it, i) => {
       if (it.g !== g) { g = it.g; res.append(h('div', { class: 'grp-t' }, g)); }
       const el = h('div', { class: 'it' + (i === sel ? ' sel' : ''), onmousemove: () => { if (sel !== i) { sel = i; draw(); } }, onclick: () => { close(); it.run(); } },
-        icon(it.icon), h('span', { class: 'ellip' }, it.label), it.sub ? h('span', { class: 'faint m' }, it.sub) : null, h('span', { class: 'r' }, i === sel ? '↵' : ''));
+        it.lead ? it.lead() : icon(it.icon), h('span', { class: 'ellip' }, it.label), it.sub ? h('span', { class: 'faint m' }, it.sub) : null, h('span', { class: 'r' }, i === sel ? '↵' : ''));
       res.append(el);
       if (i === sel) setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 0);
     });
@@ -1621,7 +1637,7 @@ function projectCard(p) {
   } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
   const mood = { run: 'busy', ok: 'happy', bad: 'worried', off: 'sleepy' }[state] || 'calm';
   return h('div', { class: 'pc pc-' + state },
-    h('div', { class: 'pc-top' }, mascot(mood, null, 'pc-dh'),
+    h('div', { class: 'pc-top' }, projIcon(p, 'pc-logo', () => mascot(mood, null, 'pc-dh')),
       h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
       p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
       h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
@@ -1861,7 +1877,7 @@ async function pageProject(id, tab) {
       h('button', { class: 'btn danger', type: 'button', onclick: () => deployFlow(p, 'down') }, icon('stop'), 'Down'));
   }
   if (can('admin')) actions.push(h('a', { class: 'btn', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Configure'));
-  main.append(pageHeader([{ label: 'projects', href: '#/projects' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), p.name, {
+  main.append(pageHeader([{ label: 'projects', href: '#/projects' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), [projIcon(p, 'ph-logo'), p.name], {
     badge: [sv ? h('span', { class: 'tag' }, sv.name) : null, p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : h('span', { class: 'badge ok' }, 'enabled')],
     meta: h('div', {}, h('div', { class: 'meta' },
       h('span', {}, icon(p.source.kind === 'git' ? 'git' : 'folder'), h('b', {}, src)),
@@ -2129,7 +2145,7 @@ async function pageBuilds() {
       h('thead', {}, h('tr', {}, h('th', {}, ''), showP ? h('th', {}, 'Project') : null, h('th', {}, 'Build'), h('th', {}, 'Action'), showSt ? h('th', {}, 'Status') : null,
         h('th', {}, 'Trigger'), showS ? h('th', {}, 'Server') : null, h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, buildsGroup === 'day' ? 'Time' : 'Queued'))),
       h('tbody', {}, list.map((b) => h('tr', { class: 'bg-row', onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
-        h('td', { class: 'c' }, dot(b.status)), showP ? h('td', {}, h('a', { class: 'cell-title', href: '#/projects/' + b.projectId }, b.project || '?')) : null,
+        h('td', { class: 'c' }, dot(b.status)), showP ? h('td', {}, h('a', { class: 'cell-title with-logo', href: '#/projects/' + b.projectId }, logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, b.project || '?')) : null,
         h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
         h('td', { class: 'm' }, b.action), showSt ? h('td', {}, badge(b.status)) : null,
         h('td', {}, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
@@ -2528,6 +2544,29 @@ function preCheck(servers, creds, gh) {
       h('a', { class: 'btn sm ghost', href: '#/welcome/project' }, icon('play'), 'Guided setup')));
 }
 
+// A picked logo: an SVG is sent as drawn; any other picture is fitted into a
+// 256 px square PNG with a clear background, which also drops its metadata.
+async function prepLogo(file) {
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+    if (file.size > 512 * 1024) throw new Error('The SVG is larger than 512 KB');
+    return new Blob([await file.text()], { type: 'image/svg+xml' });
+  }
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw new Error('Use a PNG, JPEG, GIF, WebP or SVG file');
+  if (file.size > 10 * 1024 * 1024) throw new Error('The picture is larger than 10 MB');
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch (e) { throw new Error('This picture could not be read'); }
+  const S = 256, k = Math.min(S / bmp.width, S / bmp.height);
+  const w = Math.max(1, Math.round(bmp.width * k)), ht = Math.max(1, Math.round(bmp.height * k));
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, (S - w) / 2, (S - ht) / 2, w, ht);
+  if (bmp.close) bmp.close();
+  const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('This picture could not be converted');
+  return blob;
+}
+const blobDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not preview the logo')); r.readAsDataURL(blob); });
+
 async function pageEdit(id) {
   const main = shell('projects');
   if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Only admins can change projects, because hooks and compose files run with full privileges.')); return; }
@@ -2551,7 +2590,8 @@ async function pageEdit(id) {
   let envRaw = false;
   const initial = JSON.stringify(f);
   let dirty = false;
-  const isDirty = () => JSON.stringify(f) !== initial || envRows !== null;
+  let logoNew = null; // project icon change, applied on save: { blob, url } | 'remove' | null
+  const isDirty = () => JSON.stringify(f) !== initial || envRows !== null || logoNew !== null;
   const bindings = [];
   let updNav = () => {};
   const markDirty = () => { dirty = isDirty(); savebar.classList.toggle('hidden', !dirty && !isNew); updNav(); queueDraft(); };
@@ -2664,9 +2704,31 @@ async function pageEdit(id) {
   };
   drawServers();
   const folderInp = inp('folder', { list: 'dockup-folders', placeholder: 'e.g. Core Services (optional)' });
+  // project icon: a logo of your own, or Dockhand when there is none
+  const logoSlot = h('div', { class: 'logo-pick' });
+  const logoFile = h('input', { type: 'file', class: 'hidden', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg', 'aria-label': 'Logo file',
+    onchange: async (e) => {
+      const file = e.target.files[0]; e.target.value = '';
+      if (!file) return;
+      try { const blob = await prepLogo(file); setLogo({ blob, url: await blobDataUrl(blob) }); } catch (err) { toast(err.message, 'bad'); }
+    } });
+  const setLogo = (v) => { logoNew = v; markDirty(); drawLogo(); };
+  const drawLogo = () => {
+    const cur = logoNew === 'remove' ? null : logoNew ? logoNew.url : projLogoUrl(p);
+    const tile = cur ? h('span', { class: 'proj-logo lg' }, h('img', { src: cur, alt: 'Project logo' })) : mascot('happy', null, 'logo-dh');
+    clear(logoSlot).append(tile, h('div', { class: 'logo-pick-b' },
+      h('div', { class: 'flex wrap' },
+        h('button', { type: 'button', class: 'btn sm', onclick: () => logoFile.click() }, icon('image'), cur ? 'Replace logo' : 'Upload logo'),
+        cur ? h('button', { type: 'button', class: 'btn sm ghost', onclick: () => setLogo(p && p.logo ? 'remove' : null) }, icon('trash'), 'Remove') : null,
+        logoNew ? h('button', { type: 'button', class: 'btn sm ghost', onclick: () => setLogo(null) }, 'Undo') : null),
+      h('span', { class: 'hint' }, logoNew ? (logoNew === 'remove' ? 'Dockhand comes back when you save.' : 'Uploaded when you ' + (isNew ? 'create the project' : 'save') + '.')
+        : 'PNG, JPEG, GIF, WebP or SVG. Pictures are fitted into a 256 px square. Without a logo, Dockhand is shown.')));
+  };
+  drawLogo();
   const general = section('general', 'General', 'Project identity and the server that runs it.',
     h('div', { class: 'fgrid' }, h('label', { class: 'f' }, req('Project name'), inp('name', { required: true, maxlength: '80', placeholder: 'payments-api' })),
       h('label', { class: 'f' }, 'Folder', folderInp, h('datalist', { id: 'dockup-folders' }, folders.map((x) => h('option', { value: x })))),
+      h('div', { class: 'f full' }, h('span', {}, 'Project icon ', h('span', { class: 'hint' }, '(optional)')), logoSlot, logoFile),
       h('label', { class: 'f full' }, h('span', {}, 'Description ', h('span', { class: 'hint' }, '(optional)')), inp('desc', { tag: 'textarea', maxlength: '500', rows: '2', style: { minHeight: '52px', fontFamily: 'var(--font)' } })),
       h('div', { class: 'f full' }, h('span', {}, req('Target server')), serverPick, h('span', { class: 'hint' }, 'Builds run on this server. A server needs to be online with Docker for the deploy to start.'))));
 
@@ -3136,6 +3198,13 @@ async function pageEdit(id) {
     saveBtn.disabled = true;
     try {
       const saved = await api(isNew ? 'POST' : 'PUT', isNew ? '/api/projects' : '/api/projects/' + p.id, body);
+      if (logoNew) {
+        try {
+          if (logoNew === 'remove') await api('DELETE', '/api/projects/' + saved.id + '/logo');
+          else await api('PUT', '/api/projects/' + saved.id + '/logo', logoNew.blob);
+          logoNew = null;
+        } catch (e) { toast('The project was saved, but the logo was not: ' + e.message, 'warn', { ms: 8000 }); }
+      }
       if (isNew) { draftStop = true; clearTimeout(draftTimer); await draftChain.catch(() => {}); if (draftId) await api('DELETE', '/api/drafts/' + draftId + '?quiet=1').catch(() => {}); draftId = null; }
       dirty = false; leaveGuard = null; toast(isNew ? 'Project created' : 'Changes saved');
       go('#/projects/' + saved.id);

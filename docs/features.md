@@ -4,6 +4,7 @@
 |---|---|
 | Jobs | **Projects**: a compose stack on one server, from a path **or** git repo/branch/compose-file |
 | Views | **Sections** on the Projects page: Active, Every few months and Rarely updated to start, filled by last deploy; rename, add, reorder, collapse, drag cards between them; shown as rows or a board of columns, with card width and size you choose |
+| Project icons | Upload a logo per project in Configure (PNG, JPEG, GIF, WebP or SVG); shown on cards, the project page, the side panel, search and builds; Dockhand when none is set |
 | Console output | Live streaming logs (SSE), downloadable, secrets masked |
 | Build history, retention | Numbered builds, per-project retention, status sparkline |
 | Parameterised builds | Declared parameters with defaults/choices, exported as env for compose interpolation |

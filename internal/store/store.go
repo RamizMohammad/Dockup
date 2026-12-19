@@ -247,6 +247,10 @@ type Project struct {
 	// Section is the Projects page section the project was moved to. Empty
 	// lets the section whose Auto rule fits its last deploy hold it.
 	Section string `json:"section,omitempty"`
+	// Logo is the version (content hash) of the project's own icon, stored
+	// beside state.json under logos/; empty shows the default icon.
+	Logo     string `json:"logo,omitempty"`
+	LogoType string `json:"logoType,omitempty"` // image/png, image/jpeg, image/gif, image/webp or image/svg+xml
 }
 
 // Section groups projects on the Projects page. Auto places every project
@@ -452,8 +456,10 @@ type Store struct {
 }
 
 func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o750); err != nil {
-		return nil, err
+	for _, sub := range []string{"logs", "logos"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o750); err != nil {
+			return nil, err
+		}
 	}
 	s := &Store{dir: dir, save: make(chan struct{}, 1)}
 	s.st.NextNum = map[string]int{}
@@ -574,6 +580,12 @@ func (s *Store) LogPath(buildID string) string {
 		buildID = "invalid"
 	}
 	return filepath.Join(s.dir, "logs", buildID+".log")
+}
+
+// LogoPath returns where a project's logo is kept. The file is named by a
+// hash of the project ID, so no ID (old formats included) can escape logos/.
+func (s *Store) LogoPath(projectID string) string {
+	return filepath.Join(s.dir, "logos", Hash("logo:" + projectID)[:32])
 }
 
 // ValidID reports whether v looks like an ID produced by NewID.

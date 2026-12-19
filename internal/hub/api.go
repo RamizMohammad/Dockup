@@ -73,6 +73,9 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/projects/{id}/env", h.auth("admin", h.getEnv))
 	m.HandleFunc("POST /api/projects/{id}/builds", h.auth("operator", h.triggerBuild))
 	m.HandleFunc("PUT /api/projects/{id}/section", h.auth("operator", h.setProjectSection))
+	m.HandleFunc("GET /api/projects/{id}/logo", h.auth("viewer", h.getLogo))
+	m.HandleFunc("PUT /api/projects/{id}/logo", h.auth("admin", h.putLogo))
+	m.HandleFunc("DELETE /api/projects/{id}/logo", h.auth("admin", h.deleteLogo))
 	m.HandleFunc("GET /api/drafts", h.auth("admin", h.listDrafts))
 	m.HandleFunc("GET /api/drafts/{id}", h.auth("admin", h.getDraft))
 	m.HandleFunc("PUT /api/drafts/{id}", h.auth("admin", h.saveDraft))
@@ -334,7 +337,8 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				trig = "hook"
 			}
 			m := map[string]any{"id": p.ID, "name": p.Name, "folder": p.Folder, "serverId": p.ServerID, "kind": p.Source.Kind,
-				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache}
+				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache,
+				"logo": p.Logo}
 			m["section"], m["pinned"] = placeProject(s, p, active, time.Now())
 			m["active"] = active
 			if sv != nil {
@@ -1112,6 +1116,7 @@ func (h *Hub) deleteProject(w http.ResponseWriter, r *http.Request, u *store.Use
 		fail(w, 404, "not found")
 		return
 	}
+	os.Remove(h.db.LogoPath(id))
 	for _, d := range drop {
 		os.Remove(h.db.LogPath(d))
 	}

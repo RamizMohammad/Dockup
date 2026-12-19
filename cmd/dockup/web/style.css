@@ -2300,3 +2300,26 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .dh-mascot.srv-dh .dh-chip svg.i { width: 10px; height: 10px; }
 .srv-card.off .srv-dh { opacity: 1; }
 @media (max-width: 600px) { .dh-mascot.pc-dh { display: none; } .dh-mascot.cap-dh { width: 28px; height: 28px; } .dh-mascot.srv-dh { width: 32px; height: 32px; } }
+
+/* Project logos: a project's own icon in place of Dockhand. The picture sits
+   on a white tile with a hairline, so dark and light logos both read. */
+.proj-logo { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; overflow: hidden;
+  background: #FFFFFF; box-shadow: inset 0 0 0 1px var(--line); vertical-align: middle; }
+.proj-logo img { width: 100%; height: 100%; object-fit: contain; display: block; padding: 2px; box-sizing: border-box; }
+.proj-logo.pc-logo { margin: -2px 0; }
+.proj-logo.ph-logo { width: 36px; height: 36px; border-radius: 10px; }
+.proj-logo.xs { width: 18px; height: 18px; border-radius: 5px; }
+.proj-logo.xs img { padding: 1px; }
+.proj-logo.lg { width: 64px; height: 64px; border-radius: 14px; }
+.proj-logo.lg img { padding: 4px; }
+.nav-logo { position: relative; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; }
+.nav-logo .dot { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--panel); }
+.nav-logo .proj-logo + .dot:not(.ok):not(.bad):not(.run) { display: none; }
+.nav-logo .dot:only-child { position: static; box-shadow: none; }
+.cell-title.with-logo { display: inline-flex; align-items: center; gap: 7px; }
+.palette .it .proj-logo.xs { width: 16px; height: 16px; }
+.logo-pick { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-lg); background: var(--panel-2); }
+.logo-pick .logo-pick-b { display: grid; gap: 6px; min-width: 0; }
+.dh-mascot.logo-dh { width: 64px; height: 64px; }
+@media (max-width: 600px) { .proj-logo.pc-logo { display: none; } .proj-logo.ph-logo { width: 30px; height: 30px; } .logo-pick { flex-wrap: wrap; } }
+@media print { .proj-logo { box-shadow: none; } }
