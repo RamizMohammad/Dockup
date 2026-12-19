@@ -49,10 +49,10 @@ svg.i.lg { width: 18px; height: 18px; }
 .logo-mark svg, .logo-badge svg { width: 100%; height: 100%; display: block; }
 .logo-mark.big { width: 44px; height: 44px; animation: pulse 1.4s ease-in-out infinite; }
 .logo-badge { width: 64px; height: 64px; display: block; flex: none; border-radius: 50%; }
-.logo-badge.xl { width: 76px; height: 76px; box-shadow: 0 10px 30px color-mix(in srgb, #B4F02C 22%, transparent); }
-:root[data-theme="dark"] .logo-badge .o, .auth-brand .logo-badge .o { fill: #B4F02C; }
+.logo-badge.xl { width: 76px; height: 76px; box-shadow: 0 10px 30px color-mix(in srgb, #2563EB 22%, transparent); }
+:root[data-theme="dark"] .logo-badge .o, .auth-brand .logo-badge .o { fill: #2563EB; }
 .wordmark { font: 700 15px/1 var(--font); letter-spacing: -.025em; color: var(--fg-strong); }
-.wordmark span { color: #B4F02C; }
+.wordmark span { color: #2563EB; }
 :root[data-theme="light"] .wordmark span { color: #2563EB; }
 .wordmark.lg { font-size: 26px; }
 
@@ -1428,7 +1428,7 @@ a.ri-main:hover { text-decoration: none; }
 .ab-logo { display: flex; align-items: center; gap: 9px; }
 .ab-logo .logo-mark { width: 30px; height: 30px; }
 .ab-logo .wordmark { font-size: 19px; color: var(--ab-fg); }
-.ab-logo .wordmark span { color: #B4F02C; }
+.ab-logo .wordmark span { color: #2563EB; }
 .ab-ver { font: 11px var(--mono); color: var(--ab-muted); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ab-line); background: rgba(255, 255, 255, .04); }
 .ab-host { font: 12px var(--mono); color: var(--ab-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ab-hero { margin: auto 0; max-width: 600px; display: grid; gap: 16px; }
@@ -1617,9 +1617,9 @@ a.ri-main:hover { text-decoration: none; }
 .top .right { gap: 8px; }
 .top .brand { gap: 9px; }
 .top .brand .logo-mark { width: 28px; height: 28px; transition: transform .25s var(--ease), box-shadow .25s; }
-.top .brand:hover .logo-mark { transform: rotate(-6deg) scale(1.06); box-shadow: 0 6px 16px color-mix(in srgb, #B4F02C 30%, transparent); }
+.top .brand:hover .logo-mark { transform: rotate(-6deg) scale(1.06); box-shadow: 0 6px 16px color-mix(in srgb, #2563EB 30%, transparent); }
 .top .brand .wordmark { font-size: 17px; }
-:root[data-theme="dark"] .top .brand .wordmark span { color: #B4F02C; }
+:root[data-theme="dark"] .top .brand .wordmark span { color: #2563EB; }
 .top .vsep { height: 20px; }
 .instance { gap: 8px; padding: 4px 6px 4px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel-2); min-width: 0; }
 .instance .live-dot { --ping: color-mix(in srgb, var(--c-ok) 60%, transparent); width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--c-ok); animation: ping 2.4s ease-out infinite; }
@@ -2035,7 +2035,7 @@ select.dd-native { display: none !important; }
   --sel-bar: #3B82F6;
   --console: #070A0F; --overlay: rgba(0, 0, 0, .6);
 }
-:root[data-theme="light"] .wordmark span { color: #4D7C0F; }
+:root[data-theme="light"] .wordmark span { color: #2563EB; }
 :root[data-theme="dark"] .ed-step.on.req .ed-step-t span, :root[data-theme="dark"] .ed-step.on.danger .ed-step-t b { color: #B91C1C; }
 
 /* build log console (dark in both themes) */

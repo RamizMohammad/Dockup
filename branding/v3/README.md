@@ -1,6 +1,6 @@
 # Dockup asset pack v3 (final palette)
 
-Logo identity unchanged (Dockhand). Colours moved to the final palette: jacket and glows in primary blue `#2563EB`, ink `#101828`, night `#0B0F15`. Lime `#B4F02C` stays only in the logo (hard hat, "up" on dark); on light backgrounds "up" is deep lime `#4D7C0F`.
+Logo: Dockhand in primary blue. His hard hat, the "up" in the wordmark and the outer ring on dark are primary blue `#2563EB`; his jacket is lime `#B4F02C` with blue vest stripes, so lime stays only as a small accent in the mascot. Ink `#101828`, night `#0B0F15`, badge field `#EFF4FF`.
 
 All text in the SVGs is outlined, so no fonts are needed to render them.
 
