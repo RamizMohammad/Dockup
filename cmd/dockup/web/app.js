@@ -1901,7 +1901,7 @@ async function pageProject(id, tab) {
     actions: actions }));
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
   const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
-    ['config', 'Configuration', 'box']];
+    ['config', 'Configuration', 'box'], ['balancer', 'Load balancer', 'loadbalancer']];
   if (can('admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null))));
@@ -1911,6 +1911,7 @@ async function pageProject(id, tab) {
   else if (tab === 'history') main.append(buildControl(p, real));
   else if (tab === 'config') main.append(projectConfig(p));
   else if (tab === 'webhook') main.append(webhookPanel(p));
+  else if (tab === 'balancer') main.append(balancerPanel(p));
   every(5000, async () => {
     try {
       const nb = await api('GET', '/api/builds?project=' + id + '&limit=200');
@@ -1978,8 +1979,7 @@ function projectConfig(p) {
         row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
         row('Profiles', p.profiles || 'none', true), row('Build options', [p.pull ? 'pull images' : null, p.noCache ? 'no cache' : null].filter(Boolean).join(' · ') || 'default')], 'env'),
       card('shield', 'Checks & hooks', [row('Health check', p.healthUrl || 'off', true), row('Health timeout', p.healthUrl ? (p.healthSecs || 60) + 's' : '–'),
-        row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true),
-        row('Autoscale', scaleText(p))], 'steps'),
+        row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
       card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
@@ -2510,12 +2510,73 @@ function projectInput(p) {
     alerts: (p.alerts || []).map(alertInputOf),
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}) };
 }
-// scaleText is the autoscaler line on the project page
-function scaleText(p) {
-  const c = p.scale || {}, s = p.scaleStatus;
-  if (!c.enabled) return 'off';
-  if (!s) return c.service + ', up to ' + (c.max || 3) + ' copies on port ' + c.publish + ' (starts on the next deploy)';
-  return s.running + ' of ' + s.max + ' ' + c.service + ' copies · CPU ' + Math.round(s.cpu) + '% · port ' + s.publish + (s.event ? ' · ' + s.event : '');
+// balancerPanel is the project's Load balancer tab: what the autoscaler on
+// the server last saw, and (for admins) its settings.
+function balancerPanel(p) {
+  const c = Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {});
+  const statusBody = h('div', { class: 'card-b' });
+  const drawStatus = (q) => {
+    const s = q.scaleStatus, on = q.scale && q.scale.enabled;
+    clear(statusBody);
+    if (!on) {
+      statusBody.append(emptyState('loadbalancer', 'The load balancer is off', 'Turn it on to run one service as 1 to 3 copies behind a small load balancer on this project’s server.'));
+      return;
+    }
+    const max = s ? s.max : (q.scale.max || 3), running = s ? s.running : 0;
+    const copies = h('div', { class: 'lb-copies' });
+    for (let i = 1; i <= max; i++) copies.append(h('div', { class: 'lb-copy' + (s && i <= running ? ' on' : '') }, icon('box'), h('b', {}, q.scale.service + ' #' + i), h('span', {}, s ? (i <= running ? 'serving' : 'stopped, ready') : 'waiting')));
+    const dl = h('dl', { class: 'cfg-dl' },
+      h('dt', {}, 'Copies running'), h('dd', {}, s ? running + ' of ' + max : '–'),
+      h('dt', {}, 'Average CPU'), h('dd', {}, s ? Math.round(s.cpu) + '%' : '–'),
+      h('dt', {}, 'Traffic'), h('dd', { class: 'mono' }, ':' + q.scale.publish + ' → ' + q.scale.service + ':' + q.scale.port),
+      h('dt', {}, 'Last change'), h('dd', {}, s && s.event ? s.event + ' (' + ago(s.eventAt) + ')' : 'none yet'),
+      h('dt', {}, 'Last reading'), h('dd', {}, s ? ago(s.seen) : 'starts on the next deploy'));
+    statusBody.append(copies, dl);
+  };
+  drawStatus(p);
+  every(10000, async () => { try { drawStatus(await api('GET', '/api/projects/' + p.id)); } catch (e) { /* ignore */ } });
+  const status = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('loadbalancer'), 'Load balancer'),
+    h('div', { class: 'sub' }, 'Live from the server, every 10 seconds.')), h('span', { class: 'badge ' + (c.enabled ? 'ok' : 'mute') }, c.enabled ? 'on' : 'off')), statusBody);
+
+  const rules = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('autoscale'), 'How it scales'), h('div', { class: 'sub' }, 'Preview: one server, one service, up to 3 copies.'))),
+    h('div', { class: 'card-b stack' }, h('ul', { class: 'lb-rules' },
+      h('li', {}, 'Each deploy creates every copy and keeps one running. The rest wait, stopped and ready.'),
+      h('li', {}, 'A copy starts when average CPU stays above ', h('b', {}, c.cpuUp + '%'), ' for 30 seconds.'),
+      h('li', {}, 'A copy stops after 5 minutes below ', h('b', {}, c.cpuDown + '%'), ', newest first.'),
+      h('li', {}, 'One change at a time, with at least a minute between changes.'),
+      h('li', {}, 'Copies must be interchangeable: keep sessions and uploads in a database, Redis or a shared volume.'))));
+
+  if (!can('admin')) return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, status, rules);
+
+  const f = Object.assign({}, c);
+  const num = (k, attrs) => { const el = h('input', Object.assign({ class: 'inp', type: 'number', value: f[k] || '' }, attrs)); el.addEventListener('input', () => { f[k] = parseInt(el.value, 10) || 0; }); return el; };
+  const svc = h('input', { class: 'inp mono', value: f.service, placeholder: 'web', spellcheck: 'false' });
+  svc.addEventListener('input', () => { f.service = svc.value; });
+  const onBox = h('input', { type: 'checkbox', checked: f.enabled });
+  const fields = h('div', { class: 'fgrid' },
+    h('label', { class: 'f' }, 'Service to scale', svc, h('span', { class: 'hint' }, 'The compose service name. It must not set container_name or publish a host port: remove its ports: line (expose: is fine), the load balancer publishes the port instead.')),
+    h('label', { class: 'f' }, 'Port inside the container', num('port', { min: '1', max: '65535', placeholder: '3000' })),
+    h('label', { class: 'f' }, 'Load balancer port on the server', num('publish', { min: '1', max: '65535', placeholder: '8080' }), h('span', { class: 'hint' }, 'Point your domain or reverse proxy here.')),
+    h('label', { class: 'f' }, 'Most copies', num('max', { min: '2', max: '3', placeholder: '3' })),
+    h('label', { class: 'f' }, 'Add a copy above CPU %', num('cpuUp', { min: '1', max: '400', placeholder: '70' }), h('span', { class: 'hint' }, 'Average per copy, 100 = one full core.')),
+    h('label', { class: 'f' }, 'Remove a copy below CPU %', num('cpuDown', { min: '1', max: '399', placeholder: '20' })));
+  const showFields = () => { fields.style.display = f.enabled ? '' : 'none'; };
+  onBox.addEventListener('change', () => { f.enabled = onBox.checked; showFields(); });
+  showFields();
+  const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    save.disabled = true;
+    try {
+      const full = await api('GET', '/api/projects/' + p.id);
+      await api('PUT', '/api/projects/' + p.id, Object.assign(projectInput(full), { scale: f }));
+      toast(f.enabled ? 'Saved. Deploy to start the load balancer.' : 'Saved. The next deploy removes the load balancer.');
+      route();
+    } catch (e) { fail(e); save.disabled = false; }
+  } }, icon('check'), 'Save');
+  const settings = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('sliders'), 'Settings'), h('div', { class: 'sub' }, 'Changes apply on the next deploy.'))),
+    h('div', { class: 'card-b stack' },
+      h('label', { class: 'check' }, onBox, h('div', {}, h('b', {}, 'Run one service as 1 to 3 copies behind a load balancer'), h('span', { class: 'hint' }, 'Off by default. Works on the project’s own server only.'))),
+      fields, h('div', {}, save)));
+  return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, h('div', { class: 'stack' }, status, rules), settings);
 }
 function parseEnv(text) {
   const out = [];
@@ -2926,16 +2987,7 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://web:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400. Use the service or container name with its container port (http://web:3000/health), or 127.0.0.1 with the port it publishes on the server. Dockup joins the stack network for the check when it runs in Docker.')),
       h('label', { class: 'f' }, 'Health timeout (seconds)', inp('healthSecs', { type: 'number', min: '0', max: '3600', placeholder: '60' }))),
     h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'),
-      h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))),
-    h('div', { class: 'ed-subh' }, 'Load balancing & autoscale (preview)'),
-    chk('scale.enabled', 'Run one service as 1 to 3 copies behind a load balancer', 'Adds a copy when its average CPU stays high and removes one after 5 quiet minutes. Works on the project’s own server only.'),
-    h('div', { class: 'fgrid' },
-      h('label', { class: 'f' }, 'Service to scale', inp('scale.service', { mono: true, placeholder: 'web' }), h('span', { class: 'hint' }, 'The compose service name. It must not set container_name or publish a host port: remove its ports: line (expose: is fine), the load balancer publishes the port instead.')),
-      h('label', { class: 'f' }, 'Port inside the container', inp('scale.port', { type: 'number', min: '1', max: '65535', placeholder: '3000' })),
-      h('label', { class: 'f' }, 'Load balancer port on the server', inp('scale.publish', { type: 'number', min: '1', max: '65535', placeholder: '8080' }), h('span', { class: 'hint' }, 'Point your domain or reverse proxy here.')),
-      h('label', { class: 'f' }, 'Most copies', inp('scale.max', { type: 'number', min: '2', max: '3', placeholder: '3' })),
-      h('label', { class: 'f' }, 'Add a copy above CPU %', inp('scale.cpuUp', { type: 'number', min: '1', max: '400', placeholder: '70' }), h('span', { class: 'hint' }, 'Average per copy, 100 = one full core, held for 30 seconds.')),
-      h('label', { class: 'f' }, 'Remove a copy below CPU %', inp('scale.cpuDown', { type: 'number', min: '1', max: '399', placeholder: '20' }))));
+      h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))));
 
   // --- triggers
   const cronPrev = h('div', { class: 'hint' });
@@ -3061,8 +3113,7 @@ async function pageEdit(id) {
       : ((f.source.path || '').trim() || 'No path yet'),
     env: () => [f.envFile ? 'server .env' : null, envRows ? plural(envRows.filter((r) => !r.comment && r.k).length, 'variable') : p && p.hasEnv ? 'encrypted variables' : null,
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
-    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null,
-      f.scale.enabled ? 'autoscale ' + (f.scale.service || '?') + ' up to ' + (f.scale.max || 3) : null].filter(Boolean).join(' · '),
+    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : ''),
     alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',

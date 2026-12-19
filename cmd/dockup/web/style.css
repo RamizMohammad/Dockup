@@ -2390,3 +2390,12 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
   border-top-color: var(--run); border-right-color: var(--run); animation: spin .9s linear infinite; }
 .dot.sm.run.pulse { width: 8px; height: 8px; }
 @media (prefers-reduced-motion: reduce) { .dot.run.pulse { animation: none; border-color: var(--run); } }
+
+/* Load balancer tab: one tile per copy of the scaled service */
+.lb-copies { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.lb-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border: 1px dashed var(--line-2); border-radius: var(--r); color: var(--muted); text-align: center; }
+.lb-copy b { font-weight: 600; font-size: 12.5px; }
+.lb-copy span { font-size: 11.5px; }
+.lb-copy.on { border-style: solid; border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--panel)); color: var(--fg-strong); }
+.lb-copy.on svg { color: var(--primary); }
+.lb-rules { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }

@@ -10,7 +10,7 @@ Let one service of a project run as **1 to 3 copies** on its server, with traffi
 
 Dockup deploys a Compose stack on one server, through the hub (its own server) or an agent (the others). The prototype keeps that shape:
 
-- **Per project, per server.** A project opts in under *Build Steps & Lifecycle → Load balancing & autoscale (preview)* and names one compose service, the port it listens on inside its container, and the host port the load balancer should listen on.
+- **Per project, per server.** A project opts in on its own *Load balancer* tab and names one compose service, the port it listens on inside its container, and the host port the load balancer should listen on.
 - **The deploy job carries the setting.** `runner.Job` gains an optional `scale` field. Hubs and agents that do not know it ignore it, and projects without it run exactly as before.
 - **The watcher runs where Docker is.** After a good deploy the runner on that server (hub or agent) starts a small watcher goroutine. Its setting is saved in `<data>/scale/<project>.json`, so it comes back when the hub or agent restarts or updates itself.
 - **The hub shows what it sees.** Agents add the watcher's last reading to their regular ping; the hub reads its own directly. The project page shows, for example, `2 of 3 web copies · CPU 64% · port 8080 · CPU 82%: scaled web up to 2`.
@@ -84,8 +84,7 @@ Copies must be interchangeable. A service that keeps sessions, uploads or caches
 
 ## What the UI shows
 
-- **Project settings:** the opt-in switch and six fields, with the limits above as hints.
-- **Project page, Checks & hooks card:** an *Autoscale* row with running copies, average CPU, port and the last decision.
+- **Load balancer tab on the project page:** a tile per copy (serving or stopped), average CPU, the port, the last decision and when the server last reported, refreshed every 10 seconds; the scaling rules; and, for admins, the opt-in switch and six fields.
 - **Deploy log:** a `scale` stage saying the load balancer is up and how many copies run.
 
 ## Limits of the prototype
@@ -99,6 +98,6 @@ Copies must be interchangeable. A service that keeps sessions, uploads or caches
 ## How to try it
 
 1. In a stack's compose file, take the `ports:` line off the web service (keep the service's port with `expose:` if you like).
-2. In the project, open *Build Steps & Lifecycle*, switch on *Load balancing & autoscale*, and set the service (`web`), its container port (`3000`) and a free host port (`8080`).
+2. In the project, open the *Load balancer* tab, switch it on, and set the service (`web`), its container port (`3000`) and a free host port (`8080`).
 3. Deploy. The log shows a `scale` stage; `docker ps` shows `dockup-lb-<stack>` and three `web` containers, two of them stopped.
-4. Put load on `http://<server>:8080` (for example `hey -z 2m -c 50 http://<server>:8080/`) and watch the *Autoscale* row: a second copy starts after about 30 seconds, a third a minute later, and they stop again 5 quiet minutes after the load ends.
+4. Put load on `http://<server>:8080` (for example `hey -z 2m -c 50 http://<server>:8080/`) and watch the *Load balancer* tab: a second copy starts after about 30 seconds, a third a minute later, and they stop again 5 quiet minutes after the load ends.
