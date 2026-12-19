@@ -50,9 +50,9 @@ func sessionMethodOK(u *store.User, m string) bool {
 	return u.Allows(m)
 }
 
-// touch records activity on session id, so it lasts another idle period.
+// touchSession records activity on session id, so it lasts another idle period.
 // It is written to disk at most once a minute per session.
-func (h *Hub) touch(id string) {
+func (h *Hub) touchSession(id string) {
 	if id == "" {
 		return
 	}

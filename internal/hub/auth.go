@@ -227,7 +227,7 @@ func (h *Hub) auth(min string, fn authed) http.HandlerFunc {
 		// a change made by the person counts as activity; reads do not, so
 		// a page left open and refreshing itself still times out
 		if p.viaCookie && r.Method != "GET" && r.Method != "HEAD" {
-			h.touch(p.sessionID)
+			h.touchSession(p.sessionID)
 		}
 		fn(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, p.sessionID)), &p.user)
 	}
