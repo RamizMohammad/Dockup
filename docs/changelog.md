@@ -1,6 +1,6 @@
 # Changelog
 
-Release notes for each version are in [release-notes/](release-notes/), latest [v4.2](release-notes/v4.2.md). The sections below are the history that used to live in the main README.
+Release notes for each version are in [release-notes/](release-notes/), latest [v5.3](release-notes/v5.3.md). The sections below are the history that used to live in the main README.
 
 ## What's new in v3.7
 

@@ -1,4 +1,4 @@
-![Dockup](https://raw.githubusercontent.com/RamizMohammad/dockup/main/branding/v3/social/github-social-preview.png)
+![Dockup: push-to-deploy for Docker Compose](https://raw.githubusercontent.com/RamizMohammad/dockup/main/branding/v3/social/readme-banner-light.png?v=5.3)
 
 # Dockup
 
@@ -12,7 +12,11 @@ One small image runs as the **hub** (web UI and API) or as an **agent** on other
 - **Live console**: streaming logs folded by pipeline stage (checkout → pull → build → up → health → hooks), with secrets masked
 - **Triggers**: manual, git webhooks (GitHub, Gitea, GitLab), cron schedules, git polling that deploys only when the branch moved
 - **Rollback**: redeploy any earlier successful commit in one click
-- **Agents**: deploy to any Linux host with Docker over a single outbound connection
+- **GitHub App**: create your own app from Dockup; pushes deploy with no per-repo webhook
+- **Load balancing and autoscale (preview)**: run up to N copies of a service behind Caddy, scaled on CPU
+- **Build cache control**: build with or without cache, per project or for one deploy
+- **Agents**: deploy to any Linux host with Docker over a single outbound connection; update them from the hub
+- **Alerts**: Telegram, Discord, Slack, email and webhooks, with keys saved once as credentials
 - **Team access**: local accounts or SSO (GitHub, Google, any OIDC provider); admin, operator and viewer roles; audit log with CSV export
 - **Secrets**: git tokens, SSH keys and inline env encrypted at rest (AES-256-GCM)
 - **Guided first run**: a two-minute setup that checks the host and ships a sample stack
@@ -100,7 +104,7 @@ Names from the earlier DeployHub releases (`DEPLOYHUB_*`) are still accepted.
 ## Tags
 
 - `latest`: newest release
-- `0.3.0`: pinned version
+- `v5.3`: pinned version (see the [release notes](https://github.com/RamizMohammad/dockup/releases))
 
 ## Links
 
