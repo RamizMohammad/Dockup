@@ -301,13 +301,31 @@ function runCleanups() { cleanups.forEach((f) => { try { f(); } catch (e) { /* i
 // =====================================================================
 //  toasts, menus, modals
 // =====================================================================
-function toast(msg, kind) {
-  kind = kind || 'ok';
-  const el = h('div', { class: 'toast ' + kind, role: 'status' },
-    icon(kind === 'ok' ? 'check' : kind === 'bad' ? 'alert' : 'info'), h('div', { class: 'grow' }, msg),
-    h('span', { class: 'x', onclick: () => el.remove() }, icon('x')));
-  $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 4000);
+// Toasts: success, error, warning and info, stacked top right, newest last.
+// They close by themselves (errors stay longer) and pause while hovered or
+// focused; a close button is always there.
+const TOAST_IC = { ok: 'success', bad: 'failed', warn: 'warning', info: 'info' };
+function toast(msg, kind, opts) {
+  kind = { success: 'ok', error: 'bad', warning: 'warn' }[kind] || kind || 'ok';
+  opts = opts || {};
+  const box = $('#toasts'); if (!box) return () => {};
+  const ms = opts.ms !== undefined ? opts.ms : kind === 'bad' ? 8000 : kind === 'warn' ? 6000 : 4000;
+  const x = h('button', { type: 'button', class: 'x', 'aria-label': 'Dismiss' }, icon('x'));
+  const bar = ms ? h('i', { class: 't-bar', style: { animationDuration: ms + 'ms' } }) : null;
+  const el = h('div', { class: 'toast ' + kind, role: kind === 'bad' || kind === 'warn' ? 'alert' : 'status' },
+    h('span', { class: 't-ic' }, icon(TOAST_IC[kind] || 'info')),
+    h('div', { class: 'grow t-body' }, opts.title ? h('b', { class: 't-title' }, opts.title) : null, h('div', { class: 't-msg' }, msg)), x, bar);
+  let left = ms, started = 0, timer = null, paused = true;
+  const remove = () => { clearTimeout(timer); if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+  const run = () => { if (!ms || !paused) return; paused = false; started = Date.now(); timer = setTimeout(remove, left); el.classList.remove('paused'); };
+  const pause = () => { if (!ms || paused) return; paused = true; clearTimeout(timer); left -= Date.now() - started; el.classList.add('paused'); };
+  x.addEventListener('click', remove);
+  el.addEventListener('mouseenter', pause); el.addEventListener('mouseleave', run);
+  el.addEventListener('focusin', pause); el.addEventListener('focusout', run);
+  box.append(el);
+  while (box.children.length > 4) box.firstElementChild.remove();
+  run();
+  return remove;
 }
 const fail = (e) => { if (e && e.status !== 401) toast(e.message || String(e), 'bad'); };
 
@@ -599,13 +617,28 @@ function menu(anchor, items) {
 window.addEventListener('scroll', closeMenu, true);
 window.addEventListener('resize', closeMenu);
 
+const MODAL_TONE = { danger: 'warning', warn: 'warning', info: 'info', ok: 'success' };
 function modal(opts) {
   // opts: title, sub, body (node|array), actions: [{label, kind, run(close) -> bool|Promise}], wide, onclose
   const prev = document.activeElement;
   const ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov && !opts.sticky) close(); } });
   const close = () => { ov.remove(); document.removeEventListener('keydown', esc); if (opts.onclose) opts.onclose(); if (prev && prev.focus) prev.focus(); };
-  const esc = (e) => { if (e.key === 'Escape' && !opts.sticky) close(); };
+  const esc = (e) => {
+    const all = document.querySelectorAll('.overlay');
+    if (all[all.length - 1] !== ov) return; // only the top dialog reacts
+    if (e.key === 'Escape' && !opts.sticky) { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    // keep keyboard focus inside the dialog
+    const f = [...form.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled):not([type=hidden]),select:not(:disabled):not(.dd-native),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')]
+      .filter((n) => n.offsetParent !== null);
+    if (!f.length) { e.preventDefault(); return; }
+    const first = f[0], last = f[f.length - 1];
+    if (!form.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
   document.addEventListener('keydown', esc);
+  const titleId = 'dlg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const foot = h('div', { class: 'modal-f' });
   const errEl = h('div', { class: 'err hidden' });
   const setBusy = (b) => foot.querySelectorAll('button').forEach((x) => { x.disabled = b; });
@@ -616,43 +649,93 @@ function modal(opts) {
       errEl.classList.add('hidden');
       try {
         setBusy(true);
-        const res = a.run ? await a.run(close) : true;
+        const r = a.run ? a.run(close) : true;
+        if (r && typeof r.then === 'function') busy(btn, true, a.label);
+        const res = await r;
         if (res !== false) close();
       } catch (err) {
         if (err && err.status === 401) return close();
         errEl.textContent = err.message || String(err); errEl.classList.remove('hidden');
-      } finally { setBusy(false); }
+      } finally { busy(btn, false); setBusy(false); }
     });
     foot.append(btn);
   }
-  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', onsubmit: (e) => {
+  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : '') + (opts.tone ? ' toned' : ''), role: opts.tone === 'danger' ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, onsubmit: (e) => {
     e.preventDefault(); const p = foot.querySelector('.btn.primary,.btn.go,.btn.danger.solid'); if (p) p.click();
   } },
-  h('div', { class: 'modal-h' }, h('div', {}, h('h3', {}, opts.title), opts.sub ? h('div', { class: 'sub' }, opts.sub) : null),
+  h('div', { class: 'modal-h' }, opts.tone ? h('span', { class: 'modal-tone ' + opts.tone, 'aria-hidden': 'true' }, icon(MODAL_TONE[opts.tone] || 'info')) : null,
+    h('div', { class: 'grow' }, h('h3', { id: titleId }, opts.title), opts.sub ? h('div', { class: 'sub' }, opts.sub) : null),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('x'))),
   h('div', { class: 'modal-b' }, opts.body, errEl), foot);
   ov.append(form);
   document.body.append(ov);
-  setTimeout(() => { const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea'); if (first) first.focus(); }, 30);
+  setTimeout(() => {
+    const first = form.querySelector('.modal-b input:not([type=checkbox]):not([readonly]),.modal-b .dd-btn,.modal-b select:not(.dd-native),.modal-b textarea');
+    const btns = [...foot.querySelectorAll('button')];
+    const pick = first || (opts.focus === 'cancel' ? btns[0] : opts.focus === 'primary' ? btns[btns.length - 1] : null) || form.querySelector('.modal-h .icon-btn');
+    if (pick) pick.focus();
+  }, 30);
   return { close, el: form, foot };
 }
 
+// Confirm: resolves true or false. Danger confirms (deletes, removals) get a
+// red header icon and start with Cancel focused.
 function confirmDialog(title, text, opts) {
   opts = opts || {};
   return new Promise((resolve) => {
     let done = false;
     const typed = opts.typeToConfirm ? h('input', { class: 'inp mono', placeholder: opts.typeToConfirm, autocomplete: 'off' }) : null;
     modal({
-      title, body: [h('div', { class: 'sub', style: { marginTop: 0 } }, text),
+      title, tone: opts.tone || (opts.danger ? 'danger' : null), focus: opts.danger ? 'cancel' : 'primary',
+      body: [h('div', { class: 'sub', style: { marginTop: 0 } }, text),
         typed ? h('label', { class: 'f' }, h('span', {}, 'Type ', h('b', { class: 'mono' }, opts.typeToConfirm), ' to confirm'), typed) : null],
       onclose: () => { if (!done) resolve(false); },
-      actions: [{ label: 'Cancel', run: () => true },
+      actions: [{ label: opts.cancel || 'Cancel', run: () => true },
         { label: opts.ok || 'Confirm', kind: opts.danger ? 'danger solid' : 'primary', run: () => {
           if (typed && typed.value !== opts.typeToConfirm) throw new Error('Confirmation text does not match');
           done = true; resolve(true); return true;
         } }],
     });
   });
+}
+// Prompt: resolves the text entered, or null when cancelled.
+function promptDialog(title, text, opts) {
+  opts = opts || {};
+  return new Promise((resolve) => {
+    let done = false;
+    const inp = h('input', { class: 'inp', value: opts.value || '', placeholder: opts.placeholder || '', autocomplete: 'off', maxlength: opts.max || 200 });
+    modal({
+      title, tone: opts.tone || null,
+      body: [text ? h('div', { class: 'sub', style: { marginTop: 0 } }, text) : null, h('label', { class: 'f' }, opts.label ? h('span', {}, opts.label) : null, inp)],
+      onclose: () => { if (!done) resolve(null); },
+      actions: [{ label: 'Cancel', run: () => true },
+        { label: opts.ok || 'Save', kind: 'primary', submit: true, run: () => {
+          const v = inp.value.trim();
+          if (opts.required !== false && !v) throw new Error((opts.label || 'A value') + ' is required');
+          done = true; resolve(v); return true;
+        } }],
+    });
+  });
+}
+// A message with one button, in place of the browser's alert().
+function alertDialog(title, text, tone) {
+  return new Promise((resolve) => modal({ title, tone: tone || 'info', focus: 'primary', body: h('div', { class: 'sub', style: { marginTop: 0 } }, text),
+    onclose: () => resolve(), actions: [{ label: 'OK', kind: 'primary', run: () => true }] }));
+}
+
+// Loaders: a spinner, skeleton blocks for cards, rows and KPI tiles, and the
+// button state in busy() below.
+function spinner(cls) { return h('span', { class: 'spinner' + (cls ? ' ' + cls : ''), role: 'status', 'aria-label': 'Loading' }); }
+function skeleton(kind, n) {
+  n = n || (kind === 'kpis' ? 4 : kind === 'rows' ? 6 : 3);
+  const line = (w) => h('i', { class: 'sk-line', style: { width: w + '%' } });
+  const wrap = h('div', { class: 'sk sk-' + kind, 'aria-busy': 'true', 'aria-label': 'Loading' });
+  for (let i = 0; i < n; i++) {
+    if (kind === 'rows') wrap.append(h('div', { class: 'sk-row' }, h('i', { class: 'sk-dot' }), line(28 + (i * 17) % 30), line(14), line(10)));
+    else if (kind === 'kpis') wrap.append(h('div', { class: 'sk-card' }, line(45), h('i', { class: 'sk-big' }), line(60)));
+    else wrap.append(h('div', { class: 'sk-card' }, h('div', { class: 'sk-head' }, h('i', { class: 'sk-av' }), line(40)), line(90), line(70), line(55)));
+  }
+  return wrap;
 }
 
 // =====================================================================
@@ -911,13 +994,17 @@ function shell(active) {
   old.before(main);
   old.classList.add('leaving');
   s.pending = main;
-  main._timer = setTimeout(() => revealMain(main), 1200);
+  main._timer = setTimeout(() => revealMain(main, true), 1200);
+  document.body.classList.add('routing');
   return main;
 }
-function revealMain(main) {
+function revealMain(main, slow) {
   const s = shellEls;
   if (!s || s.pending !== main || !s.frame.isConnected) return;
   clearTimeout(main._timer);
+  document.body.classList.remove('routing');
+  // still loading after a moment: show a page skeleton until content arrives
+  if (slow && !main.childElementCount) main.append(skeleton('page', 3));
   s.pending = null;
   main.classList.remove('pending'); main.style.left = ''; main.style.width = '';
   if (s.main && s.main !== main) s.main.remove();
@@ -1549,7 +1636,7 @@ async function pageDashboard() {
   const main = shell('dashboard');
   const folder = { v: null };
   let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }), tableSlot = h('div');
+  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards'));
   const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div');
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
@@ -1638,7 +1725,7 @@ function recentCard(d, limit) {
 // Activity: what is running right now and what just shipped, live.
 async function pageActivity() {
   const main = shell('activity');
-  const slot = h('div', { class: 'grid g2 dash-row' });
+  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
   main.append(pageHeader([{ label: 'activity' }], 'Activity', { sub: 'What is running now and what just shipped. Updates live.',
     actions: [h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs')] }), slot);
   const draw = () => { if (summary) clear(slot).append(queueCard(summary), recentCard(summary, 12)); };
@@ -1650,7 +1737,7 @@ async function pageProjects() {
   const main = shell('projects');
   let filter = '';
   const folder = { v: null };
-  const slot = h('div');
+  const slot = h('div', {}, skeleton('cards'));
   const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
@@ -1962,7 +2049,7 @@ const buildsClosed = new Set(), buildsOpenAll = new Set();
 async function pageBuilds() {
   const main = shell('builds');
   let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
-  const slot = h('div', { class: 'bg-wrap' });
+  const slot = h('div', { class: 'bg-wrap' }, skeleton('rows'));
   const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
   const search = h('input', { class: 'inp', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
   const chips = h('div', { class: 'pc-chips' });
@@ -3060,7 +3147,7 @@ function addServerFlow() {
 }
 async function pageServers() {
   const main = shell('servers');
-  const slot = h('div');
+  const slot = h('div', {}, skeleton('cards', 2));
   main.append(pageHeader([{ label: 'infrastructure' }, { label: 'servers' }], 'Deployment Servers (Agents)', { sub: 'Linux hosts that run the Dockup agent for Compose deployments. The hub itself is the local server.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: addServerFlow }, icon('plus'), 'Add server')] : null }), slot);
   // the hub updates agents that run an older version by itself, unless an admin turns it off
@@ -3682,7 +3769,7 @@ let auditGroup = (() => { try { return localStorage.getItem('dockup-audit-group'
 const auditClosed = new Set(), auditOpenAll = new Set();
 async function pageAudit() {
   const main = shell('audit'); if (adminOnly(main)) return;
-  const slot = h('div', { class: 'bg-wrap au' }), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  const slot = h('div', { class: 'bg-wrap au' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
   const q = h('input', { class: 'inp', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
   let t = null, list = [], op = '';
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
@@ -4641,11 +4728,18 @@ async function route() {
   } catch (e) { if (e && e.status !== 401) { console.error(e); fail(e); } }
   finally { if (gen === routeGen) settleShell(); }
 }
-window.addEventListener('hashchange', (e) => {
-  if (leaveGuard) {
+let leaveOk = false;
+window.addEventListener('hashchange', async () => {
+  if (leaveGuard && !leaveOk) {
     const msg = leaveGuard();
-    if (msg && !window.confirm(msg)) { history.replaceState(null, '', lastHash || '#/'); return; }
+    if (msg) {
+      const to = location.hash;
+      history.replaceState(null, '', lastHash || '#/');
+      if (await confirmDialog('Leave this page?', msg, { ok: 'Leave page', cancel: 'Stay', danger: true })) { leaveOk = true; location.hash = to; }
+      return;
+    }
   }
+  leaveOk = false;
   route();
 });
 window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard()) { e.preventDefault(); e.returnValue = ''; } });
