@@ -1,3 +1,4 @@
 dist
 .git
 *.md
+docker-compose.dev.yml

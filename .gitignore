@@ -4,3 +4,4 @@ agent-data/
 *.test
 .env
 scripts
+docker-compose.dev.yml
