@@ -2094,3 +2094,30 @@ pre.code, .doc-code pre.code code, .doc-body pre.code { color: #C9D1DB; }
 .split.go > .btn, .split.go > .btn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
 .split.go > .btn:hover { background: var(--primary-h); border-color: var(--primary-h);  filter: none; }
 .split.go > .btn:last-child { border-left: 1px solid rgba(255, 255, 255, .25); color: #fff; }
+
+/* Dockhand mascot: empty states, the failed build note and the first-deploy win.
+   Small, on a soft round field, with the page's own icon in a chip. */
+.dh-mascot { position: relative; display: inline-block; width: 64px; height: 64px; flex: none; vertical-align: middle; }
+.dh-mascot svg { width: 100%; height: 100%; display: block; margin: 0; }
+.dh-mascot .f { fill: #EFF4FF; }
+:root[data-theme="dark"] .dh-mascot .f { fill: #15233F; }
+.dh-mascot .face .s { fill: none; stroke: #101828; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dh-mascot .dh-chip { position: absolute; right: -3px; bottom: -1px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); color: var(--muted); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(16, 24, 40, .08); }
+.dh-mascot .dh-chip svg.i { width: 13px; height: 13px; padding: 0; margin: 0; background: none; border-radius: 0; color: inherit; }
+.empty .dh-mascot { margin-bottom: 10px; }
+.dash-empty .dh-mascot { margin-bottom: 2px; }
+.dh-mascot.sm { width: 48px; height: 48px; }
+.dh-mascot.sm .dh-chip { width: 20px; height: 20px; }
+.dh-mascot.sm .dh-chip svg.i { width: 11px; height: 11px; }
+.dh-mascot.xs { width: 36px; height: 36px; margin-top: -2px; }
+.callout .dh-mascot svg { color: inherit; margin: 0; }
+.dh-mascot.win-dh { width: 88px; height: 88px; margin: 0 auto 6px; display: block; }
+.dh-mascot.win-dh .dh-chip { width: 30px; height: 30px; background: var(--ok); color: #FFFFFF; box-shadow: 0 0 0 3px var(--panel); }
+.dh-mascot.win-dh .dh-chip svg.i { width: 16px; height: 16px; stroke-width: 2.6; }
+@media (max-width: 600px) {
+  .dh-mascot { width: 52px; height: 52px; }
+  .dh-mascot.sm { width: 40px; height: 40px; }
+  .callout .dh-mascot.xs { display: none; }
+}
+@media print { .dh-mascot { display: none; } }

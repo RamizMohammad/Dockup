@@ -155,6 +155,35 @@ function brandMark(cls) {
   tile.append(s);
   return tile;
 }
+// Dockhand, the mascot, for empty states and a few result panels. One small
+// head-and-shoulders drawing with a mood, plus a chip that keeps the page's own
+// icon, so the meaning stays clear. Constant markup only.
+const DH_FACE = {
+  happy: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M28.5 39.5Q32 42.5 35.5 39.5"/>',
+  calm: '<circle cx="28" cy="35" r="1.5"/><circle cx="36" cy="35" r="1.5"/><path class="s" d="M29.5 40.2Q32 41.4 34.5 40.2"/>',
+  sleepy: '<path class="s" d="M26.6 35.4q1.4 1.1 2.8 0M34.6 35.4q1.4 1.1 2.8 0"/><path class="s" d="M30.6 40.4h2.8"/>',
+  worried: '<circle cx="28" cy="35.4" r="1.5"/><circle cx="36" cy="35.4" r="1.5"/><path class="s" d="M26.4 32.4l3-1M37.6 32.4l-3-1M29 41.4Q32 39 35 41.4"/>',
+  cheer: '<path class="s" d="M26.6 35.6q1.4-1.6 2.8 0M34.6 35.6q1.4-1.6 2.8 0"/><path d="M28.2 39h7.6q-.6 4.2-3.8 4.2T28.2 39z"/>',
+};
+let dhSeq = 0;
+function mascot(mood, ic, cls) {
+  const id = 'dh-m' + (++dhSeq);
+  const wrap = h('span', { class: 'dh-mascot' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true' });
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', '0 0 64 64');
+  s.innerHTML = '<defs><clipPath id="' + id + '"><circle cx="32" cy="32" r="30"/></clipPath></defs><circle class="f" cx="32" cy="32" r="30"/>' +
+    '<g clip-path="url(#' + id + ')"><path d="M11 70C11 55 19 49 32 49S53 55 53 70Z" fill="#B4F02C"/>' +
+    '<path d="M24.5 50L28.5 70H24.5L20.5 52.5ZM39.5 50L35.5 70H39.5L43.5 52.5Z" fill="#2563EB"/>' +
+    '<rect x="28.5" y="43" width="7" height="7" rx="2" fill="#F2C29B"/><circle cx="20.6" cy="35.5" r="2.2" fill="#F2C29B"/><circle cx="43.4" cy="35.5" r="2.2" fill="#F2C29B"/>' +
+    '<circle cx="32" cy="34.5" r="11.5" fill="#F2C29B"/>' +
+    '<path d="M19.5 30A12.5 12.5 0 0 1 44.5 30Z" fill="#2563EB"/><rect x="16.5" y="28.5" width="31" height="4" rx="2" fill="#2563EB"/>' +
+    '<path d="M29.4 24.2l2.6-2.6 2.6 2.6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<g class="face" fill="#101828">' + (DH_FACE[mood] || DH_FACE.happy) + '</g></g>';
+  wrap.append(s);
+  if (ic) wrap.append(h('span', { class: 'dh-chip' }, icon(ic)));
+  return wrap;
+}
+const DH_MOOD = { alert: 'worried', x: 'worried', lock: 'calm', shield: 'calm', history: 'sleepy', terminal: 'sleepy', list: 'sleepy', columns: 'sleepy', check: 'happy' };
 const wordmark = (cls) => h('span', { class: 'wordmark' + (cls ? ' ' + cls : '') }, 'dock', h('span', {}, 'up'));
 
 function h(tag, attrs, ...kids) {
@@ -1242,7 +1271,7 @@ function histBars(hist, running) {
   return h('span', { class: 'hist' }, cells);
 }
 function emptyState(ic, title, text, action) {
-  return h('div', { class: 'empty' }, icon(ic), h('b', {}, title), h('div', {}, text), action ? h('div', { class: 'mt12' }, action) : null);
+  return h('div', { class: 'empty' }, mascot(DH_MOOD[ic] || 'happy', ic), h('b', {}, title), h('div', {}, text), action ? h('div', { class: 'mt12' }, action) : null);
 }
 
 function projectsEmpty() {
@@ -1584,7 +1613,7 @@ function refreshNav() {
 function dashCard(title, ic, count, countTone, rows, empty, foot) {
   return h('div', { class: 'card dash-card' },
     h('div', { class: 'dash-h' }, h('h2', {}, icon(ic), title), count !== null ? h('span', { class: 'badge ' + countTone }, count) : null),
-    rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, icon(empty[0]), h('b', {}, empty[1]), h('span', {}, empty[2])),
+    rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, mascot(DH_MOOD[empty[0]] || 'happy', empty[0], 'sm'), h('b', {}, empty[1]), h('span', {}, empty[2])),
     foot ? h('div', { class: 'dash-f' }, foot) : null);
 }
 function queueCard(d) {
@@ -2161,7 +2190,7 @@ async function pageBuild(id) {
     clear(reasonEl);
     if (b.status === 'failed' && b.reason) {
       const hint = fixHint(b.reason);
-      reasonEl.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
+      reasonEl.append(h('div', { class: 'callout bad' }, mascot('worried', null, 'xs'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
         hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
         h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, rollbackSlot,
           can('admin') && project ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
@@ -4105,7 +4134,7 @@ async function pageWelcome(step) {
     celebrate();
     const firstGit = p.source.kind === 'git' ? p : (summary.projects.find((x) => x.kind === 'git') || null);
     clear(result).append(h('div', { class: 'win mt16' },
-      h('div', { class: 'big' }, icon('check')), h('h1', { style: { justifyContent: 'center' } }, 'Your stack is live'),
+      mascot('cheer', 'check', 'win-dh'), h('h1', { style: { justifyContent: 'center' } }, 'Your stack is live'),
       h('p', { class: 'lead', style: { margin: '6px auto 0' } }, p.name + ' deployed in ' + dur(buildDur(b) || 0) + ' on ' + (b.server || 'your server') + '. Nicely done.'),
       h('div', { class: 'next' },
         [[firstGit ? '#/projects/' + firstGit.id + '/webhook' : '#/projects/new', 'webhook', 'Deploy on every push', 'Add the webhook to GitHub or GitLab.'],
