@@ -2323,3 +2323,70 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .dh-mascot.logo-dh { width: 64px; height: 64px; }
 @media (max-width: 600px) { .proj-logo.pc-logo { display: none; } .proj-logo.ph-logo { width: 30px; height: 30px; } .logo-pick { flex-wrap: wrap; } }
 @media print { .proj-logo { box-shadow: none; } }
+
+/* ---------- top bar v2: three calm zones, no pulsing dots ----------
+   Left: brand and the hub. Centre: search. Right: build status, tools, you.
+   Status is a static icon plus words; only a running build moves (a spinner). */
+.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 520px) minmax(0, 1fr); align-items: center; gap: 20px; padding: 0 16px 0 18px;
+  background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+.top::after { display: none; }
+.top .left { justify-self: start; gap: 12px; }
+.top .right { justify-self: end; gap: 10px; }
+.top .vsep { height: 22px; background: var(--line); }
+.top .brand .logo-mark { width: 28px; height: 28px; }
+.top .brand:hover .logo-mark { transform: none; box-shadow: none; }
+
+/* the hub: a quiet chip, host first, version as a soft tag */
+.top .instance { gap: 8px; height: 32px; padding: 0 10px 0 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font: 13px var(--font); }
+.top .instance .inst-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; flex: none;
+  background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.top .instance .inst-ic svg.i { width: 14px; height: 14px; }
+.top .instance b { font: 600 13px var(--font); color: var(--fg-strong); letter-spacing: -.005em; }
+.top .instance .tag { padding: 1px 6px; border: 0; border-radius: 5px; background: var(--chip); color: var(--muted); font: 500 11px var(--mono); }
+:root[data-theme="dark"] .top .instance .inst-ic { color: var(--accent); }
+
+/* search fills the centre column */
+.top .search-btn { width: 100%; justify-self: stretch; height: 36px; padding: 0 6px 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 13px; }
+.top .search-btn:hover { background: var(--panel); border-color: var(--hover-line); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent); }
+.top .search-btn kbd { height: 22px; display: inline-grid; place-items: center; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: 600 10.5px var(--mono); }
+
+/* build status: static icon + words; tone only changes when something happens */
+.top .pill.build-st { gap: 6px; height: 32px; padding: 0 11px 0 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: 600 12.5px var(--font); white-space: nowrap; }
+.top .pill.build-st svg.i { width: 15px; height: 15px; flex: none; }
+.top .pill.build-st.is-idle svg.i { color: var(--ok); }
+.top .pill.build-st.is-run { color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--panel)); border-color: color-mix(in srgb, var(--primary) 28%, var(--line)); }
+.top .pill.build-st.is-wait { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 28%, var(--line)); }
+:root[data-theme="dark"] .top .pill.build-st.is-run { color: var(--accent); }
+.top .pill.build-st:hover { border-color: var(--hover-line); background: var(--panel-2); }
+
+/* help and theme sit together as one small tool group */
+.top .top-acts { display: flex; align-items: center; gap: 2px; }
+.top .icon-btn { width: 34px; height: 34px; border-radius: 8px; }
+
+/* you: avatar, first name and role in one button that opens the menu */
+.top .user-btn { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 8px 0 4px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--fg); cursor: pointer; font: inherit; text-align: left; transition: background .15s, border-color .15s; }
+.top .user-btn:hover, .top .user-btn[aria-expanded="true"] { background: var(--panel-2); border-color: var(--line); }
+.top .user-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.top .user-btn .avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); transform: none; cursor: inherit; }
+.top .user-btn:hover .avatar { transform: none; box-shadow: 0 0 0 1px var(--line-2); }
+.top .user-btn .who { display: grid; gap: 1px; line-height: 1.15; min-width: 0; }
+.top .user-btn .who b { font: 600 13px var(--font); color: var(--fg-strong); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top .user-btn .role { padding: 0; border: 0; background: none; font: 500 11px var(--font); letter-spacing: 0; text-transform: none; color: var(--primary); }
+:root[data-theme="dark"] .top .user-btn .role { color: var(--accent); }
+.top .user-btn .role.operator { color: var(--warn); }
+.top .user-btn .role.viewer { color: var(--muted); }
+.top .user-btn svg.chev { width: 14px; height: 14px; color: var(--muted); }
+
+@media (max-width: 1200px) { .top { grid-template-columns: minmax(0, 1fr) minmax(200px, 400px) minmax(0, 1fr); } }
+@media (max-width: 1100px) { .top .instance .tag, .top .user-btn .who, .top .user-btn svg.chev { display: none; } }
+@media (max-width: 860px) { .top { grid-template-columns: minmax(0, 1fr) auto; } .top .search-btn, .top .instance { display: none; } }
+@media (max-width: 520px) { .top .pill.build-st { padding: 0 8px; font-size: 0; gap: 0; } .top .left .vsep, .top .right .vsep { display: none; } }
+
+/* status dots across the app: no more pulsing beads.
+   done = solid dot, queued = hollow ring (waiting), running = small spinner */
+.dot.pulse { animation: none; }
+.dot.warn.pulse { box-sizing: border-box; background: transparent; border: 1.5px solid var(--warn); box-shadow: none; }
+.dot.run.pulse { box-sizing: border-box; width: 9px; height: 9px; background: transparent; border: 1.6px solid color-mix(in srgb, var(--run) 28%, transparent);
+  border-top-color: var(--run); border-right-color: var(--run); animation: spin .9s linear infinite; }
+.dot.sm.run.pulse { width: 8px; height: 8px; }
+@media (prefers-reduced-motion: reduce) { .dot.run.pulse { animation: none; border-color: var(--run); } }

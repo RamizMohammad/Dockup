@@ -316,6 +316,8 @@ const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: '
 let boot = { providers: [] };
 let summary = null; // last /api/dashboard
 let cleanups = [];
+const verLabel = () => 'v' + String(boot.version || 'dev').replace(/^v/i, '');
+const ROLE_NAME = { admin: 'Admin', operator: 'Operator', viewer: 'Viewer' };
 const can = (role) => boot.user && ({ viewer: 1, operator: 2, admin: 3 }[boot.user.role] || 0) >= ({ viewer: 1, operator: 2, admin: 3 }[role] || 9);
 function onCleanup(fn) { cleanups.push(fn); }
 function every(ms, fn) {
@@ -862,7 +864,7 @@ function authBrand() {
     h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
       h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
     h('div', { class: 'ab-top' },
-      h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+      h('div', { class: 'ab-logo' }, brandMark(), wordmark(), h('span', { class: 'ab-ver' }, verLabel())),
       h('span', { class: 'ab-host', title: 'This instance' }, boot.instance || location.host)),
     h('div', { class: 'ab-hero' },
       brandMark('badge ab-badge'),
@@ -1051,7 +1053,7 @@ function syncTop() {
   const sig = [u.name, u.login, u.email, u.role, u.avatar, boot.instance, boot.version].join('\u0001');
   if (sig !== s.topSig) {
     s.topSig = sig;
-    const userBtn = h('button', { class: 'avatar', type: 'button', title: u.name || u.login, onclick: (e) => {
+    const userBtn = h('button', { class: 'user-btn', type: 'button', title: (u.name || u.login) + ' · ' + u.role, 'aria-label': 'Account menu', 'aria-haspopup': 'menu', onclick: (e) => {
       e.stopPropagation();
       menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
         { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
@@ -1059,19 +1061,31 @@ function syncTop() {
         { label: theme() === 'dark' ? 'Light theme' : 'Dark theme', icon: theme() === 'dark' ? 'sun' : 'moon', run: toggleTheme },
         '-', { label: 'Sign out', icon: 'logout', run: signOut }]);
     } });
-    userBtn.append(avatarFace(u, userBtn));
+    const face = h('span', { class: 'avatar' });
+    face.append(avatarFace(u, face));
+    const first = (u.name || u.login || '').trim().split(/\s+/)[0];
+    userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + u.role }, ROLE_NAME[u.role] || u.role)), icon('down', 'chev'));
     s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
     s.pillQ = null;
     clear(s.top).append(
       h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-        h('div', { class: 'vsep' }), h('div', { class: 'instance', title: 'Hub online' }, h('i', { class: 'live-dot', 'aria-hidden': 'true' }), h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, 'v' + boot.version))),
+        h('div', { class: 'vsep' }), h('div', { class: 'instance', title: 'Hub ' + (boot.instance || location.host) + ' · Dockup ' + verLabel() },
+          h('span', { class: 'inst-ic', 'aria-hidden': 'true' }, icon('servers')), h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, verLabel()))),
       h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
       h('div', { class: 'right' }, s.pill,
-        h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')),
-        themeBtn(), h('div', { class: 'vsep' }), h('span', { class: 'role ' + u.role }, u.role), userBtn));
+        h('div', { class: 'top-acts' }, h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')), themeBtn()),
+        h('div', { class: 'vsep' }), userBtn));
   }
-  const q = summary ? summary.stats.queued + summary.stats.running : 0;
-  if (q !== s.pillQ) { s.pillQ = q; clear(s.pill).append(h('span', { class: 'dot sm ' + (q ? 'warn pulse' : 'ok') }), q ? q + ' active' : 'idle'); }
+  // build status: a calm, static icon while idle; only a running build moves
+  const run = summary ? summary.stats.running : 0, wait = summary ? summary.stats.queued : 0;
+  const q = run + ':' + wait;
+  if (q !== s.pillQ) {
+    s.pillQ = q;
+    const parts = [run ? run + ' running' : null, wait ? wait + ' queued' : null].filter(Boolean);
+    s.pill.className = 'pill build-st ' + (run ? 'is-run' : wait ? 'is-wait' : 'is-idle');
+    s.pill.title = parts.length ? parts.join(', ') + ' · open activity' : 'No builds running · open activity';
+    clear(s.pill).append(run ? icon('loader', 'spin') : wait ? icon('clock') : icon('success'), parts.length ? parts.join(' · ') : 'Idle');
+  }
 }
 
 function syncCap() {
@@ -4191,7 +4205,7 @@ function obFrame() {
       h('div', { class: 'ab-bg', 'aria-hidden': 'true' }, h('i', { class: 'o1' }), h('i', { class: 'o2' }), h('i', { class: 'o3' }),
         h('span', { class: 'ab-ring' }, h('i')), h('span', { class: 'ab-ring r2' }, h('i'))),
       h('div', { class: 'ob-rail-top' }, h('a', { class: 'ab-logo', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
-        h('span', { class: 'ab-ver' }, 'v' + (boot.version || 'dev'))),
+        h('span', { class: 'ab-ver' }, verLabel())),
       h('div', { class: 'ob-rail-mid' },
         h('span', { class: 'ob-eyebrow' }, h('i', { 'aria-hidden': 'true' }), 'Guided setup'),
         h('p', { class: 'ob-rail-h' }, 'Your first stack, ', h('em', {}, 'live'), ' in about two minutes.'),
