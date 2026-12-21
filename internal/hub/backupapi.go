@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,9 +25,13 @@ import (
 // packWait is a request for an agent's server files, waiting for its upload.
 type packWait struct {
 	serverID string
-	file     *os.File
-	done     chan runner.PackReport
-	errMsg   string
+	w        io.Writer
+	done     chan packResult
+}
+
+type packResult struct {
+	rep runner.PackReport
+	err error
 }
 
 func (h *Hub) backupTmp() string { return filepath.Join(h.cfg.DataDir, "backups-tmp") }
@@ -277,10 +282,75 @@ func safeFileName(s string) string {
 	return b.String()
 }
 
-// collectAgent asks an agent to pack its server files and waits for them.
-// Filled in with the agent side; until then agents are reported as skipped.
+// collectAgent asks an agent to pack its server files and waits for the
+// upload, which lands in w.
 func (h *Hub) collectAgent(ctx context.Context, sv store.Server, paths []runner.PackPath, w io.Writer) (runner.PackReport, error) {
-	return runner.PackReport{}, fmt.Errorf("collecting files from agents is not available yet")
+	h.mu.Lock()
+	ac := h.agents[sv.ID]
+	h.mu.Unlock()
+	if ac == nil {
+		return runner.PackReport{}, errors.New("offline, so its files were not collected")
+	}
+	if sv.Version != "" && !sameVersion(sv.Version, h.cfg.Version) {
+		return runner.PackReport{}, fmt.Errorf("runs Dockup %s: update it to %s to collect its files", sv.Version, h.cfg.Version)
+	}
+	id := store.NewID()
+	pw := &packWait{serverID: sv.ID, w: w, done: make(chan packResult, 1)}
+	h.mu.Lock()
+	h.packs[id] = pw
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.packs, id)
+		h.mu.Unlock()
+	}()
+	if !ac.send("pack", map[string]any{"id": id, "paths": paths}) {
+		return runner.PackReport{}, errors.New("the agent did not take the request")
+	}
+	t := time.NewTimer(5 * time.Minute)
+	defer t.Stop()
+	select {
+	case res := <-pw.done:
+		return res.rep, res.err
+	case <-t.C:
+		return runner.PackReport{}, errors.New("the agent did not send its files within 5 minutes")
+	case <-ctx.Done():
+		return runner.PackReport{}, ctx.Err()
+	}
+}
+
+// POST /api/agent/files/{id}: an agent's packed server files (a tar), with
+// its report in X-Pack-Report or its error in X-Pack-Error.
+func (h *Hub) agentFiles(w http.ResponseWriter, r *http.Request) {
+	sv := h.agentAuth(r)
+	if sv == nil {
+		fail(w, 401, "bad agent token")
+		return
+	}
+	id := r.PathValue("id")
+	h.mu.Lock()
+	pw := h.packs[id]
+	h.mu.Unlock()
+	if pw == nil || pw.serverID != sv.ID {
+		fail(w, 404, "no such request")
+		return
+	}
+	var res packResult
+	if e := r.Header.Get("X-Pack-Error"); e != "" {
+		res.err = errors.New(e)
+	} else {
+		if b, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Pack-Report")); err == nil {
+			json.Unmarshal(b, &res.rep)
+		}
+		if _, err := io.Copy(pw.w, io.LimitReader(r.Body, 8<<30)); err != nil {
+			res.err = fmt.Errorf("upload broke off: %v", err)
+		}
+	}
+	select {
+	case pw.done <- res:
+	default:
+	}
+	writeJSON(w, 200, map[string]bool{"ok": res.err == nil})
 }
 
 // POST /api/restore: restores a backup into a fresh hub. The body is the

@@ -137,6 +137,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agent/log", h.agentLog)
 	m.HandleFunc("POST /api/agent/done", h.agentDone)
 	m.HandleFunc("POST /api/agent/update", h.agentUpdateReport)
+	m.HandleFunc("POST /api/agent/files/{id}", h.agentFiles)
 
 	m.Handle("/", h.static())
 }

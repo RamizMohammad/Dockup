@@ -173,6 +173,15 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 			return
 		}
 		go a.selfUpdate(ctx, in.Version)
+	case "pack":
+		var in struct {
+			ID    string            `json:"id"`
+			Paths []runner.PackPath `json:"paths"`
+		}
+		if json.Unmarshal([]byte(data), &in) != nil {
+			return
+		}
+		go a.pack(in.ID, in.Paths)
 	case "cancel":
 		var id string
 		json.Unmarshal([]byte(data), &id)
