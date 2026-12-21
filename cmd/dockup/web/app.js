@@ -3638,6 +3638,49 @@ function addServerFlow() {
     onclose: () => { if (created) route(); },
   });
 }
+// A server that moved to another machine: where from, its saved files, and
+// a button to deploy its projects again.
+function movedRow(s, load) {
+  if (!s.movedFrom && !(s.unpack && s.unpack.state !== 'done')) return null;
+  const u = s.unpack;
+  const files = !u ? null : u.state === 'sent' ? 'Writing the saved server files here…'
+    : u.state === 'failed' ? 'Saved files were not written: ' + (u.error || 'unknown error')
+    : 'Saved files: ' + (u.report.written || []).length + ' written, ' + (u.report.same || 0) + ' already here' + ((u.report.kept || []).length ? ', ' + u.report.kept.length + ' left as they were' : '') + ((u.report.failed || []).length ? ', ' + u.report.failed.length + ' failed' : '') + '.';
+  return h('div', { class: 'srv-upd ' + (u && u.state === 'failed' ? 'bad' : 'run'), role: 'status' }, icon('rocket'),
+    h('span', { class: 'srv-upd-t' }, s.movedFrom ? 'Moved from ' + s.movedFrom + ' ' + ago(s.movedAt) + '. ' : '', files || ''),
+    can('operator') && s.projects ? h('button', { class: 'btn xs primary', type: 'button', onclick: () => redeployAll(s) }, icon('refresh'), 'Redeploy all') : null,
+    can('admin') ? h('button', { class: 'btn xs ghost', type: 'button', title: 'Hide this note', onclick: async () => { try { await api('POST', '/api/servers/' + s.id + '/moved/dismiss'); load(); } catch (x) { fail(x); } } }, icon('x')) : null);
+}
+async function redeployAll(s) {
+  if (!(await confirmDialog('Redeploy every project on ' + s.name + '?', s.projects + ' project' + (s.projects === 1 ? '' : 's') + ' deploy again from their current settings, one after another.', { ok: 'Redeploy all' }))) return;
+  try { const r = await api('POST', '/api/servers/' + s.id + '/redeploy'); toast(r.queued + ' deploy' + (r.queued === 1 ? '' : 's') + ' queued' + ((r.failed || []).length ? ', ' + r.failed.length + ' could not start' : '')); } catch (x) { fail(x); }
+}
+async function saveServerFiles(s, load) {
+  try {
+    const r = await api('POST', '/api/servers/' + s.id + '/files');
+    if (r.note) { toast(r.note); return; }
+    const rep = r.report;
+    toast('Saved ' + rep.count + ' file' + (rep.count === 1 ? '' : 's') + ' (' + fmtSize(rep.bytes || 0) + ') from ' + s.name +
+      ((rep.missing || []).length ? '; not found: ' + rep.missing.join(', ') : '') + ((rep.skipped || []).length ? '; skipped: ' + rep.skipped.join('; ') : ''));
+    if (load) load();
+  } catch (x) { fail(x); }
+}
+function moveServerFlow(s, load) {
+  const saved = h('div', { class: 'hint' }, isZero(s.files) ? 'No files saved yet.' : 'Saved ' + ago(s.files) + '.');
+  const saveBtn = h('button', { class: 'btn sm', type: 'button', disabled: !s.online || !s.filePaths, onclick: async () => {
+    busy(saveBtn, true, 'Saving…');
+    try { await saveServerFiles(s); saved.textContent = 'Saved just now.'; } finally { busy(saveBtn, false); }
+  } }, icon('file'), 'Save server files now');
+  modal({ title: 'Move ' + s.name + ' to another machine', wide: true,
+    body: [h('ol', { class: 'doc-list' },
+      h('li', {}, h('b', {}, 'Save this server\'s files'), ' (env files, required files and path-mode folders its projects use), so Dockup can put them on the new machine. ',
+        !s.filePaths ? 'Its projects use none.' : !s.online ? 'It is offline: the files from the last save or backup are used.' : null, h('div', { class: 'flex', style: { marginTop: '6px' } }, saveBtn, saved)),
+      h('li', {}, h('b', {}, 'Start the agent on the new machine'), ' with the same DOCKUP_HUB and DOCKUP_TOKEN as the old one: copy the agent\'s compose file and its env. No token at hand? Use Rotate token on this server for a new one; the old machine is cut off at once.'),
+      h('li', {}, h('b', {}, 'Dockup takes it from there'), ': when the new machine connects, it takes this server over, the old agent stops, and the saved files are written to the same paths (files already there are left alone).'),
+      h('li', {}, h('b', {}, 'Redeploy all projects'), ' from the server card, so the stacks run on the new machine. Your apps\' own volumes and data are not moved.'))],
+    actions: [{ label: 'Done', kind: 'primary', run: () => { if (load) load(); return true; } }] });
+}
+
 async function pageServers() {
   const main = shell('servers');
   const slot = h('div', {}, skeleton('cards', 2));
@@ -3657,6 +3700,9 @@ async function pageServers() {
     e.stopPropagation();
     menu(e.currentTarget, [{ header: s.name },
       s.canUpdate ? { label: 'Update agent to ' + boot.version, icon: 'download', run: () => updateAgent(s) } : null,
+      { label: 'Move to another machine', icon: 'rocket', run: () => moveServerFlow(s, load) },
+      s.filePaths ? { label: 'Save server files now', icon: 'file', run: () => saveServerFiles(s, load) } : null,
+      s.projects ? { label: 'Redeploy all projects', icon: 'refresh', run: () => redeployAll(s) } : null,
       { label: 'Rotate token / reinstall', icon: 'refresh', run: async () => {
         if (!(await confirmDialog('Rotate token for ' + s.name + '?', 'The current agent is disconnected immediately and must be restarted with the new token.', { danger: true, ok: 'Rotate token' }))) return;
         try { const r = await api('POST', '/api/servers/' + s.id + '/rotate'); modal({ title: 'New token for ' + s.name, wide: true, body: tokenPanel(Object.assign({ id: s.id }, r), true), actions: [{ label: 'Done', kind: 'primary', run: () => { route(); return true; } }] }); } catch (x) { fail(x); }
@@ -3713,7 +3759,7 @@ async function pageServers() {
           fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
           fact('Projects', String(s.projects)),
           fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
-        updateRow(s),
+        updateRow(s), movedRow(s, load),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
           s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')));
     })));

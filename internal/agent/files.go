@@ -5,13 +5,19 @@ package agent
 // back after the server moved to another machine.
 
 import (
+	"bytes"
+	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/RamizMohammad/dockup/internal/runner"
@@ -68,4 +74,55 @@ func (a *Agent) pack(id string, paths []runner.PackPath) {
 		return
 	}
 	log.Printf("agent: sent %d server files (%d KB) to the hub", rep.Count, rep.Bytes>>10)
+}
+
+// machineID is this machine's random ID, kept in the data folder. A new
+// machine running the same token is how the hub sees that a server moved.
+func (a *Agent) machineID() string {
+	p := filepath.Join(a.DataDir, "machine-id")
+	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 16 {
+		return strings.TrimSpace(string(b))
+	}
+	raw := make([]byte, 16)
+	rand.Read(raw)
+	id := hex.EncodeToString(raw)
+	os.MkdirAll(a.DataDir, 0o750)
+	os.WriteFile(p, []byte(id+"\n"), 0o600)
+	return id
+}
+
+// unpack fetches the server files the hub kept for this server and writes
+// them to the same paths here, leaving files that already exist alone.
+func (a *Agent) unpack(ctx context.Context) {
+	report := func(rep runner.WriteReport, err error) {
+		in := map[string]any{"report": rep}
+		if err != nil {
+			in["error"] = err.Error()
+			log.Printf("agent: writing saved server files failed: %v", err)
+		} else {
+			log.Printf("agent: wrote %d saved server files (%d already here, %d left as they were)", len(rep.Written), rep.Same, len(rep.Kept))
+		}
+		b, _ := json.Marshal(in)
+		req, _ := http.NewRequest("POST", a.hub()+"/api/agent/serverfiles/report", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		a.send(req)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", a.hub()+"/api/agent/serverfiles", nil)
+	if err != nil {
+		report(runner.WriteReport{}, err)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+a.Token)
+	resp, err := long.Do(req)
+	if err != nil {
+		report(runner.WriteReport{}, err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		report(runner.WriteReport{}, fmt.Errorf("hub answered %d", resp.StatusCode))
+		return
+	}
+	rep, err := runner.WriteFiles(ctx, resp.Body)
+	report(rep, err)
 }

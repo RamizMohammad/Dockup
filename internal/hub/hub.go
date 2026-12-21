@@ -43,6 +43,7 @@ type Config struct {
 type Hub struct {
 	backupMu sync.Mutex // one backup or restore at a time
 	packs    map[string]*packWait
+	unpacks  map[string]*unpackState // serverID -> latest write-back of saved files
 	cfg      Config
 	db       *store.Store
 	local    *runner.Runner
@@ -108,6 +109,7 @@ func New(cfg Config) (*Hub, error) {
 		ghWeb:     "https://github.com",
 		ghStates:  map[string]ghState{},
 		packs:     map[string]*packWait{},
+		unpacks:   map[string]*unpackState{},
 	}
 	h.logs.onStage = h.stageEvent
 	if err := db.CheckKey(); err != nil {

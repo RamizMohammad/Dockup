@@ -73,6 +73,10 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/servers/{id}/rotate", h.auth("admin", h.rotateServer))
 	m.HandleFunc("POST /api/servers/{id}/update", h.auth("admin", h.updateServer))
 	m.HandleFunc("DELETE /api/servers/{id}", h.auth("admin", h.deleteServer))
+	m.HandleFunc("POST /api/servers/{id}/files", h.auth("admin", h.saveServerFiles))
+	m.HandleFunc("POST /api/servers/{id}/files/restore", h.auth("admin", h.restoreServerFiles))
+	m.HandleFunc("POST /api/servers/{id}/redeploy", h.auth("operator", h.redeployServer))
+	m.HandleFunc("POST /api/servers/{id}/moved/dismiss", h.auth("admin", h.dismissMoved))
 	m.HandleFunc("GET /api/credentials", h.auth("admin", h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
 	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
@@ -142,6 +146,8 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agent/done", h.agentDone)
 	m.HandleFunc("POST /api/agent/update", h.agentUpdateReport)
 	m.HandleFunc("POST /api/agent/files/{id}", h.agentFiles)
+	m.HandleFunc("GET /api/agent/serverfiles", h.agentServerFiles)
+	m.HandleFunc("POST /api/agent/serverfiles/report", h.agentServerFilesReport)
 
 	m.Handle("/", h.static())
 }
@@ -193,6 +199,12 @@ type serverView struct {
 	UpdateCmd  string       `json:"updateCmd,omitempty"`  // manual command for agents too old to update
 	Update     *agentUpdate `json:"update,omitempty"`     // latest update request and its progress
 	AutoUpdate bool         `json:"autoUpdate"`           // the hub will update this agent by itself
+
+	MovedFrom string       `json:"movedFrom,omitempty"` // hostname before the last machine change
+	MovedAt   time.Time    `json:"movedAt,omitempty"`
+	Files     time.Time    `json:"files,omitempty"`  // server files saved on the hub
+	FilePaths int          `json:"filePaths"`        // paths of this server a backup collects
+	Unpack    *unpackState `json:"unpack,omitempty"` // latest write-back of saved files
 }
 
 func (h *Hub) serverViews() []serverView {
@@ -201,6 +213,7 @@ func (h *Hub) serverViews() []serverView {
 		for _, sv := range s.Servers {
 			v := serverView{ID: sv.ID, Name: sv.Name, Local: sv.Local, LastSeen: sv.LastSeen, Hostname: sv.Hostname, OS: sv.OS,
 				Docker: sv.Docker, Version: sv.Version, Created: sv.Created, Running: []string{}}
+			v.MovedFrom, v.MovedAt, v.Files, v.FilePaths = sv.MovedFrom, sv.MovedAt, sv.Files, len(serverPaths(s, sv.ID))
 			for _, p := range s.Projects {
 				if p.ServerID == sv.ID {
 					v.Projects++
@@ -220,6 +233,10 @@ func (h *Hub) serverViews() []serverView {
 	for i := range out {
 		h.mu.Lock()
 		out[i].Online = out[i].Local || h.agents[out[i].ID] != nil
+		if u := h.unpacks[out[i].ID]; u != nil {
+			c := *u
+			out[i].Unpack = &c
+		}
 		h.mu.Unlock()
 		h.updateView(&out[i])
 		out[i].AutoUpdate = out[i].AutoUpdate && auto

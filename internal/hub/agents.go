@@ -63,9 +63,23 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
+	refused, moved, from := h.claimMachine(sv.ID, r.Header.Get("X-Dockup-Machine"))
+	if refused {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		w.Write(replacedJSON(sv.Hostname))
+		return
+	}
 	ac := &agentConn{serverID: sv.ID, ch: make(chan []byte, 32), quit: make(chan struct{})}
 	h.mu.Lock()
 	if old := h.agents[sv.ID]; old != nil {
+		if moved {
+			select { // tell the old machine to stop before it is cut off
+			case old.ch <- []byte("event: replaced\ndata: {}\n\n"):
+			default:
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 		close(old.quit)
 	}
 	h.agents[sv.ID] = ac
@@ -76,6 +90,9 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request) {
 	h.pump()
 	if to := h.movedTo(); to != "" { // an agent that missed the move
 		go ac.send("hub-moved", h.movedMsg(to))
+	}
+	if moved {
+		go h.afterMove(ac, *sv, from)
 	}
 
 	tick := time.NewTicker(15 * time.Second)

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,6 +31,15 @@ type Agent struct {
 	updating bool               // a self-update is under way
 	drop     context.CancelFunc // ends the current connection to the hub
 	moving   bool               // following the hub to its new address
+	replaced bool               // another machine took this server over
+}
+
+var errReplaced = errors.New("replaced by another machine")
+
+func (a *Agent) isReplaced() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.replaced
 }
 
 // hub is the hub's address, which changes when the hub moves.
@@ -50,6 +60,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		start := time.Now()
 		err := a.connect(ctx)
 		if ctx.Err() != nil {
+			break
+		}
+		if errors.Is(err, errReplaced) || a.isReplaced() {
+			log.Printf("agent: this server's token now runs on another machine, so this agent stopped connecting. " +
+				"Remove this agent (docker compose -f docker-compose.agent.yml down), or give it a new token from the Servers page")
+			<-ctx.Done()
 			break
 		}
 		if time.Since(start) > 30*time.Second {
@@ -122,6 +138,10 @@ func (a *Agent) connect(parent context.Context) error {
 	hub := a.hub()
 	req, _ := http.NewRequestWithContext(ctx, "GET", hub+"/api/agent/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+a.Token)
+	req.Header.Set("X-Dockup-Machine", a.machineID())
+	if h := runner.HostName(); h != "" {
+		req.Header.Set("X-Dockup-Host", h)
+	}
 	req.Header.Set("Accept", "text/event-stream")
 	cl := &http.Client{} // no timeout: long-lived stream
 	resp, err := cl.Do(req)
@@ -129,6 +149,9 @@ func (a *Agent) connect(parent context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 409 {
+		return errReplaced
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("hub answered %d (check token)", resp.StatusCode)
 	}
@@ -203,6 +226,12 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 			return
 		}
 		go a.follow(ctx, m)
+	case "replaced":
+		a.mu.Lock()
+		a.replaced = true
+		a.mu.Unlock()
+	case "unpack":
+		go a.unpack(ctx)
 	case "cancel":
 		var id string
 		json.Unmarshal([]byte(data), &id)

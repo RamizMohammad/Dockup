@@ -113,13 +113,18 @@ func (h *Hub) backupInfo(w http.ResponseWriter, r *http.Request, u *store.User) 
 			in = *s.Instance
 		}
 		for _, sv := range s.Servers {
-			servers = append(servers, srv{ID: sv.ID, Name: sv.Name, Local: sv.Local, Online: h.isOnline(sv), Paths: len(serverPaths(s, sv.ID)), Files: sv.Files})
+			servers = append(servers, srv{ID: sv.ID, Name: sv.Name, Local: sv.Local, Paths: len(serverPaths(s, sv.ID)), Files: sv.Files})
 		}
 		for i := len(s.Backups) - 1; i >= 0 && len(recs) < 10; i-- {
 			c := *s.Backups[i]
 			recs = append(recs, &c)
 		}
 	})
+	h.mu.Lock()
+	for i := range servers {
+		servers[i].Online = servers[i].Local || h.agents[servers[i].ID] != nil
+	}
+	h.mu.Unlock()
 	st, _ := os.Stat(filepath.Join(h.cfg.DataDir, "state.json"))
 	var stSize int64
 	if st != nil {
