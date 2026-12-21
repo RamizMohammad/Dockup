@@ -38,6 +38,7 @@ usage:
   dockup backup --plain DIR   copy the data folder as it is, unencrypted
   dockup restore FILE [--passphrase-file F] [--force]
                    restore a backup into the data folder; stop the hub first
+  dockup agent set-hub URL    point this agent at another hub (saved in its data folder)
   (dockup upgrade-container and dockup run-job are used internally: to update
    an agent, and to run a job in a helper that mounts the project's folder)
 
@@ -112,7 +113,22 @@ func main() {
 			log.Fatal(err)
 		}
 	case "agent":
+		dataDir := envx.Or("DATA", "./agent-data")
+		if len(os.Args) > 2 && os.Args[2] == "set-hub" {
+			if len(os.Args) != 4 {
+				log.Fatal("usage: dockup agent set-hub URL")
+			}
+			if err := agent.SetHub(dataDir, os.Args[3]); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("This agent now connects to %s (saved in %s). Restart it: docker restart dockup-agent\n", os.Args[3], dataDir)
+			return
+		}
 		hubURL, tok := envx.Get("HUB"), envx.Get("TOKEN")
+		if saved := agent.SavedHub(dataDir); saved != "" && saved != hubURL {
+			log.Printf("agent: using the hub address saved in %s (%s) instead of DOCKUP_HUB", dataDir, saved)
+			hubURL = saved
+		}
 		if hubURL == "" || tok == "" {
 			log.Fatal("DOCKUP_HUB and DOCKUP_TOKEN are required")
 		}
@@ -125,7 +141,7 @@ func main() {
 			log.Fatal("DOCKUP_HUB uses plain http://: the agent token and every job's secrets would cross the network unencrypted. " +
 				"Put the hub behind HTTPS, or set DOCKUP_ALLOW_INSECURE=1 on a closed network.")
 		}
-		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: envx.Or("DATA", "./agent-data"), Version: version}
+		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: dataDir, Version: version}
 		a.Run(ctx)
 	case "backup":
 		if err := cmdBackup(ctx, os.Args[2:]); err != nil {

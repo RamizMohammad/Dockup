@@ -38,7 +38,7 @@ func (a *Agent) send(req *http.Request) error {
 func (a *Agent) pack(id string, paths []runner.PackPath) {
 	fail := func(err error) {
 		log.Printf("agent: packing server files failed: %v", err)
-		req, _ := http.NewRequest("POST", a.Hub+"/api/agent/files/"+id, nil)
+		req, _ := http.NewRequest("POST", a.hub()+"/api/agent/files/"+id, nil)
 		req.Header.Set("X-Pack-Error", err.Error())
 		a.send(req)
 	}
@@ -56,7 +56,7 @@ func (a *Agent) pack(id string, paths []runner.PackPath) {
 	}
 	tmp.Seek(0, 0)
 	b, _ := json.Marshal(rep)
-	req, err := http.NewRequest("POST", a.Hub+"/api/agent/files/"+id, tmp)
+	req, err := http.NewRequest("POST", a.hub()+"/api/agent/files/"+id, tmp)
 	if err != nil {
 		fail(err)
 		return

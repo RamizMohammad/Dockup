@@ -131,6 +131,10 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/backup", h.auth("admin", h.backupInfo))
 	m.HandleFunc("POST /api/backup", h.auth("admin", h.createBackup))
 	m.HandleFunc("GET /api/backup/file/{id}", h.auth("admin", h.backupFile))
+	m.HandleFunc("POST /api/move/start", h.auth("admin", h.moveStart))
+	m.HandleFunc("POST /api/move/cancel", h.auth("admin", h.moveCancel))
+	m.HandleFunc("POST /api/move/agents", h.auth("admin", h.moveAgents))
+	m.HandleFunc("GET /api/instance/proof", h.handleProof)
 
 	m.HandleFunc("GET /api/agent/stream", h.agentStream)
 	m.HandleFunc("POST /api/agent/ping", h.agentPing)

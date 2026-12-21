@@ -74,6 +74,9 @@ func (h *Hub) agentStream(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, ": connected\n\n")
 	fl.Flush()
 	h.pump()
+	if to := h.movedTo(); to != "" { // an agent that missed the move
+		go ac.send("hub-moved", h.movedMsg(to))
+	}
 
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()

@@ -27,7 +27,16 @@ type Agent struct {
 	run    *runner.Runner
 	post   *http.Client
 
-	updating bool // a self-update is under way
+	updating bool               // a self-update is under way
+	drop     context.CancelFunc // ends the current connection to the hub
+	moving   bool               // following the hub to its new address
+}
+
+// hub is the hub's address, which changes when the hub moves.
+func (a *Agent) hub() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Hub
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -84,7 +93,7 @@ func (a *Agent) ping() {
 }
 
 func (a *Agent) do(method, path string, body io.Reader, ct string) error {
-	req, err := http.NewRequest(method, a.Hub+path, body)
+	req, err := http.NewRequest(method, a.hub()+path, body)
 	if err != nil {
 		return err
 	}
@@ -104,8 +113,14 @@ func (a *Agent) do(method, path string, body io.Reader, ct string) error {
 	return nil
 }
 
-func (a *Agent) connect(ctx context.Context) error {
-	req, _ := http.NewRequestWithContext(ctx, "GET", a.Hub+"/api/agent/stream", nil)
+func (a *Agent) connect(parent context.Context) error {
+	ctx, drop := context.WithCancel(parent)
+	defer drop()
+	a.mu.Lock()
+	a.drop = drop
+	a.mu.Unlock()
+	hub := a.hub()
+	req, _ := http.NewRequestWithContext(ctx, "GET", hub+"/api/agent/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+a.Token)
 	req.Header.Set("Accept", "text/event-stream")
 	cl := &http.Client{} // no timeout: long-lived stream
@@ -117,7 +132,7 @@ func (a *Agent) connect(ctx context.Context) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("hub answered %d (check token)", resp.StatusCode)
 	}
-	log.Printf("agent: connected to %s", a.Hub)
+	log.Printf("agent: connected to %s", hub)
 	go a.ping()
 
 	// heartbeat info refresh while connected
@@ -182,6 +197,12 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 			return
 		}
 		go a.pack(in.ID, in.Paths)
+	case "hub-moved":
+		var m moveMsg
+		if json.Unmarshal([]byte(data), &m) != nil {
+			return
+		}
+		go a.follow(ctx, m)
 	case "cancel":
 		var id string
 		json.Unmarshal([]byte(data), &id)

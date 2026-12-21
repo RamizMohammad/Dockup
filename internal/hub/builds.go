@@ -161,6 +161,9 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 // enqueueWith is enqueue with a one-off build cache choice for a deploy:
 // "on" builds with the cache, "off" without it, "" follows the project.
 func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]string, commit, cache string) (*store.Build, error) {
+	if to := h.movedTo(); to != "" {
+		return nil, fmt.Errorf("this hub has moved to %s: deploy from there", to)
+	}
 	var out *store.Build
 	var err error
 	h.db.Update(func(s *store.State) {

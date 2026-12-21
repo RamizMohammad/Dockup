@@ -4269,7 +4269,53 @@ function backupBody(bk) {
     h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Passphrase', pass, h('span', { class: 'hint' }, 'At least ' + bk.minPassphrase + ' characters.')), h('label', { class: 'f' }, 'Same passphrase again', pass2)),
     conf ? h('label', { class: 'f' }, bk.confirm === 'code' ? 'Code from your authenticator app' : 'Your password', conf, h('span', { class: 'hint' }, 'A backup holds every secret of this hub, so Dockup asks you to confirm it is you.')) : null,
     err, h('div', {}, btn), result, list);
-  return [out];
+  return [out, moveCard(bk)];
+}
+
+// Moving this hub to another server, step by step.
+function moveCard(bk) {
+  const inst = bk.instance;
+  const card = h('div', { class: 'stack', style: { marginTop: '18px', paddingTop: '16px', borderTop: '1px solid var(--line)' } }, h('b', {}, 'Move this hub to another server'));
+  const reload = async () => { boot = await api('GET', '/api/boot'); route(); };
+  if (inst.paused && (inst.pausedWhy === 'copied' || inst.pausedWhy === 'restored')) {
+    card.append(h('div', { class: 'callout' }, icon('alert'), h('div', { class: 'grow' }, 'This hub was moved' + (inst.movedFrom ? ' from ' + inst.movedFrom : '') + '. Scheduled and webhook builds are paused until you finish the move.')),
+      h('div', {}, h('a', { class: 'btn primary', href: '#/move' }, icon('check'), 'Finish move')));
+    return card;
+  }
+  if (inst.movedTo) {
+    card.append(h('div', { class: 'callout info' }, icon('check'), h('div', { class: 'grow' }, 'Agents were sent to ', h('b', {}, inst.movedTo),
+      '. Agents that were offline follow when they next connect here, so keep this hub running until every agent shows online on the new one. Builds can no longer start here.')),
+    h('div', {}, h('a', { class: 'btn', href: inst.movedTo + '/#/servers', target: '_blank', rel: 'noopener' }, icon('external'), 'Open the new hub')));
+    return card;
+  }
+  if (inst.pausedWhy !== 'moving') {
+    card.append(h('div', { class: 'hint' }, 'Dockup pauses scheduled and webhook builds here, you make a backup and restore it on the new server\'s first-run screen, then this hub sends every agent to the new address. Projects, servers, users and history come along; agents keep their tokens.'),
+      h('div', {}, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        if (!(await confirmDialog('Move this hub?', 'Scheduled and webhook builds stop here now, so the old and the new hub never deploy at the same time. Manual deploys still work until the agents move. You can call the move off until then.', { ok: 'Start the move' }))) return;
+        try { const r = await api('POST', '/api/move/start'); if (r.running) toast(r.running + ' build(s) still running: let them finish before you make the backup'); await reload(); } catch (x) { fail(x); }
+      } }, icon('rocket'), 'Move this hub')));
+    return card;
+  }
+  const url = h('input', { class: 'inp', placeholder: 'https://new-deploy.example.com', autocomplete: 'off' });
+  const err = h('div', { class: 'err' });
+  const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    err.textContent = '';
+    busy(go, true, 'Checking the new hub…');
+    try {
+      const r = await api('POST', '/api/move/agents', { url: url.value.trim() });
+      await alertDialog('Agents sent', r.sent + ' agent' + (r.sent === 1 ? '' : 's') + ' are switching to the new hub.' + ((r.offline || []).length ? ' Offline now, and following when they next connect here: ' + r.offline.join(', ') + '.' : ''), 'info');
+      await reload();
+    } catch (x) { err.textContent = x.message; } finally { busy(go, false); }
+  } }, icon('send'), 'Point agents to the new hub');
+  card.append(h('ol', { class: 'doc-list' },
+    h('li', {}, 'Make a backup above, with server files on.'),
+    h('li', {}, 'On the new server, start a fresh hub with the same compose file and choose Restore from backup on its first screen.'),
+    h('li', {}, 'Enter the new hub\'s address below. Dockup checks that it is the restored copy, then sends every agent there.')),
+  h('label', { class: 'f' }, 'New hub address', url), err,
+  h('div', { class: 'flex' }, go, h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+    try { await api('POST', '/api/move/cancel'); toast('Move called off: scheduled and webhook builds run again'); await reload(); } catch (x) { fail(x); }
+  } }, 'Call off the move')));
+  return card;
 }
 
 async function pageSettings() {
