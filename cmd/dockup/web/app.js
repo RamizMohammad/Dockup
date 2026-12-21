@@ -889,6 +889,7 @@ function renderAuth() {
   const q = new URLSearchParams(location.search).get('error');
   if (q) history.replaceState(null, '', location.pathname + location.hash);
   let mode = boot.mfa ? 'mfa' : boot.needSetup ? 'setup' : 'signin';
+  let setupWay = /restore/.test(location.hash) ? 'restore' : 'new';
   const panel = h('div', { class: 'auth-panel' });
   const draw = () => {
     clear(panel);
@@ -910,7 +911,12 @@ function renderAuth() {
         h('button', { type: 'button', class: setup ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { mode = 'setup'; draw(); } }, 'First-run setup')));
     }
     if (q) panel.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, q)));
-    panel.append(setup ? setupForm() : signinForm());
+    if (setup) {
+      panel.append(h('div', { class: 'seg', style: { width: '100%' } },
+        h('button', { type: 'button', class: setupWay === 'new' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { setupWay = 'new'; draw(); } }, 'Start fresh'),
+        h('button', { type: 'button', class: setupWay === 'restore' ? 'on' : '', style: { flex: 1, justifyContent: 'center' }, onclick: () => { setupWay = 'restore'; draw(); } }, 'Restore from backup')));
+    }
+    panel.append(setup ? (setupWay === 'restore' ? restoreForm(panel) : setupForm()) : signinForm());
     }
     panel.append(h('div', { class: 'auth-foot' },
       boot.tls ? h('span', { class: 'okc' }, icon('lock'), 'Encrypted connection')
@@ -1105,6 +1111,70 @@ function setupForm() {
   h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Password', pw), h('label', { class: 'f' }, 'Confirm', pw2)),
   h('div', { class: 'hint' }, 'At least 10 characters. A passphrase works well.'), err, btn,
   h('div', { class: 'hint', style: { textAlign: 'center' } }, 'Next: a two-minute guided setup to get your first stack live.'));
+}
+
+// Restore a backup into this fresh hub. The file goes up as it is, with the
+// setup code and the passphrase in headers; the answer says what came back.
+function restoreForm(panel) {
+  const code = h('input', { class: 'inp mono', placeholder: 'XXXX-XXXX-XXXX', autocomplete: 'off', required: true });
+  const file = h('input', { class: 'inp', type: 'file', accept: '.dockup', required: true });
+  const pass = h('input', { class: 'inp', type: 'password', autocomplete: 'off', required: true });
+  const err = h('div', { class: 'err' });
+  const prog = h('div', { class: 'hint' });
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Restore backup', icon('right'));
+  const send = (f) => new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/restore');
+    x.setRequestHeader('X-Dockup', '1');
+    x.setRequestHeader('X-Setup-Code', code.value.trim());
+    x.setRequestHeader('X-Passphrase', btoa(String.fromCharCode(...new TextEncoder().encode(pass.value))));
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) prog.textContent = e.loaded < e.total ? 'Uploading ' + Math.round(100 * e.loaded / e.total) + '%' : 'Unpacking and checking the backup…'; };
+    x.onload = () => {
+      let d = null; try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      if (x.status === 200 && d) resolve(d);
+      else reject(new Error(x.status === 413 ? 'The file is larger than your reverse proxy accepts: raise its upload limit (nginx: client_max_body_size) or restore with dockup restore on the server'
+        : (d && d.error) || x.statusText || ('HTTP ' + x.status)));
+    };
+    x.onerror = () => reject(new Error('The upload did not reach the hub'));
+    x.send(f);
+  });
+  return h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = '';
+    const f = file.files && file.files[0];
+    if (!f) { err.textContent = 'Choose the backup file'; return; }
+    busy(btn, true, 'Restoring…');
+    try {
+      const rep = await send(f);
+      clear(panel).append(restoreDone(rep));
+    } catch (x) { err.textContent = x.message; prog.textContent = ''; shake(err.closest('form') || err); } finally { busy(btn, false); }
+  } },
+  h('div', { class: 'callout info' }, icon('lock'), h('div', {}, 'Moving a hub? Make a backup on the old one under System Settings > Backup & move, then bring it here. Enter this hub\'s setup code from its log (',
+    h('code', {}, 'docker logs dockup'), ').')),
+  h('label', { class: 'f' }, 'Setup code', code),
+  h('label', { class: 'f' }, 'Backup file', file),
+  h('label', { class: 'f' }, 'Backup passphrase', pass),
+  err, prog, btn,
+  h('div', { class: 'hint', style: { textAlign: 'center' } }, 'Everyone signs in again afterwards, with the same accounts as before.'));
+}
+
+// After a restore: what came back, the old hub's settings, and what to do next.
+function restoreDone(rep) {
+  const lw = rep.local;
+  const envBlob = rep.env ? URL.createObjectURL(new Blob([rep.env], { type: 'text/plain' })) : null;
+  return h('div', { class: 'stack' },
+    h('div', { class: 'auth-head' }, h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), 'Restored'),
+      h('h1', {}, 'Welcome back'),
+      h('div', { class: 'sub' }, 'This hub now holds the backup of ', h('b', {}, rep.host || 'the old hub'), ' from ', fmtDate(rep.created), ' (Dockup ', rep.version, ').'))),
+    lw ? h('div', { class: 'callout info' }, icon('file'), h('div', {}, 'Server files: ', (lw.written || []).length, ' written, ', lw.same || 0, ' already here',
+      (lw.kept || []).length ? ', ' + lw.kept.length + ' left as they were because this server has its own copy' : '', '.',
+      (lw.failed || []).length ? h('div', { class: 'hint' }, 'Could not write: ', lw.failed.join('; ')) : null)) : null,
+    (rep.warnings || []).map((w) => h('div', { class: 'callout' }, icon('alert'), h('div', {}, w))),
+    rep.env ? h('div', { class: 'stack', style: { gap: '6px' } }, h('b', {}, 'The old hub\'s settings'),
+      h('div', { class: 'hint' }, 'DOCKUP_URL and sign-in provider secrets live in the hub\'s environment, not its data. Put these in this hub\'s env file and restart it, after checking DOCKUP_URL.'),
+      h('div', { class: 'flex' }, h('a', { class: 'btn sm', href: envBlob, download: 'dockup.env' }, icon('download'), 'Download dockup.env'), copyBtn(rep.env, 'Settings'))) : null,
+    h('div', { class: 'callout' }, icon('pause'), h('div', {}, 'Scheduled and webhook builds stay paused until an admin opens System Settings > Backup & move and finishes the move.')),
+    h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => { history.replaceState(null, '', location.pathname + '#/settings?sec=backup'); start(); } }, 'Sign in', icon('right')));
 }
 
 // =====================================================================

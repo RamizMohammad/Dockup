@@ -4,8 +4,12 @@ package hub
 
 import (
 	"context"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -277,4 +281,66 @@ func safeFileName(s string) string {
 // Filled in with the agent side; until then agents are reported as skipped.
 func (h *Hub) collectAgent(ctx context.Context, sv store.Server, paths []runner.PackPath, w io.Writer) (runner.PackReport, error) {
 	return runner.PackReport{}, fmt.Errorf("collecting files from agents is not available yet")
+}
+
+// POST /api/restore: restores a backup into a fresh hub. The body is the
+// backup file; the setup code and the passphrase (base64) come in headers.
+func (h *Hub) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if h.hit("restore|"+h.clientIP(r), 10, 10*time.Minute) {
+		fail(w, 429, "too many attempts, try later")
+		return
+	}
+	h.mu.Lock()
+	code := h.setupCode
+	h.mu.Unlock()
+	norm := func(v string) string { return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(v), "-", "")) }
+	if code == "" {
+		fail(w, 409, "this hub is already set up: a backup can only be restored into a fresh hub")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(norm(r.Header.Get("X-Setup-Code"))), []byte(norm(code))) != 1 {
+		fail(w, 403, "invalid setup code: see the hub log (docker logs dockup) or <data dir>/setup-code")
+		return
+	}
+	pb, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Passphrase"))
+	if err != nil || len(pb) == 0 {
+		fail(w, 400, "enter the backup's passphrase")
+		return
+	}
+	if !h.backupMu.TryLock() {
+		fail(w, 409, "a restore is already running")
+		return
+	}
+	defer h.backupMu.Unlock()
+	stage, err := os.MkdirTemp(h.cfg.DataDir, ".restore-*")
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	defer os.RemoveAll(stage)
+	m, err := backup.Extract(r.Body, string(pb), stage, restoreLimit)
+	if err != nil {
+		switch {
+		case errors.Is(err, backup.ErrPassphrase):
+			fail(w, 403, err.Error())
+		default:
+			fail(w, 400, err.Error())
+		}
+		return
+	}
+	rep, err := installBackup(r.Context(), stage, m, h.cfg.DataDir, h.cfg.Version, false)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if err := h.db.Reload(); err != nil {
+		fail(w, 500, "the backup was written but could not be loaded: restart the hub. "+err.Error())
+		return
+	}
+	h.checkMoved()
+	h.initSetupCode()
+	h.local.ResumeScalers()
+	h.audit(r, "", "settings.restore", fmt.Sprintf("backup of %s from %s (%s)", m.Host, m.Created.Format(time.RFC3339), m.Version))
+	log.Printf("restored the backup of %s made %s by Dockup %s", m.Host, m.Created.Format(time.RFC3339), m.Version)
+	writeJSON(w, 200, rep)
 }

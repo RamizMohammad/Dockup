@@ -38,6 +38,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/boot", h.handleBoot)
 	m.HandleFunc("POST /api/setup", sameOrigin(h.handleSetup))
+	m.HandleFunc("POST /api/restore", sameOrigin(h.handleRestore))
 	m.HandleFunc("POST /api/login", sameOrigin(h.handleLogin))
 	m.HandleFunc("POST /api/logout", sameOrigin(h.handleLogout))
 	m.HandleFunc("POST /api/login/mfa", sameOrigin(h.handleMFA))

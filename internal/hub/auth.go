@@ -262,6 +262,9 @@ func (h *Hub) initSetupCode() {
 	p := filepath.Join(h.cfg.DataDir, "setup-code")
 	if !empty {
 		os.Remove(p)
+		h.mu.Lock()
+		h.setupCode = ""
+		h.mu.Unlock()
 		return
 	}
 	code := ""
