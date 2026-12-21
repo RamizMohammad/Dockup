@@ -928,6 +928,9 @@ func HostName() string {
 			return n
 		}
 	}
+	if inContainer() {
+		return "" // the container's own name changes on every recreate: better none
+	}
 	h, _ := os.Hostname()
 	return h
 }
