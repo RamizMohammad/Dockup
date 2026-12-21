@@ -528,6 +528,7 @@ func (h *Hub) janitor(ctx interface{ Done() <-chan struct{} }) {
 			return
 		case <-t.C:
 			now := time.Now()
+			h.cleanBackupTmp()
 			h.db.Mutate(func(s *store.State) bool {
 				users := map[string]*store.User{}
 				for _, u := range s.Users {

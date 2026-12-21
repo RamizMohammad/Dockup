@@ -2414,3 +2414,7 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .toast .t-act { margin-top: 8px; }
 .badge svg { width: 11px; height: 11px; }
 td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
+
+/* move under way: a strip at the top of every page */
+.move-banner { align-items: center; margin-bottom: 14px; }
+.move-banner .grow { flex: 1; }

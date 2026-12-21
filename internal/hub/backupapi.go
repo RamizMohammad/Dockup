@@ -1,0 +1,280 @@
+package hub
+
+// The Backup & move section of System Settings, and its API.
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/RamizMohammad/dockup/internal/backup"
+	"github.com/RamizMohammad/dockup/internal/runner"
+	"github.com/RamizMohammad/dockup/internal/store"
+)
+
+// packWait is a request for an agent's server files, waiting for its upload.
+type packWait struct {
+	serverID string
+	file     *os.File
+	done     chan runner.PackReport
+	errMsg   string
+}
+
+func (h *Hub) backupTmp() string { return filepath.Join(h.cfg.DataDir, "backups-tmp") }
+
+// cleanBackupTmp removes downloads older than 15 minutes.
+func (h *Hub) cleanBackupTmp() {
+	ents, _ := os.ReadDir(h.backupTmp())
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > 15*time.Minute {
+			os.Remove(filepath.Join(h.backupTmp(), e.Name()))
+		}
+	}
+}
+
+// confirmWho asks a person who signed in with a cookie to prove it is them
+// again: their authenticator code if they use one, else their password.
+// Accounts with neither (single sign-on only) need nothing more.
+func (h *Hub) confirmWho(r *http.Request, u *store.User, confirm string) error {
+	if sessionID(r) == "" {
+		return nil // an API token
+	}
+	if h.limited("confirm|"+u.ID, 10) {
+		return fmt.Errorf("too many attempts, try again in 15 minutes")
+	}
+	ok := true
+	switch {
+	case u.HasTOTP():
+		ok, _, _ = h.useSecondFactor(u.ID, confirm)
+	case u.Allows("password") && u.PassHash != "":
+		ok = checkPassword(confirm, u.PassHash)
+	}
+	if !ok {
+		h.hit("confirm|"+u.ID, 10, 15*time.Minute)
+		if u.HasTOTP() {
+			return fmt.Errorf("that authenticator code does not match")
+		}
+		return fmt.Errorf("that password does not match")
+	}
+	h.clearHits("confirm|" + u.ID)
+	return nil
+}
+
+func confirmKind(u *store.User) string {
+	switch {
+	case u.HasTOTP():
+		return "code"
+	case u.Allows("password") && u.PassHash != "":
+		return "password"
+	}
+	return ""
+}
+
+func dirSize(p string) int64 {
+	var n int64
+	filepath.Walk(p, func(_ string, fi os.FileInfo, err error) error {
+		if err == nil && fi.Mode().IsRegular() {
+			n += fi.Size()
+		}
+		return nil
+	})
+	return n
+}
+
+// GET /api/backup
+func (h *Hub) backupInfo(w http.ResponseWriter, r *http.Request, u *store.User) {
+	type srv struct {
+		ID     string    `json:"id"`
+		Name   string    `json:"name"`
+		Local  bool      `json:"local"`
+		Online bool      `json:"online"`
+		Paths  int       `json:"paths"`
+		Files  time.Time `json:"files"`
+	}
+	var servers []srv
+	var in store.Instance
+	var recs []*store.BackupRecord
+	h.db.View(func(s *store.State) {
+		if s.Instance != nil {
+			in = *s.Instance
+		}
+		for _, sv := range s.Servers {
+			servers = append(servers, srv{ID: sv.ID, Name: sv.Name, Local: sv.Local, Online: h.isOnline(sv), Paths: len(serverPaths(s, sv.ID)), Files: sv.Files})
+		}
+		for i := len(s.Backups) - 1; i >= 0 && len(recs) < 10; i-- {
+			c := *s.Backups[i]
+			recs = append(recs, &c)
+		}
+	})
+	st, _ := os.Stat(filepath.Join(h.cfg.DataDir, "state.json"))
+	var stSize int64
+	if st != nil {
+		stSize = st.Size()
+	}
+	writeJSON(w, 200, map[string]any{"instance": in, "servers": servers, "backups": recs, "confirm": confirmKind(u),
+		"sizes":   map[string]int64{"state": stSize, "logs": dirSize(filepath.Join(h.cfg.DataDir, "logs")), "logos": dirSize(filepath.Join(h.cfg.DataDir, "logos"))},
+		"version": h.cfg.Version, "minPassphrase": backup.MinPassphrase})
+}
+
+// source is a running hub as a backup source.
+func (h *Hub) source() backupSource {
+	key := h.db.Key()
+	return backupSource{db: h.db, dataDir: h.cfg.DataDir, version: h.cfg.Version, url: h.cfg.PublicURL,
+		collect: h.collectAgent,
+		keep: func(sv store.Server, tarFile string) {
+			if sealServerFiles(h.cfg.DataDir, key, sv.ID, tarFile) == nil {
+				h.db.Update(func(s *store.State) {
+					if x := h.serverByID(s, sv.ID); x != nil {
+						x.Files = time.Now()
+					}
+				})
+			}
+		}}
+}
+
+// POST /api/backup: makes a backup. With a session it is kept for a short
+// while and downloaded from /api/backup/file/{id}; with an API token
+// (?download=1) the file is the answer itself.
+func (h *Hub) createBackup(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var b struct {
+		Passphrase  string `json:"passphrase"`
+		History     bool   `json:"history"`
+		Logs        bool   `json:"logs"`
+		ServerFiles bool   `json:"serverFiles"`
+		Confirm     string `json:"confirm"`
+	}
+	if readJSON(r, &b) != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	if len(b.Passphrase) < backup.MinPassphrase {
+		fail(w, 400, fmt.Sprintf("use a passphrase of at least %d characters", backup.MinPassphrase))
+		return
+	}
+	if err := h.confirmWho(r, u, b.Confirm); err != nil {
+		fail(w, 403, err.Error())
+		return
+	}
+	if !h.backupMu.TryLock() {
+		fail(w, 409, "a backup or restore is already running")
+		return
+	}
+	defer h.backupMu.Unlock()
+	o := backup.Options{History: b.History, Logs: b.Logs, ServerFiles: b.ServerFiles}
+	name := fmt.Sprintf("dockup-%s-%s.dockup", safeFileName(h.instanceHost()), time.Now().Format("2006-01-02-1504"))
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
+	defer cancel()
+	record := func(size int64) {
+		h.db.Update(func(s *store.State) {
+			s.Backups = append(s.Backups, &store.BackupRecord{Time: time.Now(), By: u.Login, Name: name, Size: size, History: o.History, Logs: o.Logs, Files: o.ServerFiles})
+			if len(s.Backups) > 50 {
+				s.Backups = s.Backups[len(s.Backups)-50:]
+			}
+		})
+		h.audit(r, u.Login, "settings.backup", fmt.Sprintf("%s (%d KB)", name, size>>10))
+	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		cw := &countWriter{w: w}
+		if _, err := makeBackup(ctx, h.source(), cw, b.Passphrase, o); err != nil {
+			if cw.n == 0 {
+				fail(w, 500, err.Error())
+			}
+			return
+		}
+		record(cw.n)
+		return
+	}
+	h.cleanBackupTmp()
+	if err := os.MkdirAll(h.backupTmp(), 0o700); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	id := store.NewID()
+	p := filepath.Join(h.backupTmp(), id)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	m, err := makeBackup(ctx, h.source(), f, b.Passphrase, o)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(p)
+		fail(w, 500, "backup failed: "+err.Error())
+		return
+	}
+	fi, _ := os.Stat(p)
+	record(fi.Size())
+	os.WriteFile(p+".name", []byte(name), 0o600)
+	writeJSON(w, 200, map[string]any{"id": id, "name": name, "size": fi.Size(), "servers": m.Servers, "files": len(m.Files)})
+}
+
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// GET /api/backup/file/{id}
+func (h *Hub) backupFile(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id := r.PathValue("id")
+	if !store.ValidID(id) {
+		fail(w, 404, "not found")
+		return
+	}
+	p := filepath.Join(h.backupTmp(), id)
+	f, err := os.Open(p)
+	if err != nil {
+		fail(w, 404, "this download has expired: make the backup again")
+		return
+	}
+	defer f.Close()
+	name, _ := os.ReadFile(p + ".name")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(strings.TrimSuffix(string(name), ".dockup"))+`.dockup"`)
+	fi, _ := f.Stat()
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+func (h *Hub) instanceHost() string {
+	host := ""
+	h.db.View(func(s *store.State) {
+		if s.Instance != nil {
+			host = s.Instance.Host
+		}
+	})
+	return host
+}
+
+func safeFileName(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "hub"
+	}
+	return b.String()
+}
+
+// collectAgent asks an agent to pack its server files and waits for them.
+// Filled in with the agent side; until then agents are reported as skipped.
+func (h *Hub) collectAgent(ctx context.Context, sv store.Server, paths []runner.PackPath, w io.Writer) (runner.PackReport, error) {
+	return runner.PackReport{}, fmt.Errorf("collecting files from agents is not available yet")
+}

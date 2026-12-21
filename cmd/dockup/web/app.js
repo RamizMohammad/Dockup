@@ -1133,7 +1133,8 @@ const NAV = [
   { id: 'users', href: '#/users', icon: 'users', label: 'Users & Roles', role: 'admin' },
   { id: 'settings', href: '#/settings', icon: 'sliders', label: 'System Settings', role: 'admin',
     subs: () => [{ href: '#/settings?sec=github-app', label: 'GitHub App', icon: 'git' }, { href: '#/settings?sec=sso', label: 'Sign-in providers', icon: 'shield' },
-      { href: '#/settings?sec=signup', label: 'Auto sign-up', icon: 'users' }, { href: '#/settings?sec=instance', label: 'Instance', icon: 'info' }] },
+      { href: '#/settings?sec=signup', label: 'Auto sign-up', icon: 'users' }, { href: '#/settings?sec=instance', label: 'Instance', icon: 'info' },
+      { href: '#/settings?sec=backup', label: 'Backup & move', icon: 'download' }] },
   { id: 'audit', href: '#/audit', icon: 'list', label: 'Audit Log', role: 'admin' },
   { h: 'Help' },
   { id: 'guide', href: '#/guide', icon: 'book', label: 'Guide & tutorial',
@@ -1173,6 +1174,7 @@ function shell(active) {
   syncChrome();
   const main = h('main', { class: 'main' });
   main._enter = enter;
+  if (boot.move && can('admin')) main.append(moveBanner());
   if (s.pending) { clearTimeout(s.pending._timer); s.pending.remove(); s.pending = null; }
   const old = s.main;
   if (!old || !old.isConnected) { s.frame.append(main); s.main = main; showMain(main); return main; }
@@ -1186,6 +1188,15 @@ function shell(active) {
   main._timer = setTimeout(() => revealMain(main, true), 1200);
   document.body.classList.add('routing');
   return main;
+}
+// Shown to admins on every page while a move is under way.
+function moveBanner() {
+  const m = boot.move;
+  const text = m.to ? 'This hub has moved to ' + m.to + '. Its agents were sent there; stop this hub once they show online on the new one.'
+    : m.why === 'moving' ? 'This hub is moving: scheduled and webhook builds are paused. Make the backup, restore it on the new server, then point the agents to it.'
+    : 'This hub was moved' + (m.from ? ' from ' + m.from : '') + '. Scheduled and webhook builds are paused until you finish the move.';
+  return h('div', { class: 'callout move-banner', role: 'status' }, icon('alert'), h('div', { class: 'grow' }, text),
+    h('a', { class: 'btn xs primary', href: '#/settings?sec=backup' }, m.to || m.why === 'moving' ? 'Open' : 'Finish move'));
 }
 function revealMain(main, slow) {
   const s = shellEls;
@@ -4128,14 +4139,77 @@ async function githubCard() {
   return card;
 }
 
+const fmtSize = (n) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+
+// What a backup collected from each server: files, and what it had to skip.
+function serverReports(servers) {
+  const rows = (servers || []).filter((s) => s.count || s.error || (s.skipped || []).length || (s.missing || []).length);
+  if (!rows.length) return null;
+  return h('div', { class: 'stack', style: { gap: '6px' } }, rows.map((s) => h('div', { class: 'callout ' + (s.error ? '' : 'info') },
+    icon(s.error ? 'alert' : 'server'),
+    h('div', {}, h('b', {}, s.name), ': ', s.error ? s.error : s.count + ' file' + (s.count === 1 ? '' : 's') + ' (' + fmtSize(s.bytes || 0) + ')',
+      (s.missing || []).length ? h('div', { class: 'hint' }, 'Not found on the server: ', (s.missing || []).join(', ')) : null,
+      (s.skipped || []).length ? h('div', { class: 'hint' }, 'Skipped: ', (s.skipped || []).join('; ')) : null))));
+}
+
+function backupBody(bk) {
+  const out = h('div', { class: 'stack' });
+  const hist = h('input', { type: 'checkbox', checked: true });
+  const files = h('input', { type: 'checkbox', checked: true });
+  const logs = h('input', { type: 'checkbox' });
+  const pass = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', minlength: String(bk.minPassphrase) });
+  const pass2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
+  const conf = bk.confirm ? h('input', { class: 'inp' + (bk.confirm === 'code' ? ' mono' : ''), type: bk.confirm === 'code' ? 'text' : 'password',
+    inputmode: bk.confirm === 'code' ? 'numeric' : null, autocomplete: bk.confirm === 'code' ? 'one-time-code' : 'current-password', placeholder: bk.confirm === 'code' ? '123456' : '' }) : null;
+  const err = h('div', { class: 'err' });
+  const result = h('div', {});
+  const agents = bk.servers.filter((s) => !s.local && s.paths);
+  const offline = agents.filter((s) => !s.online);
+  const btn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    err.textContent = '';
+    if (pass.value.length < bk.minPassphrase) { err.textContent = 'Use a passphrase of at least ' + bk.minPassphrase + ' characters'; return; }
+    if (pass.value !== pass2.value) { err.textContent = 'The passphrases do not match'; return; }
+    if (conf && !conf.value.trim()) { err.textContent = bk.confirm === 'code' ? 'Enter the code from your authenticator app' : 'Enter your password'; return; }
+    busy(btn, true, files.checked && agents.length ? 'Collecting files from servers…' : 'Making the backup…');
+    try {
+      const r = await api('POST', '/api/backup', { passphrase: pass.value, history: hist.checked, logs: logs.checked, serverFiles: files.checked, confirm: conf ? conf.value.trim() : '' });
+      pass.value = ''; pass2.value = ''; if (conf) conf.value = '';
+      clear(result).append(h('div', { class: 'callout info' }, icon('check'), h('div', { class: 'grow' }, h('b', {}, r.name), ' · ', fmtSize(r.size),
+        h('div', { class: 'hint' }, 'The download stays here for 15 minutes. Keep the passphrase with it: without it the file cannot be opened.'))),
+      h('div', {}, h('a', { class: 'btn primary', href: '/api/backup/file/' + r.id, download: r.name }, icon('download'), 'Download backup')),
+      serverReports(r.servers));
+      bk.backups = [{ time: new Date().toISOString(), by: boot.user.login, name: r.name, size: r.size }].concat(bk.backups || []);
+      drawList();
+    } catch (x) { err.textContent = x.message; } finally { busy(btn, false); }
+  } }, icon('download'), 'Make backup');
+  const list = h('div', {});
+  const drawList = () => {
+    clear(list);
+    if (!(bk.backups || []).length) return;
+    list.append(h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Backup'), h('th', {}, 'Size'), h('th', {}, 'By'), h('th', {}, 'When'))),
+      h('tbody', {}, bk.backups.map((b) => h('tr', {}, h('td', { class: 'm' }, b.name), h('td', {}, fmtSize(b.size)), h('td', {}, b.by), h('td', { title: fmtDate(b.time) }, ago(b.time))))))));
+  };
+  drawList();
+  out.append(
+    h('div', { class: 'hint' }, 'A backup holds every project, server, credential, user (with their passwords, authenticator apps and passkeys), setting and custom icon, encrypted as a whole with the passphrase you choose. Restore it on a fresh hub from its first-run screen. Your apps\' own volumes and databases are not part of it.'),
+    h('label', { class: 'check' }, hist, h('div', {}, h('b', {}, 'Build history and audit log'), h('span', { class: 'hint' }, 'Build records, so history and rollbacks look as they did. State file now ' + fmtSize(bk.sizes.state) + '.'))),
+    h('label', { class: 'check' }, files, h('div', {}, h('b', {}, 'Server files'), h('span', { class: 'hint' }, 'Env files, required files and path-mode compose folders your projects use on each server. Folders over 200 MB and .git folders are skipped.' +
+      (offline.length ? ' Offline now, so not collected: ' + offline.map((s) => s.name).join(', ') + '.' : '')))),
+    h('label', { class: 'check' }, logs, h('div', {}, h('b', {}, 'Console logs'), h('span', { class: 'hint' }, 'The full output of every kept build: ' + fmtSize(bk.sizes.logs) + '.'))),
+    h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Passphrase', pass, h('span', { class: 'hint' }, 'At least ' + bk.minPassphrase + ' characters.')), h('label', { class: 'f' }, 'Same passphrase again', pass2)),
+    conf ? h('label', { class: 'f' }, bk.confirm === 'code' ? 'Code from your authenticator app' : 'Your password', conf, h('span', { class: 'hint' }, 'A backup holds every secret of this hub, so Dockup asks you to confirm it is you.')) : null,
+    err, h('div', {}, btn), result, list);
+  return [out];
+}
+
 async function pageSettings() {
   const main = shell('settings'); if (adminOnly(main)) return;
   const hq = new URLSearchParams(location.hash.split('?')[1] || '');
   if (hq.get('github_error')) toast(hq.get('github_error'), 'bad');
   else if (hq.get('github') === 'installed') toast('GitHub App installed: pick a repository when you create a project');
   const jump = hq.get('sec');
-  let d, gcard;
-  try { [d, gcard] = await Promise.all([api('GET', '/api/settings'), githubCard()]); } catch (e) { fail(e); return; }
+  let d, gcard, bk;
+  try { [d, gcard, bk] = await Promise.all([api('GET', '/api/settings'), githubCard(), api('GET', '/api/backup')]); } catch (e) { fail(e); return; }
   const g = githubCard.last || {};
   const st = d.settings;
   const allow = h('textarea', { class: 'inp', rows: '4', placeholder: '@company.com\nalex@partner.io', spellcheck: 'false' });
@@ -4181,6 +4255,10 @@ async function pageSettings() {
               d.host && d.host.container && !d.host.mounted ? 'warn' : 'ok']].map(([k, v, ic, tone]) =>
             h('div', { class: 'in-cell' + (tone ? ' ' + tone : '') }, h('span', { class: 'in-k' }, icon(ic), k), h('b', { class: 'm' }, v)))),
         d.host && d.host.container && !d.host.mounted ? h('div', { class: 'hint' }, 'Add ', h('code', {}, '- /:/host:ro'), ' to the container\'s volumes so env files anywhere on the server are found.') : null] },
+    { id: 'backup', title: 'Backup & move', icon: 'download', sub: 'One encrypted file with everything this hub needs to carry on on another server, and the steps to move it.',
+      state: () => bk.instance.paused ? 'warn' : bk.backups && bk.backups.length ? 'done' : 'opt',
+      stateText: () => bk.instance.paused ? 'paused' : bk.backups && bk.backups.length ? 'backed up' : 'no backup yet',
+      summary: () => bk.backups && bk.backups.length ? 'last backup ' + ago(bk.backups[0].time) : 'no backup yet', body: backupBody(bk) },
   ];
   const rp = railPage(items, { base: '#/settings' });
   main.append(pageHeader([{ label: 'admin' }, { label: 'settings' }], 'System Settings', { sub: 'GitHub, sign-in providers, sign-up policy and instance information.' }), rp.el);
