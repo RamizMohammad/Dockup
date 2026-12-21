@@ -411,6 +411,11 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 	if p := h.authenticate(r); p != nil {
 		out["user"] = publicUser(&p.user)
 		out["session"] = h.sessionInfo(p.sessionID)
+		if p.user.Role == "admin" {
+			if mv := h.moveBanner(); mv != nil {
+				out["move"] = mv
+			}
+		}
 	} else if mp := h.mfaState(r); mp != nil {
 		out["mfa"] = mp
 	}

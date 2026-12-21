@@ -1434,6 +1434,10 @@ func (h *Hub) webhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"skipped": "other branch"})
 		return
 	}
+	if on, why := h.paused(); on {
+		fail(w, 503, pausedMsg(why))
+		return
+	}
 	b, err := h.enqueue(id, "deploy", "webhook", "", nil, "")
 	if err != nil {
 		fail(w, 400, err.Error())

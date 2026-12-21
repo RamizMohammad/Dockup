@@ -623,6 +623,10 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	})
+	if on, why := h.paused(); on && len(ids) > 0 {
+		fail(w, 503, pausedMsg(why))
+		return
+	}
 	queued := []int{}
 	for _, id := range ids {
 		if b, err := h.enqueue(id, "deploy", "webhook", "github", nil, ""); err == nil {

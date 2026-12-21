@@ -202,6 +202,16 @@ type Server struct {
 	Docker    string    `json:"docker,omitempty"`
 	Version   string    `json:"version,omitempty"`
 	Created   time.Time `json:"created"`
+	// MachineID is the random ID the agent keeps in its data folder. Another
+	// machine connecting with the same token takes the server over; the IDs
+	// it replaced are kept in Retired and turned away.
+	MachineID string    `json:"machineId,omitempty"`
+	Retired   []string  `json:"retired,omitempty"`
+	MovedFrom string    `json:"movedFrom,omitempty"` // hostname before the last machine change
+	MovedAt   time.Time `json:"movedAt,omitempty"`
+	// Files is when this server's files (env files, extra files, path-mode
+	// folders) were last saved on the hub, for writing back after a move.
+	Files time.Time `json:"files,omitempty"`
 }
 
 type Credential struct {
@@ -461,6 +471,35 @@ type GitHubApp struct {
 	CreatedBy     string    `json:"createdBy"`
 }
 
+// Instance identifies this hub and remembers where it last ran, so a copied
+// or restored hub notices that it moved.
+type Instance struct {
+	ID      string `json:"id"`
+	Host    string `json:"host"`    // server hostname the hub last ran on
+	DataDir string `json:"dataDir"` // data folder it last ran from
+	URL     string `json:"url"`     // DOCKUP_URL it last ran with
+	// Paused holds back scheduled and webhook builds: set after a move until
+	// an admin finishes it, and on the old hub while it moves.
+	Paused    bool      `json:"paused,omitempty"`
+	PausedWhy string    `json:"pausedWhy,omitempty"` // copied | restored | moving
+	MovedFrom string    `json:"movedFrom,omitempty"` // host before the move
+	OldURL    string    `json:"oldUrl,omitempty"`    // DOCKUP_URL before the move
+	MovedAt   time.Time `json:"movedAt,omitempty"`
+	// MovedTo is set on the old hub once its agents were sent to the new one.
+	MovedTo string `json:"movedTo,omitempty"`
+}
+
+// BackupRecord is one backup taken on this hub.
+type BackupRecord struct {
+	Time    time.Time `json:"time"`
+	By      string    `json:"by"`
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	History bool      `json:"history"`
+	Logs    bool      `json:"logs"`
+	Files   bool      `json:"files"`
+}
+
 // Draft is a new project someone started filling in but has not created
 // yet. Data is the form, sealed like other secrets, because it can hold
 // environment values and webhook URLs. A draft never deploys.
@@ -475,20 +514,22 @@ type Draft struct {
 }
 
 type State struct {
-	Users       []*User        `json:"users"`
-	Sessions    []*Session     `json:"sessions"`
-	Tokens      []*APIToken    `json:"tokens"`
-	Servers     []*Server      `json:"servers"`
-	Credentials []*Credential  `json:"credentials"`
-	Projects    []*Project     `json:"projects"`
-	Sections    []*Section     `json:"sections,omitempty"`
-	Drafts      []*Draft       `json:"drafts,omitempty"`
-	Builds      []*Build       `json:"builds"`
-	Audit       []*Audit       `json:"audit"`
-	Settings    Settings       `json:"settings"`
-	Onboarding  Onboarding     `json:"onboarding"`
-	GitHub      *GitHubApp     `json:"githubApp,omitempty"`
-	NextNum     map[string]int `json:"nextNum"`
+	Users       []*User         `json:"users"`
+	Sessions    []*Session      `json:"sessions"`
+	Tokens      []*APIToken     `json:"tokens"`
+	Servers     []*Server       `json:"servers"`
+	Credentials []*Credential   `json:"credentials"`
+	Projects    []*Project      `json:"projects"`
+	Sections    []*Section      `json:"sections,omitempty"`
+	Drafts      []*Draft        `json:"drafts,omitempty"`
+	Builds      []*Build        `json:"builds"`
+	Audit       []*Audit        `json:"audit"`
+	Settings    Settings        `json:"settings"`
+	Onboarding  Onboarding      `json:"onboarding"`
+	GitHub      *GitHubApp      `json:"githubApp,omitempty"`
+	NextNum     map[string]int  `json:"nextNum"`
+	Instance    *Instance       `json:"instance,omitempty"`
+	Backups     []*BackupRecord `json:"backups,omitempty"`
 }
 
 type Store struct {
@@ -507,35 +548,122 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	s := &Store{dir: dir, save: make(chan struct{}, 1)}
-	s.st.NextNum = map[string]int{}
-	if b, err := os.ReadFile(filepath.Join(dir, "state.json")); err == nil {
-		if err := json.Unmarshal(b, &s.st); err != nil {
-			return nil, err
-		}
-		if s.st.NextNum == nil {
-			s.st.NextNum = map[string]int{}
-		}
-		for _, se := range s.st.Sessions { // sessions from 0.1.x had no ID
-			if se.ID == "" {
-				se.ID = NewID()
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	st, err := readState(dir)
+	if err != nil {
 		return nil, err
-	}
-	if len(s.st.Sections) == 0 {
-		s.st.Sections = DefaultSections()
-	}
-	if s.st.Settings.DefaultRole == "" {
-		s.st.Settings.DefaultRole = "viewer"
 	}
 	k, err := loadKey(dir)
 	if err != nil {
 		return nil, err
 	}
-	s.key = k
+	s.st, s.key = st, k
 	go s.flusher()
 	return s, nil
+}
+
+// readState loads state.json from dir, or an empty state when there is none.
+func readState(dir string) (State, error) {
+	var st State
+	st.NextNum = map[string]int{}
+	if b, err := os.ReadFile(filepath.Join(dir, "state.json")); err == nil {
+		if err := json.Unmarshal(b, &st); err != nil {
+			return st, err
+		}
+		if st.NextNum == nil {
+			st.NextNum = map[string]int{}
+		}
+		for _, se := range st.Sessions { // sessions from 0.1.x had no ID
+			if se.ID == "" {
+				se.ID = NewID()
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return st, err
+	}
+	if len(st.Sections) == 0 {
+		st.Sections = DefaultSections()
+	}
+	if st.Settings.DefaultRole == "" {
+		st.Settings.DefaultRole = "viewer"
+	}
+	return st, nil
+}
+
+// Reload reads state.json and the key again, after a restore replaced them.
+func (s *Store) Reload() error {
+	st, err := readState(s.dir)
+	if err != nil {
+		return err
+	}
+	k, err := loadKey(s.dir)
+	if err != nil {
+		return err
+	}
+	s.wmu.Lock()
+	s.mu.Lock()
+	s.st, s.key = st, k
+	s.mu.Unlock()
+	s.wmu.Unlock()
+	return nil
+}
+
+// Key returns the 32-byte key that seals secrets. Only backups need it.
+func (s *Store) Key() []byte { return append([]byte(nil), s.key...) }
+
+// Export returns state.json as a backup holds it: no sessions, and without
+// build history and the audit log unless history is set.
+func (s *Store) Export(history bool) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	st := s.st
+	st.Sessions = nil
+	if !history {
+		st.Builds, st.Audit = nil, nil
+	}
+	return json.MarshalIndent(&st, "", " ")
+}
+
+// CheckKey reports whether the key opens the secrets already in the state.
+// A hub started with the wrong key (a copied data folder whose
+// DOCKUP_SECRET_KEY was left behind) would otherwise run with every
+// credential unreadable.
+func (s *Store) CheckKey() error {
+	var sample string
+	s.View(func(st *State) {
+		for _, c := range st.Credentials {
+			if c.Enc != "" {
+				sample = c.Enc
+				return
+			}
+		}
+		for _, p := range st.Projects {
+			if p.EnvEnc != "" {
+				sample = p.EnvEnc
+				return
+			}
+		}
+		for _, u := range st.Users {
+			if u.TOTP != nil && u.TOTP.SecretEnc != "" {
+				sample = u.TOTP.SecretEnc
+				return
+			}
+		}
+		if st.GitHub != nil && st.GitHub.PrivateKey != "" {
+			sample = st.GitHub.PrivateKey
+		}
+	})
+	if sample == "" {
+		return nil
+	}
+	if _, err := s.Open(sample); err != nil {
+		how := "the data folder's secret.key"
+		if envx.Get("SECRET_KEY") != "" {
+			how = "DOCKUP_SECRET_KEY"
+		}
+		return fmt.Errorf("the saved secrets cannot be opened with %s: this data was made with another key. "+
+			"Bring the old secret.key (or set DOCKUP_SECRET_KEY to the old value) and start again; nothing was changed", how)
+	}
+	return nil
 }
 
 func loadKey(dir string) ([]byte, error) {

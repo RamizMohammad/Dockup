@@ -920,6 +920,18 @@ func Info() (host, osName, dockerVer string) {
 	return
 }
 
+// HostName is the name of the server Docker runs on. In a container
+// os.Hostname is the container's ID, which changes on every recreate.
+func HostName() string {
+	if out, err := exec.Command("docker", "info", "--format", "{{.Name}}").Output(); err == nil {
+		if n := strings.TrimSpace(string(out)); n != "" {
+			return n
+		}
+	}
+	h, _ := os.Hostname()
+	return h
+}
+
 // ComposeVersion returns the docker compose (plugin or standalone) version, or "".
 func ComposeVersion() string {
 	bin, pre := dockerCmd()

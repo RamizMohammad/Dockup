@@ -749,6 +749,9 @@ func (h *Hub) cronLoop(ctx context.Context) {
 				continue
 			}
 			h.cronSeen = key
+			if on, _ := h.paused(); on {
+				continue
+			}
 			var due []store.Project
 			h.db.View(func(s *store.State) {
 				for _, p := range s.Projects {

@@ -107,8 +107,12 @@ func New(cfg Config) (*Hub, error) {
 		ghStates:  map[string]ghState{},
 	}
 	h.logs.onStage = h.stageEvent
+	if err := db.CheckKey(); err != nil {
+		return nil, err
+	}
 	os.MkdirAll(cfg.DataDir+"/work", 0o750)
 	h.bootstrap()
+	h.checkMoved()
 	h.resetMFA()
 	h.initSetupCode()
 	return h, nil
