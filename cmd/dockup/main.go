@@ -33,6 +33,11 @@ usage:
   dockup serve     run the hub (web UI + API)
   dockup agent     run a remote agent that connects to a hub
   dockup version
+  dockup backup  [--out FILE] [--no-history] [--logs] [--no-files] [--passphrase-file F]
+                   encrypted backup of the hub's data folder (works while it runs)
+  dockup backup --plain DIR   copy the data folder as it is, unencrypted
+  dockup restore FILE [--passphrase-file F] [--force]
+                   restore a backup into the data folder; stop the hub first
   (dockup upgrade-container and dockup run-job are used internally: to update
    an agent, and to run a job in a helper that mounts the project's folder)
 
@@ -122,6 +127,19 @@ func main() {
 		}
 		a := &agent.Agent{Hub: hubURL, Token: tok, DataDir: envx.Or("DATA", "./agent-data"), Version: version}
 		a.Run(ctx)
+	case "backup":
+		if err := cmdBackup(ctx, os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "restore":
+		if err := cmdRestore(ctx, os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "put-files":
+		// runs in the short-lived helper container that writes server files back
+		if err := runner.ServePutFiles(os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "run-job":
 		// runs in the short-lived helper container that mounts a job's folder
 		if len(os.Args) != 3 {
