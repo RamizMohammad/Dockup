@@ -250,3 +250,135 @@ func (h *Hub) moveAgents(w http.ResponseWriter, r *http.Request, u *store.User) 
 	h.audit(r, u.Login, "settings.move.agents", url)
 	writeJSON(w, 200, map[string]any{"sent": sent, "offline": offline})
 }
+
+func hostOf(u string) string {
+	p, err := neturl.Parse(u)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(p.Host)
+}
+
+// GET /api/move: the Finish move page.
+func (h *Hub) moveStatus(w http.ResponseWriter, r *http.Request, u *store.User) {
+	type agent struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Online  bool   `json:"online"`
+		Version string `json:"version"`
+	}
+	type proj struct {
+		ID      string   `json:"id"`
+		Name    string   `json:"name"`
+		Missing []string `json:"missing,omitempty"`
+	}
+	var in store.Instance
+	var agents []agent
+	var local []proj
+	var localID, localName string
+	var hooks, passkeyOnly []string
+	gh := false
+	var paths = map[string][]string{}
+	h.db.View(func(s *store.State) {
+		if s.Instance != nil {
+			in = *s.Instance
+		}
+		gh = s.GitHub != nil
+		for _, sv := range s.Servers {
+			if sv.Local {
+				localID, localName = sv.ID, sv.Name
+				continue
+			}
+			agents = append(agents, agent{ID: sv.ID, Name: sv.Name, Version: sv.Version})
+		}
+		for _, p := range s.Projects {
+			if p.Webhook != "" {
+				hooks = append(hooks, p.Name)
+			}
+			if p.ServerID != localID {
+				continue
+			}
+			local = append(local, proj{ID: p.ID, Name: p.Name})
+			one := *p
+			for _, pp := range serverPaths(&store.State{Projects: []*store.Project{&one}}, localID) {
+				paths[p.ID] = append(paths[p.ID], pp.Path)
+			}
+		}
+		for _, x := range s.Users {
+			if len(x.Passkeys) == 0 || (x.Allows("password") && x.PassHash != "") {
+				continue
+			}
+			other := false
+			for _, l := range x.Linked() {
+				if x.Allows(l) {
+					other = true
+				}
+			}
+			if !other {
+				passkeyOnly = append(passkeyOnly, x.Login)
+			}
+		}
+	})
+	h.mu.Lock()
+	for i := range agents {
+		agents[i].Online = h.agents[agents[i].ID] != nil
+	}
+	h.mu.Unlock()
+	for i := range local {
+		for _, p := range paths[local[i].ID] {
+			if !runner.OnServer(p) {
+				local[i].Missing = append(local[i].Missing, p)
+			}
+		}
+	}
+	changed := in.OldURL != "" && hostOf(in.OldURL) != hostOf(h.cfg.PublicURL)
+	out := map[string]any{"instance": in, "url": h.cfg.PublicURL, "urlChanged": changed, "agents": agents,
+		"local": map[string]any{"id": localID, "name": localName, "projects": local}}
+	if changed {
+		provs := []string{}
+		for _, p := range h.providers() {
+			provs = append(provs, p.ID)
+		}
+		out["address"] = map[string]any{"providers": provs, "callbackBase": h.baseURL(r) + "/auth/", "githubApp": gh,
+			"webhooks": hooks, "hookBase": h.baseURL(r) + "/hooks/", "passkeyOnly": passkeyOnly}
+	}
+	writeJSON(w, 200, out)
+}
+
+// POST /api/move/finish: scheduled and webhook builds run again.
+func (h *Hub) moveFinish(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ok := false
+	h.db.Update(func(s *store.State) {
+		if in := s.Instance; in != nil && in.Paused && in.PausedWhy != "moving" {
+			in.Paused, in.PausedWhy, in.MovedFrom, in.OldURL = false, "", "", ""
+			ok = true
+		}
+	})
+	if !ok {
+		fail(w, 409, "there is no move to finish")
+		return
+	}
+	h.audit(r, u.Login, "settings.move.finish", "scheduled and webhook builds run again")
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// POST /api/move/github-hook: point the GitHub App's webhook at this hub.
+func (h *Hub) moveGitHubHook(w http.ResponseWriter, r *http.Request, u *store.User) {
+	a := h.ghApp()
+	if a == nil {
+		fail(w, 404, "no GitHub App is connected")
+		return
+	}
+	tok, err := a.jwt()
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	url := h.baseURL(r) + "/hooks/github"
+	if err := h.ghDo("PATCH", "/app/hook/config", "Bearer "+tok, map[string]string{"url": url}, nil); err != nil {
+		fail(w, 502, err.Error())
+		return
+	}
+	h.audit(r, u.Login, "github.hook", url)
+	writeJSON(w, 200, map[string]string{"url": url, "settings": a.HTMLURL})
+}

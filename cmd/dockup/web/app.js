@@ -1174,7 +1174,7 @@ function restoreDone(rep) {
       h('div', { class: 'hint' }, 'DOCKUP_URL and sign-in provider secrets live in the hub\'s environment, not its data. Put these in this hub\'s env file and restart it, after checking DOCKUP_URL.'),
       h('div', { class: 'flex' }, h('a', { class: 'btn sm', href: envBlob, download: 'dockup.env' }, icon('download'), 'Download dockup.env'), copyBtn(rep.env, 'Settings'))) : null,
     h('div', { class: 'callout' }, icon('pause'), h('div', {}, 'Scheduled and webhook builds stay paused until an admin opens System Settings > Backup & move and finishes the move.')),
-    h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => { history.replaceState(null, '', location.pathname + '#/settings?sec=backup'); start(); } }, 'Sign in', icon('right')));
+    h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => { history.replaceState(null, '', location.pathname + '#/move'); start(); } }, 'Sign in', icon('right')));
 }
 
 // =====================================================================
@@ -1266,7 +1266,7 @@ function moveBanner() {
     : m.why === 'moving' ? 'This hub is moving: scheduled and webhook builds are paused. Make the backup, restore it on the new server, then point the agents to it.'
     : 'This hub was moved' + (m.from ? ' from ' + m.from : '') + '. Scheduled and webhook builds are paused until you finish the move.';
   return h('div', { class: 'callout move-banner', role: 'status' }, icon('alert'), h('div', { class: 'grow' }, text),
-    h('a', { class: 'btn xs primary', href: '#/settings?sec=backup' }, m.to || m.why === 'moving' ? 'Open' : 'Finish move'));
+    h('a', { class: 'btn xs primary', href: m.to || m.why === 'moving' ? '#/settings?sec=backup' : '#/move' }, m.to || m.why === 'moving' ? 'Open' : 'Finish move'));
 }
 function revealMain(main, slow) {
   const s = shellEls;
@@ -4364,6 +4364,64 @@ function moveCard(bk) {
   return card;
 }
 
+// Finish move: what to check on a hub that was copied or restored on a new
+// server, before scheduled and webhook builds run again.
+async function pageMove() {
+  const main = shell('settings'); if (adminOnly(main)) return;
+  let d;
+  try { d = await api('GET', '/api/move'); } catch (e) { fail(e); return; }
+  const inst = d.instance;
+  main.append(pageHeader([{ label: 'admin' }, { label: 'settings', href: '#/settings?sec=backup' }, { label: 'finish move' }], 'Finish the move',
+    { sub: inst.paused ? 'This hub ' + (inst.pausedWhy === 'restored' ? 'was restored from a backup' : 'was copied') + (inst.movedFrom ? ' of ' + inst.movedFrom : '') + '. Check these, then finish: scheduled and webhook builds stay paused until then.'
+      : 'There is no move to finish on this hub.' }));
+  if (!inst.paused || inst.pausedWhy === 'moving') { main.append(h('a', { class: 'btn', href: '#/settings?sec=backup' }, 'Back to Backup & move')); return; }
+  const card = (title, ic, tone, body) => h('section', { class: 'card', style: { marginBottom: '14px' } }, h('div', { class: 'card-h' }, h('h3', {}, icon(ic), ' ', title),
+    tone ? h('span', { class: 'badge ' + tone }, tone === 'ok' ? 'ready' : 'check') : null), h('div', { class: 'card-b stack' }, body));
+  // agents
+  const ag = d.agents || [];
+  const off = ag.filter((a) => !a.online);
+  main.append(card('Agents', 'server', off.length ? 'warn' : 'ok', ag.length ? [
+    h('div', { class: 'tbl-wrap' }, h('table', {}, h('tbody', {}, ag.map((a) => h('tr', {}, h('td', {}, h('span', { class: 'dot sm ' + (a.online ? 'ok' : 'bad') }), ' ', a.name), h('td', { class: 'm' }, a.version || '–'), h('td', {}, a.online ? 'online here' : 'not connected yet')))))),
+    off.length ? h('div', { class: 'hint' }, 'Agents switch on their own once the old hub sends them here (Point agents to the new hub, on the old hub). An agent that missed it can be pointed here by hand: ',
+      h('code', {}, 'docker exec dockup-agent dockup agent set-hub ' + (d.url || location.origin)), ', then ', h('code', {}, 'docker restart dockup-agent'), '. Agents older than this release need DOCKUP_HUB changed instead.') : null]
+    : h('div', { class: 'hint' }, 'This hub has no agents.')));
+  // the hub's own server
+  const lp = (d.local && d.local.projects) || [];
+  const missing = lp.filter((p) => (p.missing || []).length);
+  const redeploy = h('button', { class: 'btn primary', type: 'button', disabled: !lp.length, onclick: async () => {
+    busy(redeploy, true, 'Queueing…');
+    try { const r = await api('POST', '/api/servers/' + d.local.id + '/redeploy'); toast(r.queued + ' deploy' + (r.queued === 1 ? '' : 's') + ' queued'); } catch (x) { fail(x); } finally { busy(redeploy, false); }
+  } }, icon('refresh'), 'Redeploy all ' + lp.length + ' project' + (lp.length === 1 ? '' : 's'));
+  main.append(card('Projects on this server', 'box', missing.length ? 'warn' : lp.length ? null : 'ok', [
+    h('div', { class: 'hint' }, lp.length ? 'Their stacks are not running here yet. Deploy them again to start them on this server; git projects are cloned on the first deploy.' : 'No project runs on the hub\'s own server.'),
+    missing.length ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'Files these projects use are not on this server yet: ', h('ul', { class: 'doc-list' },
+      missing.map((p) => h('li', {}, h('b', {}, p.name), ': ', p.missing.join(', ')))), 'Copy them over, or take a new backup on the old hub with server files on.')) : null,
+    lp.length ? h('div', {}, redeploy) : null]));
+  // address
+  if (d.urlChanged) {
+    const a = d.address;
+    const ghBtn = a.githubApp ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+      busy(ghBtn, true, 'Updating…');
+      try { const r = await api('POST', '/api/move/github-hook'); toast('GitHub App webhook now goes to ' + r.url); } catch (x) { fail(x); } finally { busy(ghBtn, false); }
+    } }, icon('git'), 'Update GitHub App webhook') : null;
+    main.append(card('New address', 'globe', 'warn', [
+      h('div', { class: 'hint' }, 'This hub runs at ', h('b', {}, d.url || '(no DOCKUP_URL)'), ' and the old one at ', h('b', {}, inst.oldUrl), '. These still point at the old address:'),
+      h('ul', { class: 'doc-list' },
+        (a.providers || []).length ? h('li', {}, 'Sign-in providers (', a.providers.join(', '), '): change the redirect URL at each provider to ', h('code', {}, a.callbackBase + '<provider>/callback'), '.') : null,
+        a.githubApp ? h('li', {}, 'GitHub App: its webhook can be updated from here. Change its callback URL to ', h('code', {}, a.callbackBase + 'github/callback'), ' in the app\'s settings on GitHub.') : null,
+        (a.webhooks || []).length ? h('li', {}, 'Project webhooks saved in other services (', a.webhooks.join(', '), '): they now start with ', h('code', {}, a.hookBase), '.') : null,
+        (a.passkeyOnly || []).length ? h('li', {}, 'Passkeys only work on the address they were made for. These accounts sign in with passkeys only and need another way in first (an admin can reset their 2-step sign-in under Users & Roles): ', a.passkeyOnly.join(', '), '.')
+          : h('li', {}, 'Passkeys only work on the address they were made for: people sign in another way once, then add a new passkey on their Account page.')),
+      ghBtn ? h('div', {}, ghBtn) : null]));
+  }
+  main.append(card('Your apps\' data', 'container', null, h('div', { class: 'hint' }, 'Volumes, databases and uploads your stacks keep are not part of a Dockup backup. Move them with your usual tools before you redeploy, so the apps start with their data.')));
+  const fin = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    if (!(await confirmDialog('Finish the move?', 'Scheduled builds and webhooks start running on this hub again. Make sure the old hub is stopped or its agents were sent here, so the two never deploy at the same time.', { ok: 'Finish move' }))) return;
+    try { await api('POST', '/api/move/finish'); boot = await api('GET', '/api/boot'); toast('Move finished'); location.hash = '#/'; } catch (x) { fail(x); }
+  } }, icon('check'), 'Finish move');
+  main.append(h('div', { class: 'flex' }, fin));
+}
+
 async function pageSettings() {
   const main = shell('settings'); if (adminOnly(main)) return;
   const hq = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -5484,6 +5542,7 @@ async function route() {
     else if (a === 'users') await pageUsers();
     else if (a === 'settings') await pageSettings(); // opens the section in ?sec=
     else if (a === 'audit') await pageAudit();
+    else if (a === 'move') await pageMove();
     else if (a === 'account') await pageAccount();
     else if (a === 'welcome') await pageWelcome(b);
     else if (a === 'guide') await pageGuide(b);

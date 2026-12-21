@@ -86,6 +86,12 @@ func PackFilesAs(w io.Writer, paths []PackPath, root string) error {
 	return tw.Close()
 }
 
+// OnServer reports whether path p exists on this server.
+func OnServer(p string) bool {
+	_, ok := onServer(p)
+	return ok
+}
+
 // PackFiles writes the given server paths to w as an uncompressed tar, named
 // by their path on the server without the leading slash. Folders skip .git
 // and anything that is not a regular file; a folder over FolderLimit is

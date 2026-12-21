@@ -6,6 +6,7 @@
 - [Using Dockup](usage.md): path and git projects, required files, env, webhooks, API
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites
+- [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
 - [Security](security.md): what to know before you expose Dockup
 - [Architecture](architecture.md): how the code is laid out
 - [Research: RAM and ease of use](research/ram-and-usability.md): measured footprint, competitor comparison, optimization plan

@@ -138,6 +138,9 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/move/start", h.auth("admin", h.moveStart))
 	m.HandleFunc("POST /api/move/cancel", h.auth("admin", h.moveCancel))
 	m.HandleFunc("POST /api/move/agents", h.auth("admin", h.moveAgents))
+	m.HandleFunc("GET /api/move", h.auth("admin", h.moveStatus))
+	m.HandleFunc("POST /api/move/finish", h.auth("admin", h.moveFinish))
+	m.HandleFunc("POST /api/move/github-hook", h.auth("admin", h.moveGitHubHook))
 	m.HandleFunc("GET /api/instance/proof", h.handleProof)
 
 	m.HandleFunc("GET /api/agent/stream", h.agentStream)
