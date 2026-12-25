@@ -1654,6 +1654,35 @@ function projectsEmpty() {
       : h('a', { class: 'btn', href: '#/guide' }, icon('book'), 'Read the guide')));
 }
 
+// How project cards are ordered, kept in this browser and shared by the
+// dashboard and the Projects page.
+const PROJ_SORTS = [['name', 'Name (A–Z)'], ['recent', 'Recently deployed'], ['failing', 'Failing first'], ['server', 'Server']];
+function projSort() {
+  let v = 'name';
+  try { v = localStorage.getItem('dockup-proj-sort') || 'name'; } catch (e) { /* storage blocked */ }
+  return PROJ_SORTS.some((x) => x[0] === v) ? v : 'name';
+}
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+const lastAt = (p) => p.running ? Date.now() : p.last && !isZero(p.last.finished) ? new Date(p.last.finished).getTime() : 0;
+const failRank = (p) => p.disabled ? 4 : p.running ? 1 : !p.last ? 2 : p.last.status === 'failed' ? 0 : p.last.status === 'success' ? 3 : 2;
+function sortProjects(list, key) {
+  const cmp = {
+    name: byName,
+    recent: (a, b) => lastAt(b) - lastAt(a) || byName(a, b),
+    failing: (a, b) => failRank(a) - failRank(b) || byName(a, b),
+    server: (a, b) => (a.server || '￿').localeCompare(b.server || '￿') || byName(a, b),
+  }[key] || byName;
+  return list.sort(cmp);
+}
+// sortSelect is the small "order by" choice beside a filter box
+function sortSelect(onChange, style) {
+  const cur = projSort();
+  const sel = h('select', { class: 'inp sm', 'aria-label': 'Sort projects', title: 'Sort projects', style: Object.assign({ width: 'auto' }, style || {}),
+    onchange: () => { try { localStorage.setItem('dockup-proj-sort', sel.value); } catch (e) { /* not kept */ } onChange(); } },
+  PROJ_SORTS.map(([v, l]) => h('option', { value: v, selected: v === cur }, 'Sort: ' + l)));
+  return sel;
+}
+
 function projectCards(projects, opts) {
   opts = opts || {};
   const filter = (opts.filter || '').toLowerCase();
@@ -1663,8 +1692,8 @@ function projectCards(projects, opts) {
   const folders = [...new Set(projects.map((p) => p.folder || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
   const folder = opts.folder && folders.includes(opts.folder.v) ? opts.folder.v : null;
   const list = projects.filter((p) => (folder === null || (p.folder || '') === folder) &&
-    (!filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter)))
-    .sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
+    (!filter || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '') + ' ' + (p.source || '')).toLowerCase().includes(filter)));
+  sortProjects(list, projSort());
   const out = h('div', { class: 'pc-wrap' }, folderChips(projects, folders, folder, opts));
   out.append(list.length ? h('div', { class: 'pc-grid' }, list.map(projectCard))
     : h('div', { class: 'card' }, h('div', { class: 'empty' }, 'No projects match “' + opts.filter + '”')));
@@ -1834,7 +1863,7 @@ function projectSections(projects, sections, opts) {
   if (narrowed && !shown.length) out.append(h('div', { class: 'card' }, h('div', { class: 'empty' }, opts.filter ? 'No projects match “' + opts.filter + '”' : 'No projects in this folder')));
   let dragId = null;
   sections.forEach((sc, i) => {
-    const list = by[sc.id].sort((a, b) => (a.folder || '￿').localeCompare(b.folder || '￿') || a.name.localeCompare(b.name));
+    const list = sortProjects(by[sc.id], projSort());
     if ((narrowed || view.empty === 'hide') && !list.length) return;
     const isClosed = !narrowed && !!closed[sc.id];
     const count = projects.filter((p) => p.section === sc.id).length;
@@ -1930,7 +1959,7 @@ async function pageDashboard() {
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, statsSlot,
   h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
-    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
+    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, sortSelect(() => drawTable()), h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
   draftsStrip().then((n) => { if (n && dashDrafts.isConnected) { n.classList.add('compact'); dashDrafts.append(n); } });
   const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
   const draw = () => {
@@ -2061,7 +2090,7 @@ async function pageProjects() {
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  h('div', { class: 'filters' }, filterInp, h('span', { class: 'grow' }), layoutSlot,
+  h('div', { class: 'filters' }, filterInp, sortSelect(() => draw(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
     h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
   draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
   const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
