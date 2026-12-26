@@ -2312,7 +2312,10 @@ async function pageProject(id, tab) {
   if (p.source.kind === 'git') tabs.push(['previews', 'Previews', 'branch']);
   if (canP(p.id, 'admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
-  main.append(h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null))));
+  const tabsEl = h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null)));
+  main.append(tabsEl);
+  // on a narrow screen the strip scrolls; bring the open tab into view
+  requestAnimationFrame(() => { const on = tabsEl.querySelector('.on'); if (on && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = Math.max(0, on.offsetLeft - tabsEl.offsetLeft - 24); });
   const real = builds.filter((b) => b.action !== 'poll');
   if (tab === 'overview') main.append(projectOverview(p, real, lastOk, lastBad, finished));
   else if (tab === 'stages') main.append(stageView(real, { limit: 30 }));
