@@ -312,7 +312,9 @@ function dot(status) {
   return h('span', { class: 'dot ' + c });
 }
 const stc = (s) => ({ success: 'okc', failed: 'badc', running: 'runc', queued: 'warnc' }[s] || 'mute');
-const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll' };
+const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request' };
+// prTag marks a build of a pull request preview.
+const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pull request preview' }, 'PR #' + b.preview) : null;
 
 // =====================================================================
 //  state, roles, cleanup
@@ -2000,7 +2002,7 @@ function recentRow(b) {
   return h('a', { class: 'row-item', href: '#/builds/' + b.id, title: sub },
     h('span', { class: 'dot ' + ({ success: 'ok', failed: 'bad', running: 'run pulse', queued: 'warn', awaiting: 'warn' }[b.status] || '') }),
     h('div', { class: 'ri-main' }, h('div', { class: 'ri-t' }, h('b', {}, (b.project || '?')), h('span', { class: 'm faint' }, '#' + b.number),
-      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null),
+      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null, prTag(b)),
       h('div', { class: 'ri-s' + (b.status === 'failed' ? ' badc' : '') }, sub)),
     h('div', { class: 'ri-r' }, h('b', { class: stc(b.status) }, b.status === 'success' ? 'passed' : b.status), h('span', {}, (d !== null ? dur(d) + ' · ' : '') + ago(b.queued))));
 }
@@ -2199,9 +2201,11 @@ const stageDur = (s) => isZero(s.end) ? Date.now() - new Date(s.start).getTime()
 
 async function pageProject(id, tab) {
   const main = shell('projects');
-  let p, builds;
-  try { [p, builds] = await Promise.all([api('GET', '/api/projects/' + id), api('GET', '/api/builds?project=' + id + '&limit=200')]); }
+  let p, builds, allBuilds;
+  try { [p, allBuilds] = await Promise.all([api('GET', '/api/projects/' + id), api('GET', '/api/builds?project=' + id + '&limit=200')]); }
   catch (e) { main.append(emptyState('alert', 'Project not found', e.message)); return; }
+  // pull request previews have their own tab; the rest is about the project's own stack
+  builds = allBuilds.filter((b) => !b.preview);
   await refreshSummary(); refreshNav();
   const sv = summary && summary.servers.find((s) => s.id === p.serverId);
   const active = builds.find((b) => b.status === 'running' || b.status === 'queued');
@@ -2243,6 +2247,7 @@ async function pageProject(id, tab) {
     h('div', { class: 'row-actions' }, h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Details'), approveActs(Object.assign({ project: p.name }, b), p, () => route())))));
   const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
     ['config', 'Configuration', 'box'], ['balancer', 'Load balancer', 'loadbalancer']];
+  if (p.source.kind === 'git') tabs.push(['previews', 'Previews', 'branch']);
   if (canP(p.id, 'admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null))));
@@ -2253,11 +2258,12 @@ async function pageProject(id, tab) {
   else if (tab === 'config') main.append(projectConfig(p));
   else if (tab === 'webhook') main.append(webhookPanel(p));
   else if (tab === 'balancer') main.append(balancerPanel(p));
+  else if (tab === 'previews') main.append(previewsPanel(p, allBuilds.filter((b) => b.preview)));
   every(5000, async () => {
     try {
       const nb = await api('GET', '/api/builds?project=' + id + '&limit=200');
       const sig = (arr) => arr.map((b) => b.id + b.status + (b.stages || []).length).join();
-      if (sig(nb) !== sig(builds)) route();
+      if (sig(nb) !== sig(allBuilds)) route();
     } catch (e) { /* ignore */ }
   });
 }
@@ -2503,7 +2509,7 @@ async function pageBuilds() {
       h('tbody', {}, list.map((b) => h('tr', { class: 'bg-row', onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
         h('td', { class: 'c' }, dot(b.status)), showP ? h('td', {}, h('a', { class: 'cell-title with-logo', href: '#/projects/' + b.projectId }, logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, b.project || '?')) : null,
         h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
-        h('td', { class: 'm' }, b.action), showSt ? h('td', {}, badge(b.status)) : null,
+        h('td', { class: 'm' }, b.action, b.preview ? [' ', prTag(b)] : null), showSt ? h('td', {}, badge(b.status)) : null,
         h('td', {}, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
         showS ? h('td', {}, h('span', { class: 'tag' }, b.server || '?')) : null, h('td', { class: 'm' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
         h('td', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
@@ -2648,7 +2654,7 @@ async function pageBuild(id) {
   const rollbackSlot = h('span', { class: 'flex', style: { gap: '6px' } });
   let rollbackChecked = false;
   const offerRollback = async () => {
-    if (rollbackChecked || !project || project.disabled || !canP(project.id, 'operator') || !project.source || project.source.kind !== 'git' || !project.lastCommit || project.lastCommit === b.commit) return;
+    if (rollbackChecked || b.preview || !project || project.disabled || !canP(project.id, 'operator') || !project.source || project.source.kind !== 'git' || !project.lastCommit || project.lastCommit === b.commit) return;
     rollbackChecked = true;
     try {
       const list = await api('GET', '/api/builds?project=' + encodeURIComponent(project.id) + '&limit=200');
@@ -2672,7 +2678,11 @@ async function pageBuild(id) {
     if (b.status === 'awaiting') acts.push(...approveActs(b, project, async () => { try { b = await api('GET', '/api/builds/' + id); drawHead(); } catch (e) { /* the stream updates it */ } }, 'sm'));
     if (live && canP(b.projectId, 'operator')) acts.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel'));
     acts.push(h('a', { class: 'btn', href: '/api/builds/' + b.id + '/log?download=1' }, icon('download'), 'Download log'));
-    if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.action !== 'poll') {
+    if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.preview && b.action === 'deploy') {
+      acts.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try { await api('POST', '/api/projects/' + b.projectId + '/previews/' + b.preview + '/deploy'); toast('Preview of PR #' + b.preview + ' queued'); go('#/projects/' + b.projectId + '/previews'); } catch (e) { fail(e); }
+      } }, icon('refresh'), 'Redeploy preview'));
+    } else if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.action !== 'poll' && !b.preview) {
       acts.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
         try {
           const action = b.action === 'rollback' ? 'rollback' : b.action;
@@ -2686,8 +2696,9 @@ async function pageBuild(id) {
     if (b.status === 'running') { elapsedTimer = setInterval(() => { el.textContent = dur(buildDur(b)); }, 1000); onCleanup(() => clearInterval(elapsedTimer)); }
     clear(head).append(pageHeader([{ label: 'projects', href: '#/projects' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
       '#' + b.number + ' ' + (b.action === 'deploy' ? '' : b.action), {
-        badge: badge(b.status),
+        badge: [badge(b.status), prTag(b)],
         meta: h('div', { class: 'meta' },
+          b.preview ? h('span', {}, icon('branch'), h('a', { href: '#/projects/' + b.projectId + '/previews' }, h('b', {}, 'Preview of pull request #' + b.preview))) : null,
           h('span', {}, 'Trigger: ', h('b', {}, TRIGGER[b.trigger] || b.trigger)), b.by ? h('span', {}, 'By: ', h('b', {}, b.by)) : null,
           h('span', {}, icon('server'), h('b', {}, b.server || '?')), b.commit ? h('span', { title: b.changes && b.changes.subject ? b.changes.subject : b.commit }, icon('git'), h('b', {}, short(b.commit)),
             b.changes && b.changes.subject ? h('span', { class: 'head-subj' }, ' ' + b.changes.subject) : null) : null,
@@ -2927,6 +2938,121 @@ function balancerPanel(p) {
       h('label', { class: 'check' }, onBox, h('div', {}, h('b', {}, 'Run one service as 1 to 3 copies behind a load balancer'), h('span', { class: 'hint' }, 'Off by default. Works on the project’s own server only.'))),
       fields, h('div', {}, save)));
   return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, h('div', { class: 'stack' }, status, rules), settings);
+}
+// previewsPanel is the project's Previews tab: one short-lived stack per
+// open pull request, and (for admins) the settings.
+const PREVIEW_ST = { waiting: ['warn', 'waiting for a slot'], deploying: ['run', 'deploying'], ready: ['ok', 'ready'], failed: ['bad', 'failed'], removing: ['mute', 'removing'] };
+function previewsPanel(p, pbuilds) {
+  const wrap = h('div', { class: 'stack' });
+  const listBody = h('div', { class: 'card-b' });
+  const ghSlot = h('div');
+  const buildOf = (id) => pbuilds.find((b) => b.id === id);
+  const drawList = (d) => {
+    clear(listBody);
+    clear(ghSlot);
+    const gh = d.github || {};
+    if (d.config.enabled && !gh.connected) ghSlot.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, h('b', {}, 'The GitHub App is not connected. '), 'Previews start from its pull request events.')));
+    else if (d.config.enabled && gh.connected && !gh.ready) ghSlot.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {},
+      h('b', {}, 'GitHub does not send pull requests to Dockup yet. '), 'On the GitHub App’s settings page, under Permissions & events, add ' + (gh.missing || []).join(' and ') + ', save, then accept the new permission on each installation.',
+      gh.settingsUrl ? h('div', { style: { marginTop: '6px' } }, h('a', { class: 'btn xs', href: gh.settingsUrl, target: '_blank', rel: 'noopener' }, icon('external'), 'Open the app on GitHub, then App settings')) : null)));
+    if (!d.previews.length) {
+      listBody.append(emptyState('branch', d.config.enabled ? 'No open pull requests' : 'Previews are off',
+        d.config.enabled ? 'Open a pull request against ' + (p.source.branch || 'main') + ' and its preview starts here.' : (d.eligible ? 'Turn them on to give every pull request its own stack and link.' : d.reason)));
+      return;
+    }
+    const op = canP(p.id, 'operator') && !p.disabled;
+    listBody.append(h('div', { class: 'stack' }, d.previews.map((x) => {
+      const [tone, label] = PREVIEW_ST[x.status] || ['mute', x.status || 'unknown'];
+      const b = buildOf(x.build);
+      const acts = [];
+      if (x.url && x.status === 'ready') acts.push(h('a', { class: 'btn sm primary', href: x.url, target: '_blank', rel: 'noopener' }, icon('external'), 'Open preview'));
+      if (b) acts.push(h('a', { class: 'btn sm', href: '#/builds/' + b.id }, icon('terminal'), 'Build #' + b.number));
+      if (op && x.status !== 'removing') {
+        acts.push(h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+          try { await api('POST', '/api/projects/' + p.id + '/previews/' + x.pr + '/deploy'); toast('Preview of PR #' + x.pr + ' queued'); route(); } catch (e) { fail(e); }
+        } }, icon('refresh'), 'Redeploy'));
+        acts.push(h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+          if (!(await confirmDialog('Remove the preview of PR #' + x.pr + '?', 'Stops and removes its containers, volumes, images and checkout. A new push to the pull request starts it again.', { ok: 'Remove' }))) return;
+          try { await api('DELETE', '/api/projects/' + p.id + '/previews/' + x.pr); toast('Removing the preview of PR #' + x.pr); route(); } catch (e) { fail(e); }
+        } }, icon('trash'), 'Remove'));
+      }
+      return h('div', { class: 'card', style: { padding: '12px 14px' } },
+        h('div', { class: 'flex wrap', style: { gap: '8px', alignItems: 'center' } },
+          h('b', {}, 'PR #' + x.pr), x.link ? h('a', { href: x.link, target: '_blank', rel: 'noopener' }, x.title || 'pull request') : h('span', {}, x.title || ''),
+          h('span', { class: 'badge ' + tone }, x.status === 'deploying' ? icon('loader', 'spin') : null, label), x.fork ? h('span', { class: 'badge warn' }, 'fork') : null),
+        h('div', { class: 'meta', style: { marginTop: '6px' } },
+          h('span', {}, icon('branch'), h('b', { class: 'm' }, x.branch || '?')),
+          x.author ? h('span', {}, icon('user'), x.author) : null,
+          x.commit ? h('span', {}, icon('git'), h('b', { class: 'm' }, short(x.commit))) : null,
+          x.port ? h('span', { class: 'm' }, ':' + x.port) : null,
+          x.url ? h('span', { class: 'm' }, x.url) : null,
+          h('span', { class: 'faint' }, 'pushed ' + ago(x.pushed))),
+        acts.length ? h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, acts) : null);
+    })));
+  };
+  const listCard = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('branch'), 'Pull request previews'),
+    h('div', { class: 'sub' }, 'One stack per open pull request against ' + (p.source.branch || 'main') + ', removed when it closes or merges.'))), listBody);
+  wrap.append(ghSlot, listCard);
+  const load = async () => { try { const d = await api('GET', '/api/projects/' + p.id + '/previews'); drawList(d); return d; } catch (e) { clear(listBody).append(emptyState('alert', 'Could not load previews', e.message)); return null; } };
+  every(10000, load);
+  const how = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('info'), 'How previews run'))),
+    h('div', { class: 'card-b' }, h('ul', { class: 'lb-rules' },
+      h('li', {}, 'Each preview is its own compose project, ', h('code', {}, (p.stack || 'stack') + '-pr-<n>'), ', on this project’s server.'),
+      h('li', {}, 'Only the chosen service is published, on a port from your range. Other host ports and container names are left out.'),
+      h('li', {}, 'Volumes and networks get names of their own. The project’s env applies, then the preview env on top.'),
+      h('li', {}, 'Pre and post commands, the health check and the load balancer are skipped.'),
+      h('li', {}, h('code', {}, 'PREVIEW_PR'), ', ', h('code', {}, 'PREVIEW_URL'), ', ', h('code', {}, 'PREVIEW_PORT'), ' and ', h('code', {}, 'PREVIEW_BRANCH'), ' are set for the compose file.'))));
+  if (!canP(p.id, 'admin')) {
+    load();
+    return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, wrap, how);
+  }
+  const settingsBody = h('div', { class: 'card-b stack' }, h('div', { class: 'faint' }, 'Loading…'));
+  const settings = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('sliders'), 'Settings'), h('div', { class: 'sub' }, 'Applies to the next preview deploy.'))), settingsBody);
+  load().then((d) => {
+    if (!d) return;
+    clear(settingsBody);
+    const f = Object.assign({ enabled: false, service: '', port: 0, portFrom: 0, max: 3, url: '', forks: false, alerts: false, idleDays: 0 }, d.config);
+    if (!d.eligible && !f.enabled) { settingsBody.append(h('div', { class: 'callout info' }, icon('info'), h('div', {}, d.reason))); return; }
+    const num = (k, attrs) => { const el = h('input', Object.assign({ class: 'inp', type: 'number', value: f[k] || '' }, attrs)); el.addEventListener('input', () => { f[k] = parseInt(el.value, 10) || 0; }); return el; };
+    const txt = (k, attrs) => { const el = h('input', Object.assign({ class: 'inp mono', value: f[k] || '', spellcheck: 'false' }, attrs)); el.addEventListener('input', () => { f[k] = el.value; }); return el; };
+    const box = (k) => { const el = h('input', { type: 'checkbox', checked: !!f[k] }); el.addEventListener('change', () => { f[k] = el.checked; }); return el; };
+    let env = null;
+    const envTa = h('textarea', { class: 'inp mono', rows: '5', spellcheck: 'false', placeholder: d.config.hasEnv ? '(saved, encrypted: Show to edit)' : 'DATABASE_URL=postgres://preview-db/app\nAPP_URL=${PREVIEW_URL}' });
+    envTa.addEventListener('input', () => { env = envTa.value; });
+    const showEnv = d.config.hasEnv ? h('button', { class: 'btn xs', type: 'button', onclick: async () => {
+      try { const r = await api('GET', '/api/projects/' + p.id + '/previews/env'); envTa.value = r.env; env = r.env; showEnv.remove(); } catch (e) { fail(e); }
+    } }, icon('eye'), 'Show') : null;
+    const onBox = h('input', { type: 'checkbox', checked: f.enabled });
+    const fields = h('div', { class: 'stack' },
+      h('div', { class: 'fgrid' },
+        h('label', { class: 'f' }, 'Service to publish', txt('service', { placeholder: 'web' }), h('span', { class: 'hint' }, 'The compose service that serves the app.')),
+        h('label', { class: 'f' }, 'Port inside the container', num('port', { min: '1', max: '65535', placeholder: '3000' })),
+        h('label', { class: 'f' }, 'First host port', num('portFrom', { min: '1024', max: '65535', placeholder: '9100' }), h('span', { class: 'hint' }, 'Previews use this port and the ones after it, one each.')),
+        h('label', { class: 'f' }, 'Previews at once', num('max', { min: '1', max: '10', placeholder: '3' }), h('span', { class: 'hint' }, 'Further pull requests wait for a free slot.')),
+        h('label', { class: 'f' }, 'Remove after days without a push', num('idleDays', { min: '0', max: '365', placeholder: '0' }), h('span', { class: 'hint' }, '0 keeps a preview until its pull request closes.'))),
+      h('label', { class: 'f' }, 'Preview link', txt('url', { placeholder: 'http://{host}:{port}' }),
+        h('span', { class: 'hint' }, 'Use {pr}, {port}, {host}, {branch} and {project}. For example https://pr-{pr}.preview.example.com when your reverse proxy sends that name to port {port}.')),
+      h('label', { class: 'f' }, h('span', {}, 'Preview env ', showEnv), envTa,
+        h('span', { class: 'hint' }, 'KEY=value lines that replace the project’s values in previews. Point previews at their own database here: otherwise they use the project’s.')),
+      h('label', { class: 'check' }, box('forks'), h('div', {}, h('b', {}, 'Also preview pull requests from forks'), h('span', { class: 'hint' }, 'Off by default. A fork’s code is built and run on your server with this project’s env, so only turn this on for people you trust.'))),
+      h('label', { class: 'check' }, box('alerts'), h('div', {}, h('b', {}, 'Send this project’s alerts for previews'), h('span', { class: 'hint' }, 'The message names the pull request and has the preview link.'))));
+    const showFields = () => { fields.style.display = f.enabled ? '' : 'none'; };
+    onBox.addEventListener('change', () => { f.enabled = onBox.checked; showFields(); });
+    showFields();
+    const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      save.disabled = true;
+      try {
+        const body = Object.assign({}, f);
+        delete body.hasEnv;
+        if (env !== null) body.env = env;
+        await api('PUT', '/api/projects/' + p.id + '/previews', body);
+        toast(f.enabled ? 'Saved. The next pull request gets a preview.' : 'Saved. Running previews stay until you remove them or their pull requests close.');
+        route();
+      } catch (e) { fail(e); save.disabled = false; }
+    } }, icon('check'), 'Save');
+    settingsBody.append(h('label', { class: 'check' }, onBox, h('div', {}, h('b', {}, 'Deploy a preview of every pull request'), h('span', { class: 'hint' }, 'Off by default. Needs the GitHub App with pull request events.'))), fields, h('div', {}, save));
+  });
+  return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, wrap, h('div', { class: 'stack' }, settings, how));
 }
 function parseEnv(text) {
   const out = [];
