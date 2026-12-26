@@ -43,6 +43,7 @@ const ICONS = {
   webhook: "<circle cx=\"12\" cy=\"6\" r=\"2.5\"/><circle cx=\"5.5\" cy=\"17.5\" r=\"2.5\"/><circle cx=\"18.5\" cy=\"17.5\" r=\"2.5\"/><path d=\"M10.8 8.2 7 15M13.2 8.2 17 15M8 17.5h8\"/>",
   check: "<path d=\"m5 12.5 4.5 4.5L19 7.5\"/>",
   x: "<path d=\"M6 6l12 12M18 6 6 18\"/>",
+  menu: "<path d=\"M4 7h16M4 12h16M4 17h16\"/>",
   loader: "<path d=\"M20.5 12a8.5 8.5 0 1 1-5.9-8.1\"/>",
   down: "<path d=\"m6 9 6 6 6-6\"/>",
   right: "<path d=\"m9 6 6 6-6 6\"/>",
@@ -653,6 +654,7 @@ function menu(anchor, items) {
   const r = anchor.getBoundingClientRect();
   const mw = m.offsetWidth, mh = m.offsetHeight;
   let left = r.right - mw; if (left < 8) left = r.left;
+  left = Math.min(left, window.innerWidth - mw - 8);
   let top = r.bottom + 4; if (top + mh > window.innerHeight - 8) top = r.top - mh - 4;
   m.style.left = Math.max(8, left) + 'px'; m.style.top = Math.max(8, top) + 'px';
   openMenuEl = m;
@@ -791,6 +793,8 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-theme', t);
   try { localStorage.setItem('dockup-theme', t); } catch (e) { /* storage blocked */ }
   document.querySelectorAll('.theme-t').forEach((b) => { clear(b).append(icon(t === 'dark' ? 'sun' : 'moon')); });
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', t === 'light' ? '#FFFFFF' : '#141A24');
 }
 const themeBtn = () => h('button', { class: 'icon-btn theme-t', type: 'button', title: 'Toggle theme', 'aria-label': 'Toggle theme', onclick: toggleTheme }, icon(theme() === 'dark' ? 'sun' : 'moon'));
 
@@ -1233,19 +1237,38 @@ let lastOnEl = null, lastHere = null, routeGen = 0;
 
 function buildFrame() {
   const nav = h('div'), cap = h('div', { class: 'capacity' });
-  const side = h('aside', { class: 'side' }, nav, cap);
-  const frame = h('div', { class: 'frame' }, side);
+  const side = h('aside', { class: 'side', id: 'side-nav', 'aria-label': 'Main menu' }, nav, cap);
+  // on a phone the side panel slides in over the page; tapping a link or
+  // the dimmed page closes it again
+  side.addEventListener('click', (e) => { if (e.target.closest('a[href]')) setNavOpen(false); });
+  const scrim = h('div', { class: 'side-scrim', 'aria-hidden': 'true', onclick: () => setNavOpen(false) });
+  const frame = h('div', { class: 'frame' }, side, scrim);
   const top = h('header', { class: 'top' });
+  const tabs = h('nav', { class: 'tabbar', 'aria-label': 'Quick navigation' });
   // the selected item zooms in once; drop the class after so it can replay
   nav.addEventListener('animationend', (e) => { if (e.animationName === 'nav-pop') e.target.classList.remove('pop'); });
-  clear($('#app')).append(top, frame);
-  shellEls = { top, nav, cap, frame, main: null, pending: null, active: null, nodes: new Map(), topSig: null, capSig: null, pill: null, pillQ: null };
+  clear($('#app')).append(top, frame, tabs);
+  setNavOpen(false);
+  shellEls = { top, nav, cap, frame, tabs, main: null, pending: null, active: null, nodes: new Map(), topSig: null, capSig: null, pill: null, pillQ: null, tabSig: null, navBtn: null };
   lastOnEl = null;
 }
+
+// phone layout: the side panel as a drawer, opened from the top bar or the
+// Menu tab. It is closed on every page change.
+function setNavOpen(open) {
+  document.body.classList.toggle('nav-open', !!open);
+  const b = shellEls && shellEls.navBtn;
+  if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); }
+  const mt = document.querySelector('.tabbar .tab-menu');
+  if (mt) mt.classList.toggle('on', !!open);
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setNavOpen(false); });
+window.matchMedia('(min-width: 861px)').addEventListener('change', (e) => { if (e.matches) setNavOpen(false); });
 
 function shell(active) {
   const fresh = !shellEls || !shellEls.frame || !shellEls.frame.isConnected;
   if (fresh) buildFrame();
+  setNavOpen(false);
   const s = shellEls;
   const here = location.hash || '#/';
   // page content rises in on navigation only, not when a page re-renders itself
@@ -1299,7 +1322,7 @@ function showMain(main) {
 // called when the page function has finished its first render
 function settleShell() { if (shellEls && shellEls.pending) revealMain(shellEls.pending); }
 
-function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
+function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); syncTabs(); }
 
 function syncTop() {
   const s = shellEls, u = boot.user;
@@ -1320,12 +1343,15 @@ function syncTop() {
     userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + topRole(u) }, roleLabel(u))), icon('down', 'chev'));
     s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
     s.pillQ = null;
+    s.navBtn = h('button', { class: 'icon-btn nav-btn', type: 'button', 'aria-controls': 'side-nav', 'aria-expanded': 'false', 'aria-label': 'Open menu',
+      onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, icon('menu'));
     clear(s.top).append(
-      h('div', { class: 'left' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
+      h('div', { class: 'left' }, s.navBtn, h('a', { class: 'brand', href: '#/', 'aria-label': 'Dockup home' }, brandMark(), wordmark()),
         h('div', { class: 'vsep' }), h('div', { class: 'instance', title: 'Hub ' + (boot.instance || location.host) + ' · Dockup ' + verLabel() },
           h('span', { class: 'inst-ic', 'aria-hidden': 'true' }, icon('servers')), h('b', {}, boot.instance || location.host), h('span', { class: 'tag' }, verLabel()))),
       h('button', { class: 'search-btn', type: 'button', onclick: openPalette }, h('span', {}, icon('search'), 'Jump to project, build, server…'), h('kbd', {}, isMac ? '⌘K' : 'Ctrl K')),
       h('div', { class: 'right' }, s.pill,
+        h('button', { class: 'icon-btn search-ic', type: 'button', title: 'Search', 'aria-label': 'Jump to project, build, server', onclick: openPalette }, icon('search')),
         h('div', { class: 'top-acts' }, h('a', { class: 'icon-btn', href: '#/guide', title: 'Guide & tutorial (?)', 'aria-label': 'Guide and tutorial' }, icon('help')), themeBtn()),
         h('div', { class: 'vsep' }), userBtn));
   }
@@ -1337,8 +1363,31 @@ function syncTop() {
     const parts = [run ? run + ' running' : null, wait ? wait + ' queued' : null, appr ? appr + ' to approve' : null].filter(Boolean);
     s.pill.className = 'pill build-st ' + (run ? 'is-run' : wait || appr ? 'is-wait' : 'is-idle');
     s.pill.title = parts.length ? parts.join(', ') + ' · open activity' : 'No builds running · open activity';
-    clear(s.pill).append(run ? icon('loader', 'spin') : wait ? icon('clock') : appr ? icon('shield') : icon('success'), parts.length ? parts.join(' · ') : 'Idle');
+    // a phone shows the icon and one count; the words come back on wider screens
+    clear(s.pill).append(run ? icon('loader', 'spin') : wait ? icon('clock') : appr ? icon('shield') : icon('success'),
+      h('span', { class: 'bs-full' }, parts.length ? parts.join(' · ') : 'Idle'), parts.length ? h('span', { class: 'bs-short', 'aria-hidden': 'true' }, String(run || wait || appr)) : null);
   }
+}
+
+// Bottom tabs on a phone: the pages you check most, plus the full menu.
+function syncTabs() {
+  const s = shellEls;
+  if (!s.tabs) return;
+  const st = summary ? summary.stats : {};
+  const appr = st.awaiting || 0, run = st.running || 0;
+  const a = s.active;
+  const sig = [a, appr, run, st.projects || 0].join('|');
+  if (sig === s.tabSig) return;
+  s.tabSig = sig;
+  const tab = (href, ic, label, on, extra) => h('a', { class: 'tab' + (on ? ' on' : ''), href, 'aria-current': on ? 'page' : null }, h('span', { class: 'tab-ic' }, icon(ic), extra || null), h('span', { class: 'tab-l' }, label));
+  const actBadge = appr ? h('i', { class: 'tab-n warn', title: appr + ' to approve' }, appr) : run ? h('i', { class: 'tab-n run', title: run + ' running' }, run) : null;
+  clear(s.tabs).append(
+    tab('#/', 'grid', 'Home', a === 'dashboard'),
+    tab('#/projects', 'folder', 'Projects', a === 'projects'),
+    tab('#/builds', 'terminal', 'Builds', a === 'builds'),
+    tab('#/activity', appr ? 'shield' : 'activity', appr ? 'Approve' : 'Activity', a === 'activity', actBadge),
+    h('button', { class: 'tab tab-menu' + (document.body.classList.contains('nav-open') ? ' on' : ''), type: 'button', 'aria-controls': 'side-nav',
+      onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, h('span', { class: 'tab-ic' }, icon('menu')), h('span', { class: 'tab-l' }, 'Menu')));
 }
 
 function syncCap() {
@@ -2014,7 +2063,7 @@ async function pageDashboard() {
   const folder = { v: null };
   let filter = '';
   const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards')), dashDrafts = h('div');
-  const filterInp = h('input', { class: 'inp sm', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
+  const filterInp = h('input', { class: 'inp sm flt', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' });
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
@@ -2153,7 +2202,7 @@ async function pageProjects() {
   let filter = '';
   const folder = { v: null };
   const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
-  const filterInp = h('input', { class: 'inp', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
+  const filterInp = h('input', { class: 'inp flt', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
     actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
@@ -2477,7 +2526,7 @@ async function pageBuilds() {
   let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
   const slot = h('div', { class: 'bg-wrap' }, skeleton('rows'));
   const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
-  const search = h('input', { class: 'inp', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
+  const search = h('input', { class: 'inp flt', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
   const chips = h('div', { class: 'pc-chips' });
   const groupSeg = h('div', { class: 'seg bg-seg' });
   const setStatus = (v) => {
@@ -2503,17 +2552,18 @@ async function pageBuilds() {
   const labelOf = (k) => buildsGroup === 'day' ? dayLabel(k) : buildsGroup === 'status' ? ({ success: 'Passed', failed: 'Failed', running: 'Running', queued: 'Queued', awaiting: 'Awaiting approval', cancelled: 'Cancelled' }[k] || k) : k;
   const table = (list) => {
     const showP = buildsGroup !== 'project', showS = buildsGroup !== 'server', showSt = buildsGroup !== 'status';
-    return h('table', {},
+    return h('table', { class: 'bl-table' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), showP ? h('th', {}, 'Project') : null, h('th', {}, 'Build'), h('th', {}, 'Action'), showSt ? h('th', {}, 'Status') : null,
         h('th', {}, 'Trigger'), showS ? h('th', {}, 'Server') : null, h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, buildsGroup === 'day' ? 'Time' : 'Queued'))),
+      // the bl-* classes let a phone lay each row out as a two-line card
       h('tbody', {}, list.map((b) => h('tr', { class: 'bg-row', onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
-        h('td', { class: 'c' }, dot(b.status)), showP ? h('td', {}, h('a', { class: 'cell-title with-logo', href: '#/projects/' + b.projectId }, logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, b.project || '?')) : null,
-        h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
-        h('td', { class: 'm' }, b.action, b.preview ? [' ', prTag(b)] : null), showSt ? h('td', {}, badge(b.status)) : null,
-        h('td', {}, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
-        showS ? h('td', {}, h('span', { class: 'tag' }, b.server || '?')) : null, h('td', { class: 'm' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
-        h('td', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
-        h('td', { class: 'm mute', title: fmtDate(b.queued) }, buildsGroup === 'day' ? new Date(b.queued).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(b.queued))))));
+        h('td', { class: 'c bl-dot' }, dot(b.status)), showP ? h('td', { class: 'bl-proj' }, h('a', { class: 'cell-title with-logo', href: '#/projects/' + b.projectId }, logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, b.project || '?')) : null,
+        h('td', { class: 'bl-no' }, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
+        h('td', { class: 'm bl-act' }, b.action, b.preview ? [' ', prTag(b)] : null), showSt ? h('td', { class: 'bl-st' }, badge(b.status)) : null,
+        h('td', { class: 'bl-trig' }, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
+        showS ? h('td', { class: 'bl-srv' }, h('span', { class: 'tag' }, b.server || '?')) : null, h('td', { class: 'm bl-commit' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
+        h('td', { class: 'm bl-dur' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
+        h('td', { class: 'm mute bl-time', title: fmtDate(b.queued) }, buildsGroup === 'day' ? new Date(b.queued).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(b.queued))))));
   };
   const draw = () => {
     const matchQ = (b) => !q || [b.project, b.commit, b.by, b.server, b.action, '#' + b.number].some((v) => (v || '').toLowerCase().includes(q));
@@ -2707,6 +2757,9 @@ async function pageBuild(id) {
           b.cache ? h('span', { title: 'Chosen for this deploy' }, 'Cache: ', h('b', {}, b.cache === 'off' ? 'not used' : 'used')) : null,
           b.approval && b.approval.state === 'approved' ? h('span', { title: b.approval.at ? fmtDate(b.approval.at) : '' }, icon('shield'), 'Approved by ', h('b', {}, b.approval.by)) : null),
         actions: acts }));
+    // on a phone, Approve / Reject and Cancel stay at the bottom of the screen
+    const phAct = head.querySelector('.ph .actions');
+    if (phAct) phAct.classList.toggle('ph-sticky', b.status === 'awaiting' || (live && canP(b.projectId, 'operator')));
     clear(reasonEl);
     if (b.status === 'failed' && b.reason) {
       const hint = fixHint(b.reason);
@@ -4871,7 +4924,7 @@ const auditClosed = new Set(), auditOpenAll = new Set();
 async function pageAudit() {
   const main = shell('audit'); if (adminOnly(main)) return;
   const slot = h('div', { class: 'bg-wrap au' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
-  const q = h('input', { class: 'inp', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
+  const q = h('input', { class: 'inp flt', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
   let t = null, list = [], op = '';
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   const exp = h('a', { class: 'btn', href: '/api/audit?format=csv' }, icon('download'), 'Export CSV');
