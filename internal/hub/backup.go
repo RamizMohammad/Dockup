@@ -231,11 +231,13 @@ func BackupDir(ctx context.Context, dir string, w io.Writer, pass string, o back
 	if err != nil {
 		return nil, err
 	}
+	defer db.Close()
 	return makeBackup(ctx, backupSource{db: db, dataDir: dir, version: version, url: envx.Get("URL")}, w, pass, o)
 }
 
 // CopyDir copies the data folder dir to dst as it is, unencrypted, for a
-// move by hand: state.json, the key, logos, logs and load balancer state.
+// move by hand: state.json, the build history database, the key, logos,
+// logs and load balancer state.
 func CopyDir(dir, dst string) error {
 	if _, err := os.Stat(filepath.Join(dir, "state.json")); err != nil {
 		return fmt.Errorf("no Dockup data in %s (set DOCKUP_DATA)", dir)
@@ -275,7 +277,8 @@ func CopyDir(dir, dst string) error {
 			return err
 		}
 	}
-	return nil
+	// a consistent copy of the history, also while the hub writes to it
+	return store.CopyHistory(dir, filepath.Join(dst, store.HistoryFile))
 }
 
 // RestoreReport is what a restore did.
@@ -421,6 +424,11 @@ func installBackup(ctx context.Context, stage string, m *backup.Manifest, dir, h
 		os.Remove(tf)
 	}
 	os.Remove(filepath.Join(dir, "setup-code"))
+	// the backup's history is in its state: the next open moves it into a
+	// new history database
+	if err := store.RemoveHistory(dir); err != nil {
+		return nil, err
+	}
 	if err := writeAtomic(filepath.Join(dir, "state.json"), out, 0o600); err != nil {
 		return nil, err
 	}

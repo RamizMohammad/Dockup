@@ -4494,7 +4494,7 @@ function backupBody(bk) {
   drawList();
   out.append(
     h('div', { class: 'hint' }, 'A backup holds every project, server, credential, user (with their passwords, authenticator apps and passkeys), setting and custom icon, encrypted as a whole with the passphrase you choose. Restore it on a fresh hub from its first-run screen. Your apps\' own volumes and databases are not part of it.'),
-    h('label', { class: 'check' }, hist, h('div', {}, h('b', {}, 'Build history and audit log'), h('span', { class: 'hint' }, 'Build records, so history and rollbacks look as they did. State file now ' + fmtSize(bk.sizes.state) + '.'))),
+    h('label', { class: 'check' }, hist, h('div', {}, h('b', {}, 'Build history and audit log'), h('span', { class: 'hint' }, 'Build records, so history and rollbacks look as they did. History database now ' + fmtSize(bk.sizes.history || 0) + '.'))),
     h('label', { class: 'check' }, files, h('div', {}, h('b', {}, 'Server files'), h('span', { class: 'hint' }, 'Env files, required files and path-mode compose folders your projects use on each server. Folders over 200 MB and .git folders are skipped.' +
       (offline.length ? ' Offline now, so not collected: ' + offline.map((s) => s.name).join(', ') + '.' : '')))),
     h('label', { class: 'check' }, logs, h('div', {}, h('b', {}, 'Console logs'), h('span', { class: 'hint' }, 'The full output of every kept build: ' + fmtSize(bk.sizes.logs) + '.'))),

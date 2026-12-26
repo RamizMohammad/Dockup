@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -512,6 +511,14 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	delete(h.cancelReq, id)
 	h.mu.Unlock()
 
+	// the build that deployed the previous commit may be older than what
+	// stays in memory: look in the history first, outside the lock
+	since := 0
+	if rc != nil && rc.Since != "" {
+		if cur, ok := h.db.Build(id); ok {
+			since = h.db.LastDeployNumber(cur.ProjectID, cur.Number, cut(rc.Since, 64))
+		}
+	}
 	var b store.Build
 	var p store.Project
 	var prev string
@@ -550,6 +557,9 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		}
 		if rc != nil && (bp.Action == "deploy" || bp.Action == "rollback") {
 			bp.Changes = storeChanges(rc, s.Builds, bp)
+			if bp.Changes.Since != "" && since > bp.Changes.SinceBuild {
+				bp.Changes.SinceBuild = since
+			}
 		}
 		pp := h.projectByID(s, bp.ProjectID)
 		if pp == nil {
@@ -631,69 +641,26 @@ func storeChanges(rc *runner.Changes, builds []*store.Build, b *store.Build) *st
 }
 
 func (h *Hub) dropBuild(id string) {
-	h.db.Update(func(s *store.State) {
-		out := s.Builds[:0]
-		for _, x := range s.Builds {
-			if x.ID != id {
-				out = append(out, x)
-			}
-		}
-		s.Builds = out
-	})
+	h.db.DeleteBuilds([]string{id})
 	os.Remove(h.db.LogPath(id))
 }
 
 // pruneFailedPolls keeps only the newest failed SCM poll of a project, so a
 // broken repository polled every minute cannot flood the state or the history.
 func (h *Hub) pruneFailedPolls(pid, keep string) {
-	var drop []string
-	h.db.Update(func(s *store.State) {
-		out := s.Builds[:0]
-		for _, x := range s.Builds {
-			if x.ProjectID == pid && x.Action == "poll" && x.ID != keep && (x.Status == "failed" || x.Status == "cancelled") {
-				drop = append(drop, x.ID)
-				continue
-			}
-			out = append(out, x)
-		}
-		s.Builds = out
-	})
-	for _, id := range drop {
+	for _, id := range h.db.PruneFailedPolls(pid, keep) {
 		os.Remove(h.db.LogPath(id))
 	}
 }
 
+// retain keeps the project's newest Keep finished builds in the history and
+// removes older ones with their logs.
 func (h *Hub) retain(p store.Project) {
 	keep := p.Keep
 	if keep <= 0 {
 		keep = 50
 	}
-	var drop []string
-	h.db.Update(func(s *store.State) {
-		var mine []*store.Build
-		for _, b := range s.Builds {
-			if b.ProjectID == p.ID && b.Action != "poll" && (b.Status == "success" || b.Status == "failed" || b.Status == "cancelled") {
-				mine = append(mine, b)
-			}
-		}
-		if len(mine) <= keep {
-			return
-		}
-		sort.Slice(mine, func(i, j int) bool { return mine[i].Number > mine[j].Number })
-		kill := map[string]bool{}
-		for _, b := range mine[keep:] {
-			kill[b.ID] = true
-			drop = append(drop, b.ID)
-		}
-		out := s.Builds[:0]
-		for _, b := range s.Builds {
-			if !kill[b.ID] {
-				out = append(out, b)
-			}
-		}
-		s.Builds = out
-	})
-	for _, id := range drop {
+	for _, id := range h.db.Retain(p.ID, keep) {
 		os.Remove(h.db.LogPath(id))
 	}
 }

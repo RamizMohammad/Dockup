@@ -131,7 +131,7 @@ func (h *Hub) backupInfo(w http.ResponseWriter, r *http.Request, u *store.User) 
 		stSize = st.Size()
 	}
 	writeJSON(w, 200, map[string]any{"instance": in, "servers": servers, "backups": recs, "confirm": confirmKind(u),
-		"sizes":   map[string]int64{"state": stSize, "logs": dirSize(filepath.Join(h.cfg.DataDir, "logs")), "logos": dirSize(filepath.Join(h.cfg.DataDir, "logos"))},
+		"sizes":   map[string]int64{"state": stSize, "history": h.db.HistorySize(), "logs": dirSize(filepath.Join(h.cfg.DataDir, "logs")), "logos": dirSize(filepath.Join(h.cfg.DataDir, "logos"))},
 		"version": h.cfg.Version, "minPassphrase": backup.MinPassphrase})
 }
 

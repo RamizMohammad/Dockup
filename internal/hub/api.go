@@ -358,6 +358,12 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 	stats := map[string]int{"running": 0, "queued": 0, "awaiting": 0, "today": 0, "projects": 0, "servers": 0, "online": 0}
 	var week []map[string]int
 	var approvals []approvalView
+	// the last 7 days and each project's last deploy can be older than the
+	// builds kept in memory: read them from the history first, outside the lock
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	lastWeek := h.db.Builds(store.BuildQuery{Visible: vis, Since: day0.AddDate(0, 0, -6), NoPolls: true})
+	lastDeploy := h.db.LastDeploys()
 	h.db.View(func(s *store.State) {
 		for _, p := range s.Projects {
 			if !sees(vis, p.ID) {
@@ -366,6 +372,9 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			var last, run *store.Build
 			var hist []string
 			active := p.Created // last deploy, for the section it falls in
+			if t := lastDeploy[p.ID]; t.After(active) {
+				active = t
+			}
 			for _, b := range s.Builds {
 				if b.ProjectID != p.ID || b.Action == "poll" {
 					continue
@@ -441,13 +450,11 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			recent = recent[:12]
 		}
 		// headline stats: deployments today, 7-day pass rate per day, queue
-		now := time.Now()
-		day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		days := make([]map[string]int, 7)
 		for i := range days {
 			days[i] = map[string]int{"success": 0, "failed": 0}
 		}
-		for _, b := range s.Builds {
+		for _, b := range s.Builds { // every active build is in memory
 			if b.Action == "poll" || !sees(vis, b.ProjectID) {
 				continue
 			}
@@ -459,6 +466,8 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			case "awaiting":
 				stats["awaiting"]++
 			}
+		}
+		for _, b := range lastWeek {
 			if !b.Queued.Before(day0) {
 				stats["today"]++
 			}
@@ -1206,20 +1215,12 @@ func (h *Hub) deleteProject(w http.ResponseWriter, r *http.Request, u *store.Use
 		if name != "" {
 			dropAccess(s, id)
 		}
-		bo := s.Builds[:0]
-		for _, b := range s.Builds {
-			if b.ProjectID == id {
-				drop = append(drop, b.ID)
-				continue
-			}
-			bo = append(bo, b)
-		}
-		s.Builds = bo
 	})
 	if name == "" {
 		fail(w, 404, "not found")
 		return
 	}
+	drop = h.db.DeleteProjectBuilds(id)
 	os.Remove(h.db.LogoPath(id))
 	for _, d := range drop {
 		os.Remove(h.db.LogPath(d))
@@ -1281,15 +1282,7 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 // deployedBefore reports whether commit is the result of an earlier
 // successful deploy (or rollback) of the project.
 func (h *Hub) deployedBefore(pid, commit string) bool {
-	ok := false
-	h.db.View(func(s *store.State) {
-		for _, b := range s.Builds {
-			if b.ProjectID == pid && b.Status == "success" && (b.Action == "deploy" || b.Action == "rollback") && strings.EqualFold(b.Commit, commit) {
-				ok = true
-			}
-		}
-	})
-	return ok
+	return h.db.DeployedCommit(pid, commit)
 }
 
 func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -1298,18 +1291,10 @@ func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) 
 		limit = 50
 	}
 	pid := r.URL.Query().Get("project")
+	// the whole history, from memory and history.db, newest first
+	bs := h.db.Builds(store.BuildQuery{Project: pid, Visible: visible(u), FailedPolls: true, Limit: limit})
 	var out []buildView
-	h.db.View(func(s *store.State) {
-		var bs []*store.Build
-		vis := visible(u)
-		for _, b := range s.Builds {
-			if (pid == "" || b.ProjectID == pid) && sees(vis, b.ProjectID) {
-				bs = append(bs, b)
-			}
-		}
-		sort.Slice(bs, func(i, j int) bool { return bs[i].Queued.After(bs[j].Queued) })
-		out = h.buildViews(s, bs)
-	})
+	h.db.View(func(s *store.State) { out = h.buildViews(s, bs) })
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -1317,28 +1302,23 @@ func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) 
 }
 
 func (h *Hub) getBuild(w http.ResponseWriter, r *http.Request, u *store.User) {
-	var out []buildView
-	h.db.View(func(s *store.State) {
-		for _, b := range s.Builds {
-			if b.ID == r.PathValue("id") {
-				pn, sn, sec := "", "", map[string]bool{}
-				if p := h.projectByID(s, b.ProjectID); p != nil {
-					pn, sec = p.Name, secretParams(p)
-				}
-				if sv := h.serverByID(s, b.ServerID); sv != nil {
-					sn = sv.Name
-				}
-				v := buildView{publicBuild(b), pn, sn}
-				v.Build.Params = maskParams(b.ProjectID, b.Params, sec)
-				out = []buildView{v}
-			}
-		}
-	})
-	if len(out) == 0 {
+	b, ok := h.db.Build(r.PathValue("id"))
+	if !ok {
 		fail(w, 404, "not found")
 		return
 	}
-	writeJSON(w, 200, out[0])
+	pn, sn, sec := "", "", map[string]bool{}
+	h.db.View(func(s *store.State) {
+		if p := h.projectByID(s, b.ProjectID); p != nil {
+			pn, sec = p.Name, secretParams(p)
+		}
+		if sv := h.serverByID(s, b.ServerID); sv != nil {
+			sn = sv.Name
+		}
+	})
+	v := buildView{publicBuild(&b), pn, sn}
+	v.Build.Params = maskParams(b.ProjectID, b.Params, sec)
+	writeJSON(w, 200, v)
 }
 
 func (h *Hub) buildExists(id string) (store.Build, string, bool) {
@@ -1348,14 +1328,13 @@ func (h *Hub) buildExists(id string) (store.Build, string, bool) {
 	if !store.ValidID(id) {
 		return b, "", false
 	}
+	b, ok = h.db.Build(id)
+	if !ok {
+		return b, "", false
+	}
 	h.db.View(func(s *store.State) {
-		for _, x := range s.Builds {
-			if x.ID == id {
-				b, ok = *x, true
-				if p := h.projectByID(s, x.ProjectID); p != nil {
-					pname = p.Name
-				}
-			}
+		if p := h.projectByID(s, b.ProjectID); p != nil {
+			pname = p.Name
 		}
 	})
 	return b, pname, ok
@@ -1389,16 +1368,14 @@ func (h *Hub) buildStream(w http.ResponseWriter, r *http.Request, u *store.User)
 	status := func() string {
 		st := ""
 		var js []byte
-		h.db.View(func(s *store.State) {
-			for _, b := range s.Builds {
-				if b.ID == id {
-					st = b.Status
-					if bv := h.buildViews(s, []*store.Build{b}); len(bv) > 0 {
-						js, _ = json.Marshal(bv[0])
-					}
+		if b, ok := h.db.Build(id); ok {
+			st = b.Status
+			h.db.View(func(s *store.State) {
+				if bv := h.buildViews(s, []*store.Build{&b}); len(bv) > 0 {
+					js, _ = json.Marshal(bv[0])
 				}
-			}
-		})
+			})
+		}
 		if js != nil && string(js) != string(lastBuild) {
 			lastBuild, pendingBuild = js, js
 		}
@@ -2036,19 +2013,9 @@ func (h *Hub) listAudit(w http.ResponseWriter, r *http.Request, u *store.User) {
 		limit = 1 << 30
 	}
 	q := strings.ToLower(r.URL.Query().Get("q"))
-	var out []store.Audit
-	h.db.View(func(s *store.State) {
-		for i := len(s.Audit) - 1; i >= 0 && len(out) < limit; i-- {
-			a := s.Audit[i]
-			if q != "" && !strings.Contains(strings.ToLower(a.User+" "+a.Action+" "+a.Target+" "+a.IP), q) {
-				continue
-			}
-			out = append(out, *a)
-		}
-	})
-	if out == nil {
-		out = []store.Audit{}
-	}
+	out := h.db.ListAudit(func(a store.Audit) bool {
+		return q == "" || strings.Contains(strings.ToLower(a.User+" "+a.Action+" "+a.Target+" "+a.IP), q)
+	}, limit)
 	if csvOut {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="dockup-audit-`+time.Now().Format("20060102")+`.csv"`)

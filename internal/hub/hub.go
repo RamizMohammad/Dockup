@@ -189,6 +189,7 @@ func (h *Hub) Run(ctx context.Context) error {
 		h.mu.Unlock()
 		time.Sleep(500 * time.Millisecond)
 		h.db.Flush()
+		h.db.Close()
 		return nil
 	case err := <-errc:
 		return err
@@ -263,12 +264,7 @@ func (h *Hub) audit(r *http.Request, user, action, target string) {
 	if user == "" {
 		user = "system"
 	}
-	h.db.Update(func(s *store.State) {
-		s.Audit = append(s.Audit, &store.Audit{Time: time.Now(), User: user, Action: action, Target: target, IP: ip})
-		if len(s.Audit) > 5000 {
-			s.Audit = s.Audit[len(s.Audit)-5000:]
-		}
-	})
+	h.db.AddAudit(store.Audit{Time: time.Now(), User: user, Action: action, Target: target, IP: ip})
 }
 
 // startupWarnings lists configuration that works but is unsafe to expose.

@@ -80,13 +80,9 @@ func (h *Hub) authProject(min string, fn authed) http.HandlerFunc {
 func (h *Hub) authBuild(min string, fn authed) http.HandlerFunc {
 	return h.authWith(func(u *store.User, r *http.Request) (int, string) {
 		pid := ""
-		h.db.View(func(s *store.State) {
-			for _, b := range s.Builds {
-				if b.ID == r.PathValue("id") {
-					pid = b.ProjectID
-				}
-			}
-		})
+		if b, ok := h.db.Build(r.PathValue("id")); ok {
+			pid = b.ProjectID
+		}
 		if pid == "" && !u.Limited {
 			return 0, "" // the handler answers not found
 		}

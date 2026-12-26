@@ -1,5 +1,6 @@
 // Package store is Dockup's persistence layer: one JSON state file (atomic
-// writes), per-build log files, and AES-GCM sealing for secrets.
+// writes) for settings, a SQLite database for build history and the audit
+// log (history.go), per-build log files, and AES-GCM sealing for secrets.
 package store
 
 import (
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -592,31 +594,40 @@ type Draft struct {
 }
 
 type State struct {
-	Users       []*User         `json:"users"`
-	Sessions    []*Session      `json:"sessions"`
-	Tokens      []*APIToken     `json:"tokens"`
-	Servers     []*Server       `json:"servers"`
-	Credentials []*Credential   `json:"credentials"`
-	Projects    []*Project      `json:"projects"`
-	Sections    []*Section      `json:"sections,omitempty"`
-	Drafts      []*Draft        `json:"drafts,omitempty"`
-	Builds      []*Build        `json:"builds"`
-	Audit       []*Audit        `json:"audit"`
-	Settings    Settings        `json:"settings"`
-	Onboarding  Onboarding      `json:"onboarding"`
-	GitHub      *GitHubApp      `json:"githubApp,omitempty"`
-	NextNum     map[string]int  `json:"nextNum"`
-	Instance    *Instance       `json:"instance,omitempty"`
-	Backups     []*BackupRecord `json:"backups,omitempty"`
+	Users       []*User       `json:"users"`
+	Sessions    []*Session    `json:"sessions"`
+	Tokens      []*APIToken   `json:"tokens"`
+	Servers     []*Server     `json:"servers"`
+	Credentials []*Credential `json:"credentials"`
+	Projects    []*Project    `json:"projects"`
+	Sections    []*Section    `json:"sections,omitempty"`
+	Drafts      []*Draft      `json:"drafts,omitempty"`
+	// Builds is the live set of builds: every queued or running one and the
+	// newest finished ones of each project. The whole history is in
+	// history.db (see Store.Builds). state.json no longer holds builds or
+	// the audit log; both fields stay for older files and for backups.
+	Builds     []*Build        `json:"builds"`
+	Audit      []*Audit        `json:"audit"`
+	Settings   Settings        `json:"settings"`
+	Onboarding Onboarding      `json:"onboarding"`
+	GitHub     *GitHubApp      `json:"githubApp,omitempty"`
+	NextNum    map[string]int  `json:"nextNum"`
+	Instance   *Instance       `json:"instance,omitempty"`
+	Backups    []*BackupRecord `json:"backups,omitempty"`
 }
 
 type Store struct {
 	mu   sync.RWMutex
-	wmu  sync.Mutex // serialises writes of state.json
+	wmu  sync.Mutex // serialises writes of state.json and the history
 	dir  string
-	st   State
+	st   State // Builds holds only the live set; Audit stays empty
 	key  []byte
 	save chan struct{}
+	hist *history
+	// written is the hash of each live build as last saved to the history,
+	// and saved the hash of state.json as last written (both under wmu).
+	written map[string][32]byte
+	saved   [32]byte
 }
 
 func Open(dir string) (*Store, error) {
@@ -626,17 +637,63 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	s := &Store{dir: dir, save: make(chan struct{}, 1)}
-	st, err := readState(dir)
+	st, hist, written, err := load(dir)
 	if err != nil {
 		return nil, err
 	}
 	k, err := loadKey(dir)
 	if err != nil {
+		hist.close()
 		return nil, err
 	}
-	s.st, s.key = st, k
+	s.st, s.key, s.hist, s.written = st, k, hist, written
 	go s.flusher()
 	return s, nil
+}
+
+// load reads state.json and opens the history database. Builds and audit
+// entries that an older state.json still holds are moved into the database
+// first, and state.json is written again without them (the old file is
+// kept once as state.json.pre-sqlite).
+func load(dir string) (State, *history, map[string][32]byte, error) {
+	st, err := readState(dir)
+	if err != nil {
+		return st, nil, nil, err
+	}
+	hist, err := openHistory(dir)
+	if err != nil {
+		return st, nil, nil, fmt.Errorf("open %s: %w", HistoryFile, err)
+	}
+	if len(st.Builds) > 0 || len(st.Audit) > 0 {
+		if err := hist.importState(st.Builds, st.Audit); err != nil {
+			hist.close()
+			return st, nil, nil, fmt.Errorf("move build history into %s: %w", HistoryFile, err)
+		}
+		st.Builds, st.Audit = nil, nil
+		b, err := json.MarshalIndent(&st, "", " ")
+		if err != nil {
+			hist.close()
+			return st, nil, nil, err
+		}
+		keepPreSQLite(dir)
+		if err := writeState(dir, b); err != nil {
+			hist.close()
+			return st, nil, nil, err
+		}
+	}
+	st.Audit = nil
+	st.Builds, err = hist.live()
+	if err != nil {
+		hist.close()
+		return st, nil, nil, err
+	}
+	written := map[string][32]byte{}
+	for _, b := range st.Builds {
+		if js, err := json.Marshal(b); err == nil {
+			written[b.ID] = buildHash(js)
+		}
+	}
+	return st, hist, written, nil
 }
 
 // readState loads state.json from dir, or an empty state when there is none.
@@ -669,19 +726,29 @@ func readState(dir string) (State, error) {
 
 // Reload reads state.json and the key again, after a restore replaced them.
 func (s *Store) Reload() error {
-	st, err := readState(s.dir)
-	if err != nil {
-		return err
-	}
 	k, err := loadKey(s.dir)
 	if err != nil {
 		return err
 	}
 	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	s.mu.Lock()
-	s.st, s.key = st, k
+	old := s.hist
+	s.hist = nil
 	s.mu.Unlock()
-	s.wmu.Unlock()
+	old.close() // a restore may have replaced the database file
+	st, hist, written, err := load(s.dir)
+	if err != nil {
+		if h, herr := openHistory(s.dir); herr == nil {
+			s.mu.Lock()
+			s.hist = h
+			s.mu.Unlock()
+		}
+		return err
+	}
+	s.mu.Lock()
+	s.st, s.key, s.hist, s.written, s.saved = st, k, hist, written, [32]byte{}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -692,13 +759,22 @@ func (s *Store) Key() []byte { return append([]byte(nil), s.key...) }
 // build history and the audit log unless history is set.
 func (s *Store) Export(history bool) ([]byte, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	st := s.st
-	st.Sessions = nil
-	if !history {
-		st.Builds, st.Audit = nil, nil
+	st.Sessions, st.Builds, st.Audit = nil, nil, nil
+	b, err := json.Marshal(&st) // a deep copy: the lock is not held below
+	s.mu.RUnlock()
+	if err != nil {
+		return nil, err
 	}
-	return json.MarshalIndent(&st, "", " ")
+	var out State
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	if history {
+		// the same shape as before history.db, so any Dockup can restore it
+		out.Builds, out.Audit = s.allHistory()
+	}
+	return json.MarshalIndent(&out, "", " ")
 }
 
 // CheckKey reports whether the key opens the secrets already in the state.
@@ -801,26 +877,104 @@ func (s *Store) Mutate(fn func(*State) bool) bool {
 	return changed
 }
 
-// Flush writes state synchronously (also used on shutdown).
+// Flush saves the live builds that changed to the history database and
+// writes state.json, both synchronously (also used on shutdown). Then
+// finished builds beyond the newest LiveFinished of each project leave
+// memory; the database keeps them.
 func (s *Store) Flush() {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	s.mu.RLock()
-	b, err := json.MarshalIndent(&s.st, "", " ")
+	st := s.st
+	st.Builds, st.Audit = nil, nil
+	b, err := json.MarshalIndent(&st, "", " ")
+	var changed []savedBuild
+	var hashes [][32]byte
+	for _, x := range s.st.Builds {
+		js, jerr := json.Marshal(x)
+		if jerr != nil {
+			continue
+		}
+		if h := buildHash(js); s.written[x.ID] != h {
+			changed, hashes = append(changed, savedBuild{*x, js}), append(hashes, h)
+		}
+	}
+	hist := s.hist
 	s.mu.RUnlock()
-	if err != nil {
+	if hist != nil && len(changed) > 0 {
+		if hist.put(changed) == nil {
+			for i, c := range changed {
+				s.written[c.b.ID] = hashes[i]
+			}
+		}
+	}
+	if err == nil {
+		if h := sha256.Sum256(b); h != s.saved && writeState(s.dir, b) == nil {
+			s.saved = h
+		}
+	}
+	s.trim()
+}
+
+// trim lets finished builds beyond the newest LiveFinished of each project
+// leave memory, once their latest version is in the database. Caller holds
+// wmu.
+func (s *Store) trim() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hist == nil {
 		return
 	}
-	tmp := filepath.Join(s.dir, "state.json.tmp")
+	per := map[string][]*Build{}
+	for _, b := range s.st.Builds {
+		if !ActiveStatus(b.Status) {
+			per[b.ProjectID] = append(per[b.ProjectID], b)
+		}
+	}
+	drop := map[*Build]bool{}
+	for _, bs := range per {
+		if len(bs) <= LiveFinished {
+			continue
+		}
+		sort.Slice(bs, func(i, j int) bool { return bs[i].Number > bs[j].Number })
+		for _, b := range bs[LiveFinished:] {
+			if js, err := json.Marshal(b); err == nil && s.written[b.ID] == buildHash(js) {
+				drop[b] = true
+			}
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	out := s.st.Builds[:0]
+	for _, b := range s.st.Builds {
+		if drop[b] {
+			delete(s.written, b.ID)
+			continue
+		}
+		out = append(out, b)
+	}
+	for i := len(out); i < len(s.st.Builds); i++ {
+		s.st.Builds[i] = nil
+	}
+	s.st.Builds = out
+}
+
+// writeState writes state.json atomically: fsync, then rename.
+func writeState(dir string, b []byte) error {
+	tmp := filepath.Join(dir, "state.json.tmp")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return
+		return err
 	}
 	_, werr := f.Write(b)
 	serr := f.Sync() // the rename must never expose a half-written file after a crash
-	if cerr := f.Close(); werr == nil && serr == nil && cerr == nil {
-		os.Rename(tmp, filepath.Join(s.dir, "state.json"))
+	cerr := f.Close()
+	if werr != nil || serr != nil || cerr != nil {
+		os.Remove(tmp)
+		return errors.Join(werr, serr, cerr)
 	}
+	return os.Rename(tmp, filepath.Join(dir, "state.json"))
 }
 
 // LogPath returns the console log of a build. IDs are always generated by
