@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -62,11 +63,17 @@ CREATE TABLE IF NOT EXISTS audit (
 	ip     TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS snapshots (
+	hash    TEXT PRIMARY KEY,
+	data    BLOB NOT NULL,
+	created INTEGER NOT NULL
+);
 `
 
 type history struct {
 	db     *sql.DB
-	audits int // inserts since the last trim of the audit log
+	audits int          // inserts since the last trim of the audit log
+	pruned atomic.Int64 // when unused snapshots were last removed (unix seconds)
 }
 
 func openHistory(dir string) (*history, error) {
@@ -567,6 +574,9 @@ func (s *Store) Retain(pid string, keep int) []string {
 	ids := h.ids(`SELECT id FROM builds WHERE project_id = ? AND action != 'poll' AND status IN ('success', 'failed', 'cancelled') AND `+notPreview+`
 		ORDER BY number DESC LIMIT -1 OFFSET ?`, pid, keep)
 	s.DeleteBuilds(ids)
+	if len(ids) > 0 {
+		h.pruneSnapshots(false)
+	}
 	return ids
 }
 

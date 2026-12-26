@@ -380,6 +380,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 	if p.Source.Kind == "git" && (b.Action == "deploy" || b.Action == "rollback") {
 		j.PrevCommit = p.LastCommit
 	}
+	if b.Action == "deploy" || b.Action == "rollback" {
+		j.ConfigKey = h.db.ConfigKey(p.ID)
+	}
 	if b.Action == "rollback" || (b.Action == "deploy" && b.Commit != "") {
 		j.Commit = b.Commit
 		j.Action = "deploy"
@@ -448,6 +451,7 @@ func (h *Hub) startBuild(it startItem) {
 			delete(h.running, it.b.ID)
 			h.mu.Unlock()
 			cancel()
+			h.saveConfig(it.b.ID, res.Config)
 			h.finish(it.b.ID, res.Commit, res.Err, res.Changes)
 		}()
 		return
@@ -604,6 +608,9 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		h.logs.Append(id, "==> SUCCESS")
 	}
 	h.logs.Close(id)
+	if b.Status == "failed" {
+		h.addFailure(&b)
+	}
 
 	if b.Action == "poll" {
 		if b.Status == "success" {
@@ -714,6 +721,9 @@ func (h *Hub) notify(p store.Project, b store.Build, prev string) {
 		case "Branch":
 			payload["branch"] = f.Value
 		}
+	}
+	if b.Failure != nil {
+		payload["failure"] = b.Failure
 	}
 	if b.Changes != nil {
 		payload["changes"] = b.Changes

@@ -55,6 +55,7 @@ type Job struct {
 	PrevCommit     string            `json:"prevCommit,omitempty"` // commit of the last good deploy, to count what changed
 	Scale          *Scale            `json:"scale,omitempty"`      // load balancer + autoscaling (preview), nil = off
 	Preview        *Preview          `json:"preview,omitempty"`    // pull request preview stack, nil = the project's own stack
+	ConfigKey      string            `json:"configKey,omitempty"`  // deploys: key for the config snapshot's fingerprints, "" = no snapshot
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -68,6 +69,7 @@ type Result struct {
 	Commit  string   `json:"commit"`
 	Err     string   `json:"err"`
 	Changes *Changes `json:"changes,omitempty"`
+	Config  *Config  `json:"config,omitempty"` // deploys: the compose file and env it ran with
 }
 
 // Changes describes the deployed commit and how it relates to the commit of
@@ -133,6 +135,7 @@ type masker struct {
 	secrets []string
 	out     func(string)
 	stage   string
+	config  *Config // the run's config snapshot, once taken
 }
 
 func (m *masker) add(v string) {
@@ -263,7 +266,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 		}
 	}()
 	commit, err := r.run(ctx, j, m, &res.Changes)
-	res.Commit = commit
+	res.Commit, res.Config = commit, m.config
 	if err != nil {
 		res.Err = err.Error()
 	}
@@ -480,6 +483,8 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			args = append(args, "--profile", p)
 		}
 	}
+
+	m.config = snapshot(j, dir, full, envPath)
 
 	if j.Preview != nil && (j.Action == "deploy" || j.Action == "rollback") {
 		ov, err := r.previewOverride(ctx, cdir, env, args, j, m)

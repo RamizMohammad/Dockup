@@ -274,6 +274,7 @@ func (h *Hub) agentDone(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "no such running build")
 		return
 	}
+	h.saveConfig(res.BuildID, res.Config)
 	h.finish(res.BuildID, res.Commit, res.Err, res.Changes)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

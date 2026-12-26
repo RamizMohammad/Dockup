@@ -792,8 +792,20 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 	if b.Reason != "" && b.Status == "failed" {
 		m.Reason = cut(b.Reason, 600)
 	}
+	if b.Failure != nil && b.Status == "failed" {
+		// where it failed and the lines that show why, from the log
+		if at := failurePlace(b.Failure); at != "" {
+			add("Failed at", at, false, "")
+		}
+		if t := failureText(b.Failure); t != "" && t != b.Reason {
+			m.Reason = cut(strings.TrimSpace(m.Reason+"\n\n"+t), 1500)
+		}
+	}
 	if h.cfg.PublicURL != "" {
 		m.Link = strings.TrimRight(h.cfg.PublicURL, "/") + "/#/builds/" + b.ID
+		if b.Failure != nil && b.Failure.Line > 0 && b.Status == "failed" {
+			m.Link += "?line=" + strconv.Itoa(b.Failure.Line) // opens the log at the cause
+		}
 	}
 	return m
 }

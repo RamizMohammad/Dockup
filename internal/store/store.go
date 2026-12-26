@@ -510,6 +510,37 @@ type Build struct {
 	Changes   *Changes          `json:"changes,omitempty"`  // git deploys: what changed since the previous good deploy
 	Approval  *Approval         `json:"approval,omitempty"` // deploys of a project that requires approval
 	Preview   int               `json:"preview,omitempty"`  // pull request number of a preview build, 0 for the project's own stack
+	Config    *ConfigRef        `json:"config,omitempty"`   // deploys: the compose file and env snapshots it ran with
+	Failure   *Failure          `json:"failure,omitempty"`  // failed builds: the likely cause, read from the log
+}
+
+// ConfigRef names the snapshots of a deploy's compose file and env in the
+// history database. Identical snapshots are stored once.
+type ConfigRef struct {
+	File    string `json:"file"`           // compose file, relative to the checkout or folder
+	Compose string `json:"compose"`        // snapshot hash of its text
+	Env     string `json:"env"`            // snapshot hash of the env and profiles (JSON)
+	Cut     bool   `json:"cut,omitempty"`  // the compose file was longer than what was kept
+	Vars    int    `json:"vars,omitempty"` // number of env variables
+}
+
+// Failure is the likely cause of a failed build, picked from its log by
+// simple rules.
+type Failure struct {
+	Stage   string     `json:"stage,omitempty"`   // pipeline stage that failed
+	Step    string     `json:"step,omitempty"`    // image build step, such as "[web 4/7]"
+	Command string     `json:"command,omitempty"` // the failing command
+	Exit    int        `json:"exit,omitempty"`    // its exit code, when the log shows one
+	Cause   string     `json:"cause"`             // one line: the most telling error line
+	Line    int        `json:"line,omitempty"`    // log line of Cause (as the console numbers lines)
+	Lines   []FailLine `json:"lines,omitempty"`   // a few log lines around the error
+}
+
+// FailLine is one log line of a failure summary. N 0 marks a gap.
+type FailLine struct {
+	N   int    `json:"n"`
+	S   string `json:"s"`
+	Err bool   `json:"err,omitempty"`
 }
 
 // Approval is the approval step of a deploy to a project that requires one.

@@ -112,6 +112,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/builds", h.auth("viewer", h.listBuilds))
 	m.HandleFunc("GET /api/builds/{id}", h.authBuild("viewer", h.getBuild))
 	m.HandleFunc("GET /api/builds/{id}/log", h.authBuild("viewer", h.buildLog))
+	m.HandleFunc("GET /api/builds/{id}/config", h.authBuild("viewer", h.buildConfig))
 	m.HandleFunc("GET /api/builds/{id}/stream", h.authBuild("viewer", h.buildStream))
 	m.HandleFunc("POST /api/builds/{id}/cancel", h.authBuild("operator", h.cancel))
 	m.HandleFunc("POST /api/builds/{id}/approve", h.authBuild("admin", h.approveBuild))
@@ -1314,6 +1315,13 @@ func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) 
 	h.db.View(func(s *store.State) { out = h.buildViews(s, bs) })
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	for i := range out { // lists show the cause line; the build page has the rest
+		if f := out[i].Failure; f != nil {
+			c := *f
+			c.Lines = nil
+			out[i].Failure = &c
+		}
 	}
 	writeJSON(w, 200, out)
 }
