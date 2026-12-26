@@ -3989,7 +3989,7 @@ async function pageServers() {
       return h('article', { class: 'srv-card' + (s.online ? '' : ' off') },
         h('div', { class: 'srv-h' },
           mascot(!s.online ? 'worried' : s.running.length ? 'busy' : outdated ? 'calm' : 'happy', s.local ? 'box' : 'server', 'srv-dh'),
-          h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : null),
+          h('div', { class: 'srv-t' }, h('div', { class: 'srv-name' }, h('b', {}, s.name), s.local ? h('span', { class: 'badge run' }, 'hub') : h('span', { class: 'badge agent' }, 'agent')),
             h('span', { class: 'srv-host', title: 'Host' }, s.hostname || '–')),
           h('span', { class: 'badge ' + tone }, h('span', { class: 'dot sm ' + tone }), s.online ? 'online' : 'offline'),
           actions(s)),
