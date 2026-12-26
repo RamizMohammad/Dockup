@@ -2703,7 +2703,7 @@ async function pageBuild(id) {
       return;
     }
     lineNo++;
-    const el = h('div', { class: 'ln ' + lineClass(tx), dataset: { tx } }, h('span', { class: 'no' }, lineNo), h('span', { class: 'ts' }, fmtTs(ts)), h('span', { class: 'tx' }, tx || ' '));
+    const el = h('div', { class: 'ln ' + lineClass(tx), dataset: { tx, n: String(lineNo) } }, h('span', { class: 'no' }, lineNo), h('span', { class: 'ts' }, fmtTs(ts)), h('span', { class: 'tx' }, tx || ' '));
     if (fq) { const m = matches(el); el.classList.toggle('hidden', !m); el.classList.toggle('hit', m); }
     root.append(el);
   };
@@ -2737,6 +2737,23 @@ async function pageBuild(id) {
         try { const nb = await trigger(project.id, 'rollback', null, good.commit); go('#/builds/' + nb.id); } catch (e) { fail(e); }
       } }, icon('rollback'), 'Roll back to #' + good.number + ' (' + short(good.commit) + ')'));
     } catch (e) { /* the page still works without the suggestion */ }
+  };
+  // jumpToLine opens the log at line n (as numbered in the console) and marks it
+  const jumpToLine = (n) => {
+    const el = con.querySelector('.ln[data-n="' + Number(n) + '"]');
+    if (!el) { toast('That line is not in the log', 'info'); return; }
+    openParents(el);
+    con.querySelectorAll('.ln.mark').forEach((x) => x.classList.remove('mark'));
+    el.classList.add('mark');
+    follow = false; followBtn.classList.remove('on');
+    el.scrollIntoView({ block: 'center' });
+  };
+  const cfgEl = h('div');
+  let cfgLoaded = false;
+  const loadConfig = async () => {
+    if (cfgLoaded || (b.action !== 'deploy' && b.action !== 'rollback') || isLive(b)) return;
+    cfgLoaded = true;
+    try { clear(cfgEl).append(configPanel(await api('GET', '/api/builds/' + id + '/config'), project)); } catch (e) { cfgLoaded = false; }
   };
   const drawHead = () => {
     const live = isLive(b);
@@ -2778,8 +2795,10 @@ async function pageBuild(id) {
     if (phAct) phAct.classList.toggle('ph-sticky', b.status === 'awaiting' || (live && canP(b.projectId, 'operator')));
     clear(reasonEl);
     if (b.status === 'failed' && b.reason) {
-      const hint = fixHint(b.reason);
-      reasonEl.append(h('div', { class: 'callout bad' }, mascot('worried', null, 'xs'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
+      const f = b.failure;
+      const hint = fixHint(b.reason) || (f ? fixHint([f.cause].concat((f.lines || []).map((l) => l.s)).join('\n')) : null);
+      reasonEl.append(h('div', { class: 'callout bad' }, mascot('worried', null, 'xs'), h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, 'Failed: '), b.reason,
+        f ? failureBox(f, jumpToLine) : null,
         hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
         h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, rollbackSlot,
           project && canP(project.id, 'admin') ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
@@ -2818,7 +2837,9 @@ async function pageBuild(id) {
   };
   drawHead();
   foot.append(h('span', {}, '0 lines'), h('span', {}, 'Agent: ' + (b.server || '?')), h('span', { class: 'conn' }, ''));
-  main.append(head, reasonEl, stagesEl, h('div', { class: 'console-wrap' }, bar, con, foot));
+  main.append(head, reasonEl, stagesEl, cfgEl, h('div', { class: 'console-wrap' }, bar, con, foot));
+  loadConfig();
+  const lineParam = () => Number(new URLSearchParams(location.hash.split('?')[1] || '').get('line')) || 0;
   // stream (falls back to the static log for finished builds)
   const connEl = foot.querySelector('.conn');
   if (isLive(b)) {
@@ -2828,7 +2849,7 @@ async function pageBuild(id) {
     es.addEventListener('log', (e) => ingest(JSON.parse(e.data)));
     es.addEventListener('build', (e) => { const nb = JSON.parse(e.data); const changed = nb.status !== b.status || JSON.stringify(nb.stages) !== JSON.stringify(b.stages); b = nb; if (changed) drawHead(); });
     es.addEventListener('end', () => { es.close(); connEl.textContent = 'finished'; connEl.style.color = ''; if (buf) { addLine(buf); buf = ''; }
-      api('GET', '/api/builds/' + id).then((nb) => { b = nb; drawHead(); refreshSummary().then(refreshNav); }).catch(() => {}); });
+      api('GET', '/api/builds/' + id).then((nb) => { b = nb; drawHead(); loadConfig(); refreshSummary().then(refreshNav); }).catch(() => {}); });
     es.onerror = () => { connEl.textContent = 'reconnecting…'; connEl.style.color = '#FBBF24'; };
   } else {
     try {
@@ -2837,9 +2858,103 @@ async function pageBuild(id) {
       connEl.textContent = 'archived';
       if (b.status === 'failed') { const e = con.querySelector('.ln.err:last-of-type') || [...con.querySelectorAll('.ln.err')].pop(); if (e) { openParents(e); } }
       if (follow) { con.scrollTop = con.scrollHeight; }
+      if (lineParam()) jumpToLine(lineParam());
     } catch (e) { fail(e); }
   }
   if (!lineNo && b.status === 'queued') con.append(h('div', { class: 'ln' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx', style: { color: '#808B9B' } }, 'Waiting for an executor…')));
+}
+
+// failureBox shows the likely cause of a failed build that the hub read
+// from its log: where it failed, and the lines that show why.
+function failureBox(f, jump) {
+  const chip = (k, v) => h('span', { class: 'fail-chip' }, h('span', { class: 'k' }, k), h('b', { class: 'v' }, String(v)));
+  const lines = (f.lines && f.lines.length) ? f.lines : (f.cause ? [{ n: f.line, s: f.cause, err: true }] : []);
+  return h('div', { class: 'fail-sum' },
+    h('div', { class: 'fail-h' }, h('b', {}, 'Likely cause'),
+      f.line ? h('button', { type: 'button', class: 'btn xs', onclick: () => jump(f.line) }, icon('arrowdown'), 'Show in log, line ' + f.line) : null),
+    (f.stage || f.step || f.command || f.exit) ? h('div', { class: 'fail-meta' },
+      f.stage ? chip('Stage', STAGE_LABEL[f.stage] || f.stage) : null, f.step ? chip('Step', f.step) : null,
+      f.command ? chip('Command', f.command) : null, f.exit ? chip('Exit code', f.exit) : null) : null,
+    lines.length ? h('div', { class: 'fail-lines' }, lines.map((l) => l.n
+      ? h('div', { class: 'fl' + (l.err ? ' err' : ''), title: 'Show this line in the log', onclick: () => jump(l.n) }, h('span', { class: 'no' }, l.n), h('span', { class: 'tx' }, l.s || ' '))
+      : h('div', { class: 'fl gap' }, h('span', { class: 'no' }, ''), h('span', { class: 'tx' }, '…')))) : null);
+}
+
+// compareUrl links two commits on GitHub or GitLab.
+function compareUrl(repo, from, to) {
+  const c = commitUrl(repo, 'x');
+  if (!from || !to || !/^https:\/\/(github|gitlab)\.com\//.test(c)) return '';
+  return c.replace(/\/(-\/)?commit\/x$/, (m, g) => '/' + (g || '') + 'compare/') + from + '...' + to;
+}
+
+// configPanel shows what changed in the compose file and env between this
+// deploy and the previous successful one.
+function configPanel(d, project) {
+  const wrap = h('div', { class: 'chg-wrap cfg-wrap' });
+  const head = (sub, tone) => h('div', { class: 'section-h' }, h('h2', {}, icon('compose'), 'Compose & env'),
+    sub ? h('span', { class: 'chg-sum sv-cc ' + (tone || '') }, sub) : null);
+  if (!d.available) { wrap.append(head(), h('div', { class: 'hint' }, d.why)); return wrap; }
+  const repo = project && project.source ? project.source.repo : '';
+  const envRow = (k, badgeEl, val, from) => h('div', { class: 'cfg-env-row' }, h('span', { class: 'k mono' }, k), badgeEl, h('span', { class: 'v mono' }, val),
+    h('span', { class: 'from faint' }, { file: 'server env file', inline: 'encrypted variables', param: 'parameter' }[from] || ''));
+  const hidden = (masked) => h('span', { class: 'faint' }, masked ? 'secret, value not kept' : 'value shown to project admins');
+  if (!d.base) {
+    const vars = d.vars || [];
+    wrap.append(head('nothing earlier to compare with'),
+      h('div', { class: 'hint', style: { marginBottom: '8px' } }, 'This is the first deploy that recorded its compose file and env. The next deploy shows what changed since this one.'),
+      h('details', { class: 'cfg-box' }, h('summary', {}, icon('file'), ' ', h('b', { class: 'mono' }, d.build.file), d.build.cut ? ' (first 128 KB)' : ''),
+        h('pre', { class: 'cfg-text' }, d.text || '')),
+      vars.length ? h('details', { class: 'cfg-box' }, h('summary', {}, icon('key'), ' ', h('b', {}, vars.length + ' env variable' + (vars.length === 1 ? '' : 's'))),
+        h('div', { class: 'cfg-env' }, vars.map((v) => envRow(v.k, h('span'), v.masked || !d.values ? hidden(v.masked) : v.v, v.from)))) : null);
+    return wrap;
+  }
+  const c = d.compose || { same: true, hunks: [] };
+  const nothing = c.same && !d.env.length && !d.profiles && !d.fileMoved;
+  const parts = [];
+  if (!c.same) parts.push('compose +' + c.added + ' −' + c.removed);
+  if (d.env.length) parts.push(d.env.length + ' env change' + (d.env.length === 1 ? '' : 's'));
+  if (d.profiles) parts.push('profiles');
+  wrap.append(head(nothing ? 'no changes since #' + d.base.number : parts.join(' · ') + ' since #' + d.base.number, nothing ? 'mute' : 'warn'));
+  const cmp = compareUrl(repo, d.base.commit, d.build.commit);
+  const meta = h('div', { class: 'cfg-meta' },
+    h('span', {}, 'Compared with ', h('a', { href: '#/builds/' + d.base.id }, '#' + d.base.number), ', the last successful deploy (' + ago(d.base.finished) + ')'),
+    d.base.commit && d.build.commit ? h('span', { class: 'mono' }, 'commits ',
+      cmp && d.base.commit !== d.build.commit ? h('a', { href: cmp, target: '_blank', rel: 'noopener noreferrer' }, short(d.base.commit) + '…' + short(d.build.commit)) : short(d.base.commit) + '…' + short(d.build.commit),
+      d.changes && d.changes.count ? ' (' + d.changes.count + ' commit' + (d.changes.count === 1 ? '' : 's') + ')' : d.base.commit === d.build.commit ? ' (same commit)' : '') : null);
+  wrap.append(meta);
+  if (nothing) { wrap.append(h('div', { class: 'hint' }, 'The compose file and env are the same as in #' + d.base.number + '.')); return wrap; }
+  if (d.fileMoved) wrap.append(h('div', { class: 'hint' }, 'Compose file changed from ', h('code', {}, d.base.file), ' to ', h('code', {}, d.build.file), '.'));
+  if (c.tooBig) wrap.append(h('div', { class: 'hint' }, 'The compose file changed too much to compare line by line (' + c.removed + ' lines before, ' + c.added + ' after).'));
+  else if (!c.same) {
+    const box = h('div', { class: 'cfg-diff' });
+    c.hunks.forEach((hk) => {
+      box.append(h('div', { class: 'dl hh' }, h('span', { class: 'o' }, ''), h('span', { class: 'n' }, ''), h('span', { class: 'tx' }, '@@ -' + hk.oldStart + ',' + hk.oldLines + ' +' + hk.newStart + ',' + hk.newLines + ' @@')));
+      let o = hk.oldStart, n = hk.newStart;
+      if (hk.oldLines === 0) o++;
+      if (hk.newLines === 0) n++;
+      hk.lines.forEach((l) => {
+        const cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : '';
+        box.append(h('div', { class: 'dl ' + cls }, h('span', { class: 'o' }, l.t === '+' ? '' : o), h('span', { class: 'n' }, l.t === '-' ? '' : n), h('span', { class: 'tx' }, (l.t === ' ' ? ' ' : l.t) + ' ' + l.s)));
+        if (l.t !== '+') o++;
+        if (l.t !== '-') n++;
+      });
+    });
+    wrap.append(h('div', { class: 'cfg-box open' }, h('div', { class: 'cfg-cap' }, icon('file'), ' ', h('b', { class: 'mono' }, d.build.file),
+      d.build.cut || d.base.cut ? h('span', { class: 'faint' }, ' (first 128 KB compared)') : null), box));
+  }
+  if (d.env.length) {
+    const tone = { added: 'ok', removed: 'bad', changed: 'warn' };
+    const val = (e) => {
+      if (e.masked || !d.values) return hidden(e.masked);
+      if (e.change === 'added') return h('span', { class: 'okc' }, e.new || '""');
+      if (e.change === 'removed') return h('s', { class: 'badc' }, e.old || '""');
+      return h('span', {}, h('s', { class: 'badc' }, e.old || '""'), ' → ', h('span', { class: 'okc' }, e.new || '""'));
+    };
+    wrap.append(h('div', { class: 'cfg-box open' }, h('div', { class: 'cfg-cap' }, icon('key'), ' ', h('b', {}, 'Env'), h('span', { class: 'faint' }, ' · ' + d.envSame + ' unchanged')),
+      h('div', { class: 'cfg-env' }, d.env.map((e) => envRow(e.k, h('span', { class: 'badge ' + tone[e.change] }, e.change), val(e), e.from)))));
+  }
+  if (d.profiles) wrap.append(h('div', { class: 'hint' }, 'Compose profiles: ', h('code', {}, (d.profiles[0] || []).join(', ') || 'none'), ' → ', h('code', {}, (d.profiles[1] || []).join(', ') || 'none')));
+  return wrap;
 }
 
 // =====================================================================

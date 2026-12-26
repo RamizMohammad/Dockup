@@ -920,6 +920,41 @@ a.sha:hover { text-decoration: none; background: color-mix(in srgb, var(--ok) 22
 .chg-row .subj { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chg-row .who { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .chg-more { padding: 7px 12px; font: 11px var(--mono); color: var(--faint); border-top: 1px solid var(--line); }
+
+/* ---------- failure summary and config diff (build page) ---------- */
+.fail-sum { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--bad) 25%, transparent); border-radius: 8px; background: var(--panel-2); overflow: hidden; }
+.fail-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; flex-wrap: wrap; }
+.fail-meta { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
+.fail-chip { display: inline-flex; gap: 6px; align-items: baseline; max-width: 100%; font: 11px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--chip); }
+.fail-chip .k { color: var(--muted); }
+.fail-chip .v { color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fail-lines { background: var(--console); border-top: 1px solid var(--line); padding: 6px 0; font: 11.5px/1.6 var(--mono); color: #C9D1D9; max-height: 260px; overflow: auto; }
+.fail-lines .fl { display: flex; cursor: pointer; padding-right: 10px; }
+.fail-lines .fl:hover { background: #0E141C; }
+.fail-lines .fl.gap { cursor: default; color: #6E7681; }
+.fail-lines .fl .no { width: 48px; flex: none; text-align: right; padding-right: 10px; color: #484F58; user-select: none; }
+.fail-lines .fl .tx { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.fail-lines .fl.err .tx { color: #FF7B72; }
+.ln.mark { background: #3A1D1D; box-shadow: inset 3px 0 0 #F85149; }
+.cfg-wrap { margin-bottom: 14px; }
+.cfg-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.cfg-box { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); overflow: hidden; margin-bottom: 8px; }
+.cfg-box > summary, .cfg-cap { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.cfg-cap { cursor: default; border-bottom: 1px solid var(--line); }
+.cfg-text { margin: 0; padding: 10px 12px; max-height: 420px; overflow: auto; font: 11.5px/1.55 var(--mono); border-top: 1px solid var(--line); white-space: pre; }
+.cfg-diff { font: 11.5px/1.55 var(--mono); overflow: auto; max-height: 520px; }
+.cfg-diff .dl { display: flex; min-width: max-content; }
+.cfg-diff .dl .o, .cfg-diff .dl .n { width: 40px; flex: none; text-align: right; padding-right: 8px; color: var(--faint); user-select: none; }
+.cfg-diff .dl .tx { white-space: pre; padding: 0 12px 0 4px; }
+.cfg-diff .dl.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.cfg-diff .dl.add .tx { color: var(--fg-strong); }
+.cfg-diff .dl.del { background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.cfg-diff .dl.hh { background: color-mix(in srgb, var(--run) 10%, transparent); color: var(--muted); }
+.cfg-env { display: grid; }
+.cfg-env-row { display: grid; grid-template-columns: minmax(120px, auto) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.cfg-env-row:first-child { border-top: 0; }
+.cfg-env-row .v { overflow-wrap: anywhere; min-width: 0; }
+.cfg-env-row .from { font-size: 11px; white-space: nowrap; }
 .head-subj { color: var(--muted); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .sv-chg b { color: var(--warn); text-transform: uppercase; font-size: 10.5px; letter-spacing: .04em; }
 .sv-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 10px; min-height: 68px;
@@ -2670,6 +2705,9 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
   .grp-h { padding: 8px 10px; }
   .console-foot { flex-wrap: wrap; }
   .chg-row { grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+  .cfg-env-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cfg-env-row .v { grid-column: 1 / -1; }
+  .cfg-env-row .from { display: none; }
   .chg-row .who { grid-column: 2; }
 
   /* build page: Approve / Reject or Cancel stay in reach above the tabs */
