@@ -4240,6 +4240,46 @@ function credModal(o) {
       if (o.onSaved) o.onSaved(id); else route();
     } }] });
 }
+// credUsesPop lists every project that uses a credential, beside its "+N more" chip.
+const CR_CHIPS = 3;
+let crPopEl = null;
+function credUsesPop(anchor, c) {
+  const again = crPopEl && crPopEl.dataset.cred === c.id;
+  if (crPopEl) crPopEl.close();
+  closeMenu();
+  if (again) return;
+  const all = (c.projects || []).slice().sort((a, b) => a.localeCompare(b));
+  const list = h('div', { class: 'cr-pop-list' });
+  const fill = (q) => {
+    const rows = all.filter((n) => !q || n.toLowerCase().includes(q));
+    clear(list).append(rows.length ? rows.map((n) => h('div', { class: 'cr-pop-row', title: n }, icon('folder'), h('span', {}, n))) : h('div', { class: 'cr-pop-empty' }, 'No match'));
+  };
+  const find = all.length > 8 ? h('input', { class: 'inp', type: 'search', placeholder: 'Find a project', autocomplete: 'off', oninput: (e) => fill(e.target.value.trim().toLowerCase()) }) : null;
+  const pop = h('div', { class: 'menu cr-pop', role: 'dialog', 'aria-label': 'Projects using ' + c.name },
+    h('div', { class: 'mh' }, 'Used by ' + all.length + ' projects'), find, list);
+  pop.dataset.cred = c.id;
+  fill('');
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = r.left; if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+  let top = r.bottom + 6; if (top + ph > window.innerHeight - 8) top = r.top - ph - 6;
+  pop.style.left = Math.max(8, left) + 'px'; pop.style.top = Math.max(8, top) + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  const outside = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); anchor.focus(); } };
+  const scroll = (e) => { if (!pop.contains(e.target)) close(); };
+  const close = () => {
+    pop.remove(); anchor.setAttribute('aria-expanded', 'false');
+    if (crPopEl === pop) crPopEl = null;
+    document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', key, true);
+    window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', close); window.removeEventListener('hashchange', close);
+  };
+  pop.close = close;
+  crPopEl = pop;
+  document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', key, true);
+  window.addEventListener('scroll', scroll, true); window.addEventListener('resize', close); window.addEventListener('hashchange', close);
+  if (find) find.focus();
+}
 let credFilter = 'all';
 async function pageCredentials() {
   const main = shell('credentials'); if (adminOnly(main)) return;
@@ -4269,23 +4309,42 @@ async function pageCredentials() {
     catch (e) { fail(e); } finally { btn.disabled = false; }
   };
   const card = (c) => {
-    const K = CRED_KINDS[c.kind] || { t: c.kind }, nt = isNotify(c.kind);
-    const fp = nt ? [credSummary(c), c.hint].filter(Boolean).join(' · ') : c.hint;
-    const tb = nt ? h('button', { type: 'button', class: 'icon-btn', title: 'Send a test', onclick: () => test(c, tb) }, icon('send')) : null;
+    const K = CRED_KINDS[c.kind] || { t: c.kind }, nt = isNotify(c.kind), projs = c.projects || [];
+    // two facts in the same place on every card, so the cards line up
+    const hint = c.hint || '', cut = hint.lastIndexOf('SHA256:');
+    const pre = cut > 0 ? hint.slice(0, cut).trim() : '', fpv = cut >= 0 ? hint.slice(cut) : hint;
+    const facts = nt ? [['Sends to', credSummary(c) || 'Not set yet', false], ['Key', hint || 'Saved on the hub', true]]
+      : c.kind === 'ssh-key' ? [['Format', pre ? pre.toUpperCase() + ' private key' : 'Private key', false], ['Fingerprint', fpv || 'none', true]]
+        : [['Prefix', pre || 'Custom token', true], ['Fingerprint', fpv || 'none', true]];
+    const act = (ic, label, run, cls) => {
+      const b = h('button', { type: 'button', class: 'icon-btn cr-act' + (cls ? ' ' + cls : ''), 'aria-label': label, onclick: () => run(b) }, icon(ic));
+      return h('span', { class: 'cr-tip', 'data-tip': label }, b);
+    };
+    const last = isZero(c.used) ? (nt ? 'Nothing sent yet' : 'Never used') : (nt ? 'Sent ' : 'Used ') + ago(c.used);
+    const by = !isZero(c.used) && c.usedBy ? c.usedBy : '';
+    const shown = projs.slice(0, CR_CHIPS), more = projs.length - shown.length;
     return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
       h('div', { class: 'cr-top' }, credIc(c.kind),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip' }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : K.t + ' alerts')),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : K.t + ' alerts')),
         used(c) ? (idle(c) ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
-      h('div', { class: 'cr-fp' + (nt ? '' : ' m'), title: fp || '' }, fp || 'no fingerprint'),
-      h('div', { class: 'cr-uses' }, used(c) ? c.projects.map((n) => h('span', { class: 'tag' }, icon('folder'), n)) : h('span', { class: 'faint' }, 'No project uses it')),
-      h('div', { class: 'cr-foot' }, h('span', { class: 'm mute', title: c.usedBy || '' }, isZero(c.used) ? (nt ? 'nothing sent yet' : 'never used') : (nt ? 'sent ' : 'used ') + ago(c.used) + (c.usedBy ? ' · ' + c.usedBy : '')),
-        h('span', { class: 'm faint', title: fmtDate(c.created) }, '· added ' + ago(c.created)),
-        h('span', { class: 'cr-acts' }, tb,
-          h('button', { type: 'button', class: 'icon-btn', title: 'Edit', onclick: () => credModal({ cur: c }) }, icon('edit')),
-          h('button', { class: 'btn xs danger', type: 'button', title: used(c) ? 'Switch its projects to another credential first' : '', onclick: async () => {
-            if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + c.projects.join(', ') + '. Switch those projects to another credential first.' : 'No project uses it.', { danger: true, ok: 'Delete' }))) return;
+      h('dl', { class: 'cr-fp' }, facts.map(([k, v, mono]) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', { class: mono ? 'm' : '', title: v }, v)))),
+      h('div', { class: 'cr-uses' },
+        h('div', { class: 'cr-uh' }, icon('folder'), projs.length ? h('span', {}, 'Used by ', h('b', {}, String(projs.length)), projs.length === 1 ? ' project' : ' projects') : h('span', {}, 'Not used by any project')),
+        h('div', { class: 'cr-chips' }, projs.length ? [
+          shown.map((n) => h('span', { class: 'cr-chip', title: n }, n)),
+          more > 0 ? h('button', { type: 'button', class: 'cr-chip more', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'See all ' + projs.length + ' projects', onclick: (e) => credUsesPop(e.currentTarget, c) }, '+' + more + ' more') : null,
+        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : 'Pick it under a project’s Source & Compose.'))),
+      h('div', { class: 'cr-foot' },
+        h('div', { class: 'cr-meta' },
+          h('div', { class: 'cr-ml', title: isZero(c.used) ? '' : fmtDate(c.used) + (by ? ' · ' + by : '') }, icon(nt ? 'send' : 'history'), h('span', { class: 'cr-mt' }, last), by ? h('span', { class: 'cr-mby' }, by) : null),
+          h('div', { class: 'cr-ml sub2', title: fmtDate(c.created) }, icon('calendar'), h('span', { class: 'cr-mt' }, 'Added ' + ago(c.created)))),
+        h('div', { class: 'cr-acts' },
+          nt ? act('send', 'Send a test', (b) => test(c, b)) : null,
+          act('edit', 'Edit', () => credModal({ cur: c })),
+          act('trash', 'Delete', async () => {
+            if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + projs.join(', ') + '. Switch those projects to another credential first.' : 'No project uses it.', { danger: true, ok: 'Delete' }))) return;
             try { await api('DELETE', '/api/credentials/' + c.id); toast('Credential deleted'); route(); } catch (e) { fail(e); }
-          } }, icon('trash'), 'Delete'))));
+          }, 'danger'))));
   };
   const draw = () => {
     clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
