@@ -494,7 +494,7 @@ func (h *Hub) migrateAlerts(s *store.State) {
 // alertMsg is one notification, shaped once and drawn by each channel in its
 // own format (Telegram HTML, Discord embed, Slack blocks, HTML email).
 type alertMsg struct {
-	Event    string // success | failed | health | recovered | cancelled | test
+	Event    string // success | failed | health | recovered | cancelled | approval | test
 	Emoji    string
 	Head     string // "api #42 deployed", without the emoji
 	Summary  string // one plain sentence
@@ -522,7 +522,7 @@ func (m alertMsg) color() int {
 	switch m.Event {
 	case "success", "recovered", "test":
 		return 0x22C55E
-	case "health":
+	case "health", "approval":
 		return 0xF59E0B
 	case "failed":
 		return 0xEF4444
@@ -715,6 +715,15 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 		default:
 			m.Summary = in(strings.ToUpper(verb[:1]) + verb[1:] + " on " + orWord(server, "the server"))
 		}
+	case b.Approval != nil && b.Approval.State == "rejected":
+		m.Event, m.Emoji, m.Head = "cancelled", "🚫", n+" was rejected"
+		m.Summary = b.Approval.By + " rejected the " + b.Action + ", so it did not run."
+		if b.Approval.Note != "" {
+			m.Summary = b.Approval.By + " rejected the " + b.Action + ": " + cut(b.Approval.Note, 200)
+		}
+	case b.Approval != nil && b.Approval.State == "expired":
+		m.Event, m.Emoji, m.Head = "cancelled", "⌛", n+" expired"
+		m.Summary = "Nobody approved the " + b.Action + " in time, so it did not run."
 	default:
 		m.Event, m.Emoji, m.Head = "cancelled", "⏹️", n+" was cancelled"
 		m.Summary = "Someone stopped the " + b.Action + " before it finished."

@@ -166,6 +166,8 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 	}
 	var out *store.Build
 	var err error
+	var ask bool // the deploy waits for an admin's approval
+	var askP store.Project
 	h.db.Update(func(s *store.State) {
 		p := h.projectByID(s, pid)
 		if p == nil {
@@ -218,7 +220,7 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 		// automatic triggers coalesce: one pending deploy is enough
 		if trigger != "manual" && action == "deploy" {
 			for _, x := range s.Builds {
-				if x.ProjectID == pid && x.Status == "queued" && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
+				if x.ProjectID == pid && (x.Status == "queued" || x.Status == "awaiting") && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
 					c := publicBuild(x)
 					out = &c
 					return
@@ -230,11 +232,19 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit}
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
+			if p.RequireApproval {
+				b.Status = "awaiting"
+				b.Approval = &store.Approval{State: "pending", Expires: b.Queued.Add(approvalWait(p))}
+				ask, askP = true, *p
+			}
 		}
 		s.Builds = append(s.Builds, b)
 		c := publicBuild(b)
 		out = &c
 	})
+	if err == nil && ask {
+		h.approvalRequested(askP, *out)
+	}
 	if err == nil {
 		h.pump()
 	}
@@ -459,15 +469,22 @@ func (h *Hub) cancelBuild(id string) error {
 		}
 	})
 	switch status {
-	case "queued":
+	case "queued", "awaiting":
 		h.db.Update(func(s *store.State) {
 			for _, b := range s.Builds {
-				if b.ID == id && b.Status == "queued" {
+				if b.ID == id && b.Status == status {
 					b.Status, b.Finished = "cancelled", time.Now()
+					if b.Approval != nil && b.Approval.State == "pending" {
+						b.Approval.State = "cancelled"
+					}
 				}
 			}
 		})
-		h.logs.Append(id, "==> cancelled while queued")
+		if status == "awaiting" {
+			h.logs.Append(id, "==> cancelled while waiting for approval")
+		} else {
+			h.logs.Append(id, "==> cancelled while queued")
+		}
 		h.logs.Close(id)
 		return nil
 	case "running":

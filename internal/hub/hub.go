@@ -169,6 +169,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	h.local.ResumeScalers()
 	go h.pumpLoop(ctx)
 	go h.cronLoop(ctx)
+	go h.approvalLoop(ctx)
 	go h.janitor(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- h.httpSrv.ListenAndServe() }()

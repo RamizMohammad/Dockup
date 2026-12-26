@@ -109,6 +109,9 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/builds/{id}/log", h.authBuild("viewer", h.buildLog))
 	m.HandleFunc("GET /api/builds/{id}/stream", h.authBuild("viewer", h.buildStream))
 	m.HandleFunc("POST /api/builds/{id}/cancel", h.authBuild("operator", h.cancel))
+	m.HandleFunc("POST /api/builds/{id}/approve", h.authBuild("admin", h.approveBuild))
+	m.HandleFunc("POST /api/builds/{id}/reject", h.authBuild("admin", h.rejectBuild))
+	m.HandleFunc("GET /api/approvals", h.auth("viewer", h.listApprovals))
 	m.HandleFunc("POST /hooks/{id}", h.webhook)
 	m.HandleFunc("POST /hooks/github", h.githubHook)
 
@@ -295,6 +298,10 @@ func (h *Hub) buildViews(s *store.State, bs []*store.Build) []buildView {
 func publicBuild(b *store.Build) store.Build {
 	c := *b
 	c.SecretEnc = ""
+	if b.Approval != nil { // a copy: the stored one may change under the caller
+		a := *b.Approval
+		c.Approval = &a
+	}
 	return c
 }
 
@@ -348,8 +355,9 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var projects []map[string]any
 	var sections []store.Section
 	var recent []buildView
-	stats := map[string]int{"running": 0, "queued": 0, "today": 0, "projects": 0, "servers": 0, "online": 0}
+	stats := map[string]int{"running": 0, "queued": 0, "awaiting": 0, "today": 0, "projects": 0, "servers": 0, "online": 0}
 	var week []map[string]int
+	var approvals []approvalView
 	h.db.View(func(s *store.State) {
 		for _, p := range s.Projects {
 			if !sees(vis, p.ID) {
@@ -365,7 +373,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				if b.Action == "deploy" && b.Queued.After(active) {
 					active = b.Queued
 				}
-				if b.Status == "running" || b.Status == "queued" {
+				if b.Status == "running" || b.Status == "queued" || b.Status == "awaiting" {
 					if run == nil || b.Number > run.Number {
 						run = b
 					}
@@ -448,6 +456,8 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				stats["running"]++
 			case "queued":
 				stats["queued"]++
+			case "awaiting":
+				stats["awaiting"]++
 			}
 			if !b.Queued.Before(day0) {
 				stats["today"]++
@@ -463,6 +473,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		stats["projects"] = len(projects)
 		sections = sectionViews(s)
 		week = days
+		approvals = h.approvalViews(s, u)
 	})
 	if projects == nil {
 		projects = []map[string]any{}
@@ -474,7 +485,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		}
 	}
 	stats["servers"], stats["online"] = len(servers), online
-	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week})
+	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week, "approvals": approvals})
 }
 
 func (h *Hub) listServers(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -888,6 +899,10 @@ type projectInput struct {
 	Disabled     bool          `json:"disabled"`
 	RegenWebhook bool          `json:"regenWebhook"`
 	Scale        *store.Scale  `json:"scale"`
+
+	RequireApproval bool `json:"requireApproval"`
+	SelfApprove     bool `json:"selfApprove"`
+	ApprovalHours   int  `json:"approvalHours"`
 }
 
 var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -985,6 +1000,9 @@ func validate(in *projectInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 80 {
 		return errors.New("name required (max 80 chars)")
+	}
+	if in.ApprovalHours < 0 || in.ApprovalHours > maxApprovalHours {
+		return fmt.Errorf("approval requests can wait 1 to %d hours", maxApprovalHours)
 	}
 	src := &in.Source
 	switch src.Kind {
@@ -1153,6 +1171,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.HealthURL, p.HealthSecs, p.Cron, p.PollSCM = in.HealthURL, in.HealthSecs, in.Cron, in.PollSCM
 		p.Alerts = alerts
 		p.Scale = in.Scale
+		p.RequireApproval, p.SelfApprove, p.ApprovalHours = in.RequireApproval, in.SelfApprove, in.ApprovalHours
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
 		if in.Env != nil {
 			p.EnvEnc = h.db.Seal(strings.TrimSpace(*in.Env))
@@ -1434,7 +1453,7 @@ func (h *Hub) buildStream(w http.ResponseWriter, r *http.Request, u *store.User)
 		}
 		st := status()
 		flushBuild()
-		if st != "queued" && st != "running" {
+		if st != "queued" && st != "running" && st != "awaiting" {
 			// one last drain happened above; confirm no more bytes
 			if fi, err := os.Stat(h.db.LogPath(id)); err != nil || fi.Size() <= off {
 				fmt.Fprintf(w, "event: end\ndata: %q\n\n", st)

@@ -365,6 +365,13 @@ type Project struct {
 	// beside state.json under logos/; empty shows the default icon.
 	Logo     string `json:"logo,omitempty"`
 	LogoType string `json:"logoType,omitempty"` // image/png, image/jpeg, image/gif, image/webp or image/svg+xml
+	// RequireApproval makes every deploy and rollback wait until an admin
+	// of the project approves it. SelfApprove lets the person who started a
+	// deploy approve it too. ApprovalHours is how long a request waits
+	// before it expires (0 = 24).
+	RequireApproval bool `json:"requireApproval,omitempty"`
+	SelfApprove     bool `json:"selfApprove,omitempty"`
+	ApprovalHours   int  `json:"approvalHours,omitempty"`
 }
 
 // Section groups projects on the Projects page. Auto places every project
@@ -448,7 +455,7 @@ type Build struct {
 	ProjectID string            `json:"projectId"`
 	Number    int               `json:"number"`
 	Action    string            `json:"action"` // deploy | restart | stop | down | pull
-	Status    string            `json:"status"` // queued | running | success | failed | cancelled
+	Status    string            `json:"status"` // awaiting | queued | running | success | failed | cancelled
 	Trigger   string            `json:"trigger"`
 	By        string            `json:"by"`
 	Commit    string            `json:"commit"`
@@ -461,7 +468,19 @@ type Build struct {
 	Finished  time.Time         `json:"finished"`
 	Reason    string            `json:"reason,omitempty"` // failure reason
 	Stages    []Stage           `json:"stages,omitempty"`
-	Changes   *Changes          `json:"changes,omitempty"` // git deploys: what changed since the previous good deploy
+	Changes   *Changes          `json:"changes,omitempty"`  // git deploys: what changed since the previous good deploy
+	Approval  *Approval         `json:"approval,omitempty"` // deploys of a project that requires approval
+}
+
+// Approval is the approval step of a deploy to a project that requires one.
+// While it is pending the build's status is "awaiting"; a rejected or
+// expired request ends the build as cancelled.
+type Approval struct {
+	State   string    `json:"state"` // pending | approved | rejected | expired
+	By      string    `json:"by,omitempty"`
+	At      time.Time `json:"at,omitempty"`
+	Note    string    `json:"note,omitempty"`
+	Expires time.Time `json:"expires"`
 }
 
 // Changes is the deployed commit and the commits since the previous good
