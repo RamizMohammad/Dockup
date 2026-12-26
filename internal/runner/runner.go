@@ -54,6 +54,7 @@ type Job struct {
 	CheckOnly      bool              `json:"checkOnly"`            // SCM poll: just report remote HEAD
 	PrevCommit     string            `json:"prevCommit,omitempty"` // commit of the last good deploy, to count what changed
 	Scale          *Scale            `json:"scale,omitempty"`      // load balancer + autoscaling (preview), nil = off
+	Preview        *Preview          `json:"preview,omitempty"`    // pull request preview stack, nil = the project's own stack
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -105,6 +106,9 @@ const OwnerFile = "dockup-project"
 // CheckoutDir is where a git job's repository is cloned: the project's chosen
 // folder, or <WorkDir>/checkouts/<project>.
 func (r *Runner) CheckoutDir(j Job) string {
+	if j.Preview != nil {
+		return r.PreviewDir(j)
+	}
 	if j.CheckoutDir != "" {
 		return filepath.Clean(j.CheckoutDir)
 	}
@@ -221,7 +225,19 @@ func buildEnv(params map[string]string) []string {
 
 // Run executes the job, streaming console lines to logf.
 func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result) {
-	defer r.holdScaler(j)()
+	if j.Preview != nil {
+		// a preview lives in Dockup's own folder and leaves the project's
+		// load balancer, hooks and health check alone
+		j.CheckoutDir, j.Scale, j.PreCmd, j.PostCmd, j.HealthURL = "", nil, "", "", ""
+		if err := j.Preview.check(j.Action == "deploy"); err != nil {
+			return Result{Err: err.Error()}
+		}
+		if j.Action != "deploy" && j.Action != "down" {
+			return Result{Err: "a preview can only be deployed or removed"}
+		}
+	} else {
+		defer r.holdScaler(j)()
+	}
 	if dir := jobFolder(j); NeedsHelper(dir) {
 		return r.runInHelper(ctx, j, dir, logf)
 	}
@@ -258,6 +274,13 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 	started := time.Now()
 	dir, composeFile, commit := j.Path, j.ComposeFile, ""
 	env := buildEnv(j.Params)
+	if j.Preview != nil && j.Action == "down" {
+		if err := r.previewDown(ctx, j, env, m); err != nil {
+			return "", err
+		}
+		m.end("success")
+		return "", nil
+	}
 
 	// ---- git checkout ----
 	if j.SourceKind == "git" {
@@ -329,6 +352,11 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			}
 		}
 		target := "origin/" + j.Branch
+		if j.Preview != nil {
+			if target, err = r.previewFetch(ctx, dir, append(env, gitEnv...), j, m); err != nil {
+				return "", err
+			}
+		}
 		if j.Commit != "" {
 			// ^{commit} makes git read it as a commit, never as a branch or tag name
 			target = j.Commit + "^{commit}"
@@ -423,7 +451,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 	if strings.TrimSpace(j.EnvInline) != "" {
 		ed := filepath.Join(r.WorkDir, "env")
 		os.MkdirAll(ed, 0o700)
-		ep := filepath.Join(ed, ComposeName(j.ProjectID)+".env")
+		ep := filepath.Join(ed, j.key()+".env")
 		if err := os.WriteFile(ep, []byte(j.EnvInline+"\n"), 0o600); err != nil {
 			return commit, err
 		}
@@ -451,6 +479,15 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		if p = strings.TrimSpace(p); p != "" {
 			args = append(args, "--profile", p)
 		}
+	}
+
+	if j.Preview != nil && (j.Action == "deploy" || j.Action == "rollback") {
+		ov, err := r.previewOverride(ctx, cdir, env, args, j, m)
+		if err != nil {
+			return commit, err
+		}
+		defer os.Remove(ov)
+		args = append(args[:4:4], append([]string{"-f", ov}, args[4:]...)...)
 	}
 
 	bin, pre := dockerCmd()
@@ -531,7 +568,7 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			return commit, err
 		}
 	}
-	if j.Action == "deploy" || j.Action == "rollback" {
+	if (j.Action == "deploy" || j.Action == "rollback") && j.Preview == nil {
 		if err := r.scaleAfter(ctx, j, m); err != nil {
 			return commit, err
 		}
@@ -618,7 +655,7 @@ func FindFile(p string) (string, error) { return hostFile(p, "required file") }
 // of what was placed is kept so that a file dropped from the settings is
 // removed, and so that a file Dockup did not place is never overwritten.
 func (r *Runner) placeFiles(j Job, cdir string, m *masker) error {
-	list := filepath.Join(r.WorkDir, "files", ComposeName(j.ProjectID)+".list")
+	list := filepath.Join(r.WorkDir, "files", j.key()+".list")
 	prev := map[string]bool{}
 	if b, err := os.ReadFile(list); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
