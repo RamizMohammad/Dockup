@@ -4388,11 +4388,11 @@ function accessEditor(st, projects, changed) {
         else if (!shown.length) list.append(h('div', { class: 'hint' }, 'No project matches.'));
         shown.forEach((p) => {
           const on = st.access.has(p.id);
-          const sel = h('select', { class: 'inp sm', disabled: !on, 'aria-label': 'Role on ' + p.name, onchange: (e) => { st.access.set(p.id, e.target.value); changed(); } },
+          const sel = h('select', { class: 'inp sm ua-role', disabled: !on, 'aria-label': 'Role on ' + p.name, onchange: (e) => { st.access.set(p.id, e.target.value); changed(); } },
             ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: (st.access.get(p.id) || 'viewer') === r }, ROLE_NAME[r])));
           list.append(h('div', { class: 'um-m' + (on ? ' on' : '') },
             h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.access.set(p.id, sel.value || 'viewer'); else st.access.delete(p.id); fill(); changed(); } }),
-              h('span', { class: 'grow' }, h('b', {}, p.name), h('span', {}, [p.folder, p.server].filter(Boolean).join(' · ') || (p.source && p.source.kind === 'git' ? 'git' : 'compose folder')))),
+              h('span', { class: 'grow ua-name' }, h('b', { title: p.name }, p.name), h('span', {}, [p.folder, p.server].filter(Boolean).join(' · ') || (p.source && p.source.kind === 'git' ? 'git' : 'compose folder')))),
             sel));
         });
       };
@@ -4424,8 +4424,8 @@ function editAccess(u, projects, done) {
 function accessChips(u, byId) {
   const list = (u.access || []).map((a) => ({ a, p: byId[a.project] })).filter((x) => x.p);
   const more = list.length > 6 ? list.length - 6 : 0;
-  return h('div', { class: 'um-chips' }, list.length ? list.slice(0, 6).map(({ a, p }) => h('span', { class: 'um-chip', title: ROLE_NAME[a.role] + ' on ' + p.name },
-    icon(ROLE_INFO[a.role][1]), p.name, h('i', {}, a.role))) : h('span', { class: 'badc' }, 'no projects'),
+  return h('div', { class: 'um-chips' }, list.length ? list.slice(0, 6).map(({ a, p }) => h('span', { class: 'um-chip ua-chip', title: ROLE_NAME[a.role] + ' on ' + p.name },
+    icon(ROLE_INFO[a.role][1]), h('span', { class: 'ua-chip-t' }, p.name), h('i', {}, a.role))) : h('span', { class: 'badc' }, 'no projects'),
   more ? h('span', { class: 'um-chip' }, '+' + more + ' more') : null);
 }
 let usersClosed = new Set();
