@@ -323,7 +323,9 @@ const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pu
 let boot = { providers: [] };
 let summary = null; // last /api/dashboard
 let cleanups = [];
-const verLabel = () => 'v' + String(boot.version || 'dev').replace(/^v/i, '');
+// vTag prints a version with one leading v, whether or not it already has one
+const vTag = (x) => 'v' + String(x).replace(/^v/i, '');
+const verLabel = () => vTag(boot.version || 'dev');
 const ROLE_NAME = { admin: 'Admin', operator: 'Operator', viewer: 'Viewer' };
 const RANK = { viewer: 1, operator: 2, admin: 3 };
 // can is for the hub as a whole (servers, users, settings, new projects): an
@@ -4048,7 +4050,7 @@ async function pageServers() {
           actions(s)),
         h('div', { class: 'srv-facts' },
           fact('OS', s.os || '–', 'srv-plain'),
-          fact('Docker engine', s.docker ? 'v' + s.docker : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
+          fact('Docker engine', s.docker ? vTag(s.docker) : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
           fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
           fact('Projects', String(s.projects)),
           fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
@@ -5314,11 +5316,11 @@ async function pageWelcome(step) {
   if (step === 'intro') {
     const hst = ob.host;
     const rows = [
-      ['ok', 'Dockup hub is running', 'v' + hst.version],
+      ['ok', 'Dockup hub is running', vTag(hst.version || 'dev')],
       [boot.user ? 'ok' : 'warn', 'Admin account', (boot.user.name || boot.user.login)],
-      hst.docker ? ['ok', 'Docker Engine on this server', 'v' + hst.docker]
+      hst.docker ? ['ok', 'Docker Engine on this server', vTag(hst.docker)]
         : ['warn', 'Docker Engine on this server', 'not found', 'You can still deploy to other servers with the agent (next step), or install Docker here.'],
-      hst.compose ? ['ok', 'Docker Compose', 'v' + hst.compose]
+      hst.compose ? ['ok', 'Docker Compose', vTag(hst.compose)]
         : ['warn', 'Docker Compose', hst.docker ? 'plugin not found' : 'needs Docker', hst.docker ? 'Install the docker-compose-plugin package.' : null],
       hst.https ? ['ok', 'Secure connection', 'HTTPS']
         : ['warn', 'Secure connection', 'HTTP only', 'Fine for a first look. Before inviting your team, put Caddy, nginx or Traefik with TLS in front and set DOCKUP_URL.'],
