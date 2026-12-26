@@ -1162,7 +1162,12 @@ func (h *Hub) testAlert(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var ts []store.Alert
 	var err error
 	h.db.View(func(s *store.State) {
+		lr := reachOf(s, u)
 		for _, id := range a.CredIDs {
+			if u.Limited && !lr.creds[id] {
+				err = errors.New(alertLabel(a) + ": you can only use the saved credentials your projects already use")
+				return
+			}
 			c := credByID(s, id)
 			if c == nil || c.Kind != a.Kind {
 				err = errors.New(alertLabel(a) + ": a picked credential no longer exists")

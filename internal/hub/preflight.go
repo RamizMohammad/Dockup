@@ -76,6 +76,12 @@ func (h *Hub) checkProject(w http.ResponseWriter, r *http.Request, u *store.User
 		done()
 		return
 	}
+	var rerr error
+	h.db.View(func(s *store.State) { rerr = checkReach(s, u, &in) })
+	if rerr != nil {
+		fail(w, 403, rerr.Error())
+		return
+	}
 	if in.Source.Installation != 0 {
 		if err := h.validateGitHubSource(&in.Source); err != nil {
 			add(check{ID: "settings", Status: "fail", Title: "GitHub App source", Detail: err.Error()})

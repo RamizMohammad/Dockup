@@ -31,7 +31,7 @@ func (h *Hub) sessionEnd(se *store.Session, u *store.User) time.Time {
 	if act.IsZero() {
 		act = se.Seen
 	}
-	end := act.Add(h.idleFor(u.Role))
+	end := act.Add(h.idleFor(u.TopRole()))
 	if se.Expires.Before(end) {
 		end = se.Expires
 	}
@@ -84,7 +84,7 @@ func (h *Hub) sessionInfo(id string) map[string]any {
 			for _, u := range s.Users {
 				if u.ID == se.UserID {
 					out["expires"] = h.sessionEnd(se, u)
-					out["idle"] = int(h.idleFor(u.Role).Seconds())
+					out["idle"] = int(h.idleFor(u.TopRole()).Seconds())
 					out["mfa"] = se.MFA
 					out["method"] = se.Method
 				}

@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -209,30 +208,6 @@ func sessionID(r *http.Request) string {
 
 type authed func(w http.ResponseWriter, r *http.Request, u *store.User)
 
-func (h *Hub) auth(min string, fn authed) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p := h.authenticate(r)
-		if p == nil {
-			fail(w, 401, "not signed in")
-			return
-		}
-		if p.viaCookie && r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-Dockup") == "" && r.Header.Get("X-DH") == "" {
-			fail(w, 403, "missing X-Dockup header")
-			return
-		}
-		if roleRank[p.user.Role] < roleRank[min] {
-			fail(w, 403, "insufficient role")
-			return
-		}
-		// a change made by the person counts as activity; reads do not, so
-		// a page left open and refreshing itself still times out
-		if p.viaCookie && r.Method != "GET" && r.Method != "HEAD" {
-			h.touchSession(p.sessionID)
-		}
-		fn(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, p.sessionID)), &p.user)
-	}
-}
-
 // sameOrigin guards the sign-in endpoints like h.auth guards everything else:
 // a cross-site form cannot send the X-Dockup header, so another page cannot
 // sign a visitor in to an attacker's account (login CSRF) or sign them out.
@@ -247,8 +222,12 @@ func sameOrigin(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func publicUser(u *store.User) map[string]any {
+	access := u.Access
+	if access == nil {
+		access = []store.ProjectRole{}
+	}
 	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar,
-		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys)}
+		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys), "limited": u.Limited, "access": access}
 }
 
 // ---------- first-run setup ----------
@@ -414,7 +393,7 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 	if p := h.authenticate(r); p != nil {
 		out["user"] = publicUser(&p.user)
 		out["session"] = h.sessionInfo(p.sessionID)
-		if p.user.Role == "admin" {
+		if p.user.HubRole() == "admin" {
 			if mv := h.moveBanner(); mv != nil {
 				out["move"] = mv
 			}

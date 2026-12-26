@@ -322,7 +322,7 @@ func (h *Hub) githubManifest(w http.ResponseWriter, r *http.Request, u *store.Us
 func (h *Hub) githubManifestCallback(w http.ResponseWriter, r *http.Request) {
 	back := func(q string) { http.Redirect(w, r, "/#/settings?"+q, http.StatusFound) }
 	p := h.authenticate(r)
-	if p == nil || p.user.Role != "admin" {
+	if p == nil || p.user.HubRole() != "admin" {
 		h.loginError(w, r, "sign in as an admin, then connect GitHub again from System Settings")
 		return
 	}
@@ -462,6 +462,18 @@ func (h *Hub) githubStatus(w http.ResponseWriter, r *http.Request, u *store.User
 	if list, err := h.listInstallations(a); err != nil {
 		out["error"] = err.Error()
 	} else {
+		if u.Limited { // only the installations its own projects use
+			var lr limitedReach
+			h.db.View(func(s *store.State) { lr = reachOf(s, u) })
+			mine := []ghInstallation{}
+			for _, x := range list {
+				if lr.installs[x.ID] {
+					x.Projects = 0
+					mine = append(mine, x)
+				}
+			}
+			list = mine
+		}
 		out["installations"] = list
 	}
 	writeJSON(w, 200, out)
@@ -474,6 +486,14 @@ func (h *Hub) githubRepos(w http.ResponseWriter, r *http.Request, u *store.User)
 	if err != nil || inst <= 0 || a == nil {
 		fail(w, 404, "no such installation")
 		return
+	}
+	if u.Limited {
+		var lr limitedReach
+		h.db.View(func(s *store.State) { lr = reachOf(s, u) })
+		if !lr.installs[inst] {
+			fail(w, 404, "no such installation")
+			return
+		}
 	}
 	jwt, err := a.jwt()
 	if err != nil {

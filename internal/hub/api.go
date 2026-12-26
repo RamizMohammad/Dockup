@@ -77,7 +77,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/servers/{id}/files/restore", h.auth("admin", h.restoreServerFiles))
 	m.HandleFunc("POST /api/servers/{id}/redeploy", h.auth("operator", h.redeployServer))
 	m.HandleFunc("POST /api/servers/{id}/moved/dismiss", h.auth("admin", h.dismissMoved))
-	m.HandleFunc("GET /api/credentials", h.auth("admin", h.listCreds))
+	m.HandleFunc("GET /api/credentials", h.authProjectAdmin(h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
 	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
 	m.HandleFunc("DELETE /api/credentials/{id}", h.auth("admin", h.deleteCred))
@@ -85,17 +85,17 @@ func (h *Hub) routes(m *http.ServeMux) {
 
 	m.HandleFunc("GET /api/projects", h.auth("viewer", h.listProjects))
 	m.HandleFunc("POST /api/projects", h.auth("admin", h.saveProject))
-	m.HandleFunc("POST /api/projects/check", h.auth("admin", h.checkProject))
-	m.HandleFunc("POST /api/projects/alerts/test", h.auth("admin", h.testAlert))
-	m.HandleFunc("GET /api/projects/{id}", h.auth("viewer", h.getProject))
-	m.HandleFunc("PUT /api/projects/{id}", h.auth("admin", h.saveProject))
-	m.HandleFunc("DELETE /api/projects/{id}", h.auth("admin", h.deleteProject))
-	m.HandleFunc("GET /api/projects/{id}/env", h.auth("admin", h.getEnv))
-	m.HandleFunc("POST /api/projects/{id}/builds", h.auth("operator", h.triggerBuild))
-	m.HandleFunc("PUT /api/projects/{id}/section", h.auth("operator", h.setProjectSection))
-	m.HandleFunc("GET /api/projects/{id}/logo", h.auth("viewer", h.getLogo))
-	m.HandleFunc("PUT /api/projects/{id}/logo", h.auth("admin", h.putLogo))
-	m.HandleFunc("DELETE /api/projects/{id}/logo", h.auth("admin", h.deleteLogo))
+	m.HandleFunc("POST /api/projects/check", h.authProjectAdmin(h.checkProject))
+	m.HandleFunc("POST /api/projects/alerts/test", h.authProjectAdmin(h.testAlert))
+	m.HandleFunc("GET /api/projects/{id}", h.authProject("viewer", h.getProject))
+	m.HandleFunc("PUT /api/projects/{id}", h.authProject("admin", h.saveProject))
+	m.HandleFunc("DELETE /api/projects/{id}", h.authProject("admin", h.deleteProject))
+	m.HandleFunc("GET /api/projects/{id}/env", h.authProject("admin", h.getEnv))
+	m.HandleFunc("POST /api/projects/{id}/builds", h.authProject("operator", h.triggerBuild))
+	m.HandleFunc("PUT /api/projects/{id}/section", h.authProject("operator", h.setProjectSection))
+	m.HandleFunc("GET /api/projects/{id}/logo", h.authProject("viewer", h.getLogo))
+	m.HandleFunc("PUT /api/projects/{id}/logo", h.authProject("admin", h.putLogo))
+	m.HandleFunc("DELETE /api/projects/{id}/logo", h.authProject("admin", h.deleteLogo))
 	m.HandleFunc("GET /api/drafts", h.auth("admin", h.listDrafts))
 	m.HandleFunc("GET /api/drafts/{id}", h.auth("admin", h.getDraft))
 	m.HandleFunc("PUT /api/drafts/{id}", h.auth("admin", h.saveDraft))
@@ -105,17 +105,17 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/sections/{id}", h.auth("operator", h.updateSection))
 	m.HandleFunc("DELETE /api/sections/{id}", h.auth("operator", h.deleteSection))
 	m.HandleFunc("GET /api/builds", h.auth("viewer", h.listBuilds))
-	m.HandleFunc("GET /api/builds/{id}", h.auth("viewer", h.getBuild))
-	m.HandleFunc("GET /api/builds/{id}/log", h.auth("viewer", h.buildLog))
-	m.HandleFunc("GET /api/builds/{id}/stream", h.auth("viewer", h.buildStream))
-	m.HandleFunc("POST /api/builds/{id}/cancel", h.auth("operator", h.cancel))
+	m.HandleFunc("GET /api/builds/{id}", h.authBuild("viewer", h.getBuild))
+	m.HandleFunc("GET /api/builds/{id}/log", h.authBuild("viewer", h.buildLog))
+	m.HandleFunc("GET /api/builds/{id}/stream", h.authBuild("viewer", h.buildStream))
+	m.HandleFunc("POST /api/builds/{id}/cancel", h.authBuild("operator", h.cancel))
 	m.HandleFunc("POST /hooks/{id}", h.webhook)
 	m.HandleFunc("POST /hooks/github", h.githubHook)
 
-	m.HandleFunc("GET /api/github", h.auth("admin", h.githubStatus))
+	m.HandleFunc("GET /api/github", h.authProjectAdmin(h.githubStatus))
 	m.HandleFunc("POST /api/github/manifest", h.auth("admin", h.githubManifest))
 	m.HandleFunc("DELETE /api/github", h.auth("admin", h.githubDisconnect))
-	m.HandleFunc("GET /api/github/installations/{id}/repos", h.auth("admin", h.githubRepos))
+	m.HandleFunc("GET /api/github/installations/{id}/repos", h.authProjectAdmin(h.githubRepos))
 	m.HandleFunc("GET /github/manifest/callback", h.githubManifestCallback)
 	m.HandleFunc("GET /github/setup", h.githubSetup)
 
@@ -210,20 +210,32 @@ type serverView struct {
 	Unpack    *unpackState `json:"unpack,omitempty"` // latest write-back of saved files
 }
 
-func (h *Hub) serverViews() []serverView {
+// serverViews lists the servers u may see: every server, or for a limited
+// account the servers its projects run on, counting only those projects.
+func (h *Hub) serverViews(u *store.User) []serverView {
 	var out []serverView
+	vis := visible(u)
 	h.db.View(func(s *store.State) {
 		for _, sv := range s.Servers {
+			if vis != nil {
+				mine := false
+				for _, p := range s.Projects {
+					mine = mine || (p.ServerID == sv.ID && vis[p.ID])
+				}
+				if !mine {
+					continue
+				}
+			}
 			v := serverView{ID: sv.ID, Name: sv.Name, Local: sv.Local, LastSeen: sv.LastSeen, Hostname: sv.Hostname, OS: sv.OS,
 				Docker: sv.Docker, Version: sv.Version, Created: sv.Created, Running: []string{}}
 			v.MovedFrom, v.MovedAt, v.Files, v.FilePaths = sv.MovedFrom, sv.MovedAt, sv.Files, len(serverPaths(s, sv.ID))
 			for _, p := range s.Projects {
-				if p.ServerID == sv.ID {
+				if p.ServerID == sv.ID && sees(vis, p.ID) {
 					v.Projects++
 				}
 			}
 			for _, b := range s.Builds {
-				if b.ServerID == sv.ID && b.Status == "running" && b.Action != "poll" {
+				if b.ServerID == sv.ID && b.Status == "running" && b.Action != "poll" && sees(vis, b.ProjectID) {
 					if p := h.projectByID(s, b.ProjectID); p != nil {
 						v.Running = append(v.Running, fmt.Sprintf("%s #%d", p.Name, b.Number))
 					}
@@ -323,7 +335,8 @@ func redactURL(v string) string {
 }
 
 func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
-	servers := h.serverViews()
+	servers := h.serverViews(u)
+	vis := visible(u)
 	type pv struct {
 		ID, Name, Folder, ServerID, Server, Kind string
 		Disabled                                 bool
@@ -339,6 +352,9 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var week []map[string]int
 	h.db.View(func(s *store.State) {
 		for _, p := range s.Projects {
+			if !sees(vis, p.ID) {
+				continue
+			}
 			var last, run *store.Build
 			var hist []string
 			active := p.Created // last deploy, for the section it falls in
@@ -402,7 +418,12 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			}
 			projects = append(projects, m)
 		}
-		bs := append([]*store.Build{}, s.Builds...)
+		var bs []*store.Build
+		for _, b := range s.Builds {
+			if sees(vis, b.ProjectID) {
+				bs = append(bs, b)
+			}
+		}
 		sort.Slice(bs, func(i, j int) bool { return bs[i].Queued.After(bs[j].Queued) })
 		if len(bs) > 40 {
 			bs = bs[:40]
@@ -419,7 +440,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			days[i] = map[string]int{"success": 0, "failed": 0}
 		}
 		for _, b := range s.Builds {
-			if b.Action == "poll" {
+			if b.Action == "poll" || !sees(vis, b.ProjectID) {
 				continue
 			}
 			switch b.Status {
@@ -439,7 +460,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				}
 			}
 		}
-		stats["projects"] = len(s.Projects)
+		stats["projects"] = len(projects)
 		sections = sectionViews(s)
 		week = days
 	})
@@ -457,7 +478,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 }
 
 func (h *Hub) listServers(w http.ResponseWriter, r *http.Request, u *store.User) {
-	writeJSON(w, 200, h.serverViews())
+	writeJSON(w, 200, h.serverViews(u))
 }
 
 func (h *Hub) createServer(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -543,6 +564,15 @@ func (h *Hub) deleteServer(w http.ResponseWriter, r *http.Request, u *store.User
 func (h *Hub) listCreds(w http.ResponseWriter, r *http.Request, u *store.User) {
 	out := []map[string]any{}
 	h.db.View(func(s *store.State) {
+		if u.Limited { // a project admin picks among what its projects use
+			lr := reachOf(s, u)
+			for _, c := range s.Credentials {
+				if lr.creds[c.ID] {
+					out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "hint": c.Hint, "notify": notifyView(c)})
+				}
+			}
+			return
+		}
 		for _, c := range s.Credentials {
 			out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "created": c.Created, "hint": c.Hint,
 				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "notify": notifyView(c)})
@@ -756,11 +786,12 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.EnvEnc = ""
 	v.Project.Webhook = ""
 	v.Project.Params = append([]store.Param{}, p.Params...)
-	v.Project.Alerts = alertView(p.Alerts, u.Role == "admin")
+	admin := u.Can(p.ID, "admin")
+	v.Project.Alerts = alertView(p.Alerts, admin)
 	if p.Scale != nil && p.Scale.Enabled {
 		v.ScaleStatus = h.scaleStatus(p)
 	}
-	if u.Role == "admin" {
+	if admin {
 		v.Webhook = p.Webhook
 		v.WebhookURL = h.baseURL(r) + "/hooks/" + p.ID
 		return v
@@ -789,9 +820,12 @@ func redacted(v string) string {
 
 func (h *Hub) listProjects(w http.ResponseWriter, r *http.Request, u *store.User) {
 	out := []projectView{}
+	vis := visible(u)
 	h.db.View(func(s *store.State) {
 		for _, p := range s.Projects {
-			out = append(out, h.view(p, u, r))
+			if sees(vis, p.ID) {
+				out = append(out, h.view(p, u, r))
+			}
 		}
 	})
 	writeJSON(w, 200, out)
@@ -1057,6 +1091,9 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 			err = errors.New("unknown server")
 			return
 		}
+		if err = checkReach(s, u, &in); err != nil {
+			return
+		}
 		var p *store.Project
 		if id != "" {
 			if p = h.projectByID(s, id); p == nil {
@@ -1147,6 +1184,9 @@ func (h *Hub) deleteProject(w http.ResponseWriter, r *http.Request, u *store.Use
 			out = append(out, p)
 		}
 		s.Projects = out
+		if name != "" {
+			dropAccess(s, id)
+		}
 		bo := s.Builds[:0]
 		for _, b := range s.Builds {
 			if b.ProjectID == id {
@@ -1242,8 +1282,9 @@ func (h *Hub) listBuilds(w http.ResponseWriter, r *http.Request, u *store.User) 
 	var out []buildView
 	h.db.View(func(s *store.State) {
 		var bs []*store.Build
+		vis := visible(u)
 		for _, b := range s.Builds {
-			if pid == "" || b.ProjectID == pid {
+			if (pid == "" || b.ProjectID == pid) && sees(vis, b.ProjectID) {
 				bs = append(bs, b)
 			}
 		}
@@ -1506,6 +1547,8 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 	var b struct {
 		Login, Name, Email, Role, Password, Provider string
 		Methods                                      []string
+		Limited                                      bool
+		Access                                       []store.ProjectRole
 	}
 	if readJSON(r, &b) != nil || roleRank[b.Role] == 0 {
 		fail(w, 400, "role must be admin, operator or viewer")
@@ -1519,6 +1562,9 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		}
 	}
 	nu := &store.User{ID: store.NewID(), Login: b.Login, Name: b.Name, Email: b.Email, Role: b.Role, CreatedAt: time.Now()}
+	if b.Limited {
+		nu.Limited, nu.Role = true, "viewer" // the role per project is in Access
+	}
 	switch {
 	case b.Methods != nil:
 		ms, err := h.cleanMethods(b.Methods)
@@ -1578,13 +1624,22 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 				return
 			}
 		}
+		if nu.Limited {
+			if nu.Access, err = cleanAccess(s, b.Access); err != nil {
+				return
+			}
+		}
 		s.Users = append(s.Users, nu)
 	})
 	if err != nil {
-		fail(w, 409, err.Error())
+		code := 409
+		if nu.Limited {
+			code = 400
+		}
+		fail(w, code, err.Error())
 		return
 	}
-	h.audit(r, u.Login, "user.create", nu.Login)
+	h.audit(r, u.Login, "user.create", nu.Login+accessNote(nu))
 	writeJSON(w, 200, map[string]string{"id": nu.ID})
 }
 
@@ -1593,6 +1648,10 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		Name, Role, Password string
 		Methods              *[]string
 		Unlink               string
+		// Limited and Access change which projects the account may use;
+		// Limited nil leaves them as they are
+		Limited *bool
+		Access  []store.ProjectRole
 	}
 	if readJSON(r, &b) != nil || (b.Role != "" && roleRank[b.Role] == 0) {
 		fail(w, 400, "bad request")
@@ -1616,6 +1675,10 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		pwHash = hashPassword(b.Password) // slow: outside the store lock
 	}
 	id := r.PathValue("id")
+	if b.Limited != nil && id == u.ID {
+		fail(w, 400, "you cannot change which projects your own account may use")
+		return
+	}
 	var err error
 	what := []string{}
 	h.db.Update(func(s *store.State) {
@@ -1644,7 +1707,29 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		if b.Name != "" {
 			c.Name = b.Name
 		}
-		if b.Role != "" && b.Role != c.Role {
+		if b.Limited != nil {
+			if *b.Limited {
+				acc, aerr := cleanAccess(s, b.Access)
+				if aerr != nil {
+					err = aerr
+					return
+				}
+				c.Limited, c.Access, c.Role = true, acc, "viewer"
+			} else {
+				if b.Role == "" && c.Limited {
+					err = errors.New("choose the role this person has on all projects")
+					return
+				}
+				c.Limited, c.Access = false, nil
+			}
+			if c.Limited {
+				what = append(what, "projects"+accessNote(&c))
+			} else {
+				what = append(what, "all projects")
+			}
+		}
+		c.Access = append([]store.ProjectRole(nil), c.Access...)
+		if b.Role != "" && b.Role != c.Role && !c.Limited {
 			c.Role = b.Role
 			what = append(what, "role "+b.Role)
 		}
@@ -1822,7 +1907,7 @@ func (h *Hub) deleteUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 // pending invite (no provider bound yet) cannot, so it does not count when
 // guarding against removing the last admin.
 func isActiveAdmin(u *store.User) bool {
-	return u.Role == "admin" && u.CanSignIn()
+	return !u.Limited && u.Role == "admin" && u.CanSignIn()
 }
 
 func activeAdmins(s *store.State) int {

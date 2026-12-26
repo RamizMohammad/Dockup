@@ -43,6 +43,65 @@ type User struct {
 	TOTP *TOTP `json:"totp,omitempty"`
 	// Passkeys sign in on their own, with no password and no code.
 	Passkeys []*Passkey `json:"passkeys,omitempty"`
+	// Limited keeps the account to the projects in Access, each with its
+	// own role. false (every account from before this) means every project
+	// with Role. A limited account's Role is kept at viewer and not used.
+	Limited bool          `json:"limited,omitempty"`
+	Access  []ProjectRole `json:"access,omitempty"`
+}
+
+// ProjectRole is one project a limited account may use, and its role there.
+type ProjectRole struct {
+	Project string `json:"project"`
+	Role    string `json:"role"` // admin | operator | viewer
+}
+
+var roleRank = map[string]int{"viewer": 1, "operator": 2, "admin": 3}
+
+// RoleRank orders the roles: viewer 1, operator 2, admin 3, anything else 0.
+func RoleRank(role string) int { return roleRank[role] }
+
+// ProjectRole is the account's role on project pid: Role for an account
+// with every project, the role granted for a limited one, "" for none.
+func (u *User) ProjectRole(pid string) string {
+	if !u.Limited {
+		return u.Role
+	}
+	for _, a := range u.Access {
+		if a.Project == pid {
+			return a.Role
+		}
+	}
+	return ""
+}
+
+// Can reports whether the account has at least role min on project pid.
+func (u *User) Can(pid, min string) bool {
+	return roleRank[u.ProjectRole(pid)] >= roleRank[min] && roleRank[min] > 0
+}
+
+// TopRole is the highest role the account holds anywhere. It sets how long
+// a session may sit idle.
+func (u *User) TopRole() string {
+	if !u.Limited {
+		return u.Role
+	}
+	top := "viewer"
+	for _, a := range u.Access {
+		if roleRank[a.Role] > roleRank[top] {
+			top = a.Role
+		}
+	}
+	return top
+}
+
+// HubRole is the account's role for the hub as a whole: servers, users,
+// settings, credentials, backups, new projects. A limited account has none.
+func (u *User) HubRole() string {
+	if u.Limited {
+		return ""
+	}
+	return u.Role
 }
 
 // TOTP is an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds).
