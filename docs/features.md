@@ -9,6 +9,7 @@
 | Build history, retention | Numbered builds, per-project retention, status sparkline |
 | Parameterised builds | Declared parameters with defaults/choices, exported as env for compose interpolation |
 | GitHub | **GitHub App** in one click: pick repositories instead of pasting tokens, push-to-deploy with no per-repo webhook, Sign in with GitHub |
+| Pull request previews | Opt-in per project: every open pull request gets its own stack, port and link, redeployed on each push and removed on close or merge ([details](previews.md)) |
 | Triggers | Manual, **webhook** (GitHub HMAC / GitLab token / `?token=`), **cron**, **SCM polling** (cron + "only if branch changed") |
 | Agents / nodes | Remote agents over one outbound connection; auto-reconnect; online status, docker version |
 | Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
@@ -21,6 +22,6 @@
 | API | Bearer API tokens (`dk_...`) for scripts and CI |
 | Audit | Who did what, when |
 
-One build per project runs at a time; others queue. Repeated webhook/schedule triggers coalesce into one pending deploy.
+One build per stack runs at a time (the project's own, or one preview); others queue. Repeated webhook/schedule triggers coalesce into one pending deploy.
 
 [Back to the docs](README.md)

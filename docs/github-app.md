@@ -13,6 +13,9 @@ After that, new projects offer **GitHub App** as the source: choose the account 
   one repository it deploys. Agents receive only that token, never the app key.
 - **Push-to-deploy.** The app's webhook (`<DOCKUP_URL>/hooks/github`, signed) deploys every project that
   builds the pushed repository and branch.
+- **Pull request previews.** Projects that turn them on get a stack per open pull request, removed when it
+  closes. Apps created before previews need the *Pull requests* permission and event added: see
+  [Pull request previews](previews.md#what-you-need).
 - **Sign in with GitHub** is enabled through the app; no `DOCKUP_GITHUB_CLIENT_ID` needed.
   (If you set those variables, they are used for sign-in instead.)
 - Needs a public HTTPS address: set `DOCKUP_URL=https://…` before creating the app, since GitHub sends
