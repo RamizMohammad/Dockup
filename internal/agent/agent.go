@@ -220,6 +220,14 @@ func (a *Agent) handle(ctx context.Context, event, data string) {
 			return
 		}
 		go a.pack(in.ID, in.Paths)
+	case "stacks":
+		var in struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal([]byte(data), &in) != nil || in.ID == "" {
+			return
+		}
+		go a.reportStacks(ctx, in.ID)
 	case "hub-moved":
 		var m moveMsg
 		if json.Unmarshal([]byte(data), &m) != nil {
@@ -379,4 +387,21 @@ func (l *logSender) stop() {
 	l.done = true
 	l.mu.Unlock()
 	<-l.flushed
+}
+
+// reportStacks sends the hub the Compose stacks on this server, so an admin
+// can adopt one that Dockup does not run yet.
+func (a *Agent) reportStacks(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out := map[string]any{}
+	if list, err := a.run.ListStacks(ctx); err != nil {
+		out["err"] = err.Error()
+	} else {
+		out["stacks"] = list
+	}
+	b, _ := json.Marshal(out)
+	if err := a.do("POST", "/api/agent/stacks/"+id, bytes.NewReader(b), "application/json"); err != nil {
+		log.Printf("agent: sending the running stacks failed: %v", err)
+	}
 }

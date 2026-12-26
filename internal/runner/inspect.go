@@ -67,6 +67,7 @@ type RepoInfo struct {
 	BranchFound  bool     `json:"branchFound"`
 	Commit       string   `json:"commit"`
 	ComposeFiles []string `json:"composeFiles"`
+	Dockerfiles  []string `json:"dockerfiles,omitempty"`
 	Listed       bool     `json:"listed"` // ComposeFiles is known (the file list could be fetched)
 }
 
@@ -146,8 +147,12 @@ func (r *Runner) InspectRepo(ctx context.Context, j Job) (*RepoInfo, error) {
 		if f != "" && IsComposeFile(f) && strings.Count(f, "/") <= 4 {
 			info.ComposeFiles = append(info.ComposeFiles, f)
 		}
+		if f != "" && IsDockerfile(f) && strings.Count(f, "/") <= 3 {
+			info.Dockerfiles = append(info.Dockerfiles, f)
+		}
 	}
 	sortCompose(info.ComposeFiles)
+	sortCompose(info.Dockerfiles)
 	return info, nil
 }
 

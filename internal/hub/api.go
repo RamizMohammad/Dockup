@@ -76,6 +76,8 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/servers/{id}/files", h.auth("admin", h.saveServerFiles))
 	m.HandleFunc("POST /api/servers/{id}/files/restore", h.auth("admin", h.restoreServerFiles))
 	m.HandleFunc("POST /api/servers/{id}/redeploy", h.auth("operator", h.redeployServer))
+	m.HandleFunc("GET /api/servers/{id}/stacks", h.auth("admin", h.listStacks))
+	m.HandleFunc("POST /api/servers/{id}/stacks/adopt", h.auth("admin", h.adoptStack))
 	m.HandleFunc("POST /api/servers/{id}/moved/dismiss", h.auth("admin", h.dismissMoved))
 	m.HandleFunc("GET /api/credentials", h.authProjectAdmin(h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
@@ -158,6 +160,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/agent/done", h.agentDone)
 	m.HandleFunc("POST /api/agent/update", h.agentUpdateReport)
 	m.HandleFunc("POST /api/agent/files/{id}", h.agentFiles)
+	m.HandleFunc("POST /api/agent/stacks/{id}", h.agentStacks)
 	m.HandleFunc("GET /api/agent/serverfiles", h.agentServerFiles)
 	m.HandleFunc("POST /api/agent/serverfiles/report", h.agentServerFilesReport)
 
@@ -802,6 +805,8 @@ type projectView struct {
 	WebhookURL string `json:"webhookUrl,omitempty"`
 	// ScaleStatus is what the autoscaler on the project's server last saw
 	ScaleStatus *runner.ScaleStatus `json:"scaleStatus,omitempty"`
+	// ComposeText is the compose file a Dockerfile-mode project deploys with
+	ComposeText string `json:"composeText,omitempty"`
 }
 
 // view is what a user may see of a project. Only admins (who can edit it)
@@ -821,6 +826,14 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	}
 	if p.Scale != nil && p.Scale.Enabled {
 		v.ScaleStatus = h.scaleStatus(p)
+	}
+	if dockerfileOn(p) && (admin || strings.TrimSpace(p.Dockerfile.Compose) == "") {
+		v.ComposeText = dockerfileCompose(p)
+	}
+	if !admin && p.Dockerfile != nil && p.Dockerfile.Compose != "" {
+		d := *p.Dockerfile
+		d.Compose = "(hidden)"
+		v.Project.Dockerfile = &d
 	}
 	if admin {
 		v.Webhook = p.Webhook
@@ -894,31 +907,32 @@ func (h *Hub) getEnv(w http.ResponseWriter, r *http.Request, u *store.User) {
 }
 
 type projectInput struct {
-	Name         string        `json:"name"`
-	Desc         string        `json:"desc"`
-	Folder       string        `json:"folder"`
-	ServerID     string        `json:"serverId"`
-	Source       store.Source  `json:"source"`
-	EnvFile      string        `json:"envFile"`
-	Files        []store.File  `json:"files"`
-	Env          *string       `json:"env"`
-	Params       []store.Param `json:"params"`
-	Profiles     string        `json:"profiles"`
-	PreCmd       string        `json:"preCmd"`
-	PostCmd      string        `json:"postCmd"`
-	HealthURL    string        `json:"healthUrl"`
-	HealthSecs   int           `json:"healthSecs"`
-	Cron         string        `json:"cron"`
-	PollSCM      bool          `json:"pollScm"`
-	NotifyURLs   []string      `json:"notifyUrls"`
-	NotifyOn     string        `json:"notifyOn"`
-	Alerts       []alertInput  `json:"alerts"`
-	Keep         int           `json:"keep"`
-	NoCache      bool          `json:"noCache"`
-	Pull         bool          `json:"pull"`
-	Disabled     bool          `json:"disabled"`
-	RegenWebhook bool          `json:"regenWebhook"`
-	Scale        *store.Scale  `json:"scale"`
+	Name         string            `json:"name"`
+	Desc         string            `json:"desc"`
+	Folder       string            `json:"folder"`
+	ServerID     string            `json:"serverId"`
+	Source       store.Source      `json:"source"`
+	EnvFile      string            `json:"envFile"`
+	Files        []store.File      `json:"files"`
+	Env          *string           `json:"env"`
+	Params       []store.Param     `json:"params"`
+	Profiles     string            `json:"profiles"`
+	PreCmd       string            `json:"preCmd"`
+	PostCmd      string            `json:"postCmd"`
+	HealthURL    string            `json:"healthUrl"`
+	HealthSecs   int               `json:"healthSecs"`
+	Cron         string            `json:"cron"`
+	PollSCM      bool              `json:"pollScm"`
+	NotifyURLs   []string          `json:"notifyUrls"`
+	NotifyOn     string            `json:"notifyOn"`
+	Alerts       []alertInput      `json:"alerts"`
+	Keep         int               `json:"keep"`
+	NoCache      bool              `json:"noCache"`
+	Pull         bool              `json:"pull"`
+	Disabled     bool              `json:"disabled"`
+	RegenWebhook bool              `json:"regenWebhook"`
+	Scale        *store.Scale      `json:"scale"`
+	Dockerfile   *store.Dockerfile `json:"dockerfile"`
 
 	RequireApproval bool `json:"requireApproval"`
 	SelfApprove     bool `json:"selfApprove"`
@@ -1031,7 +1045,17 @@ func validate(in *projectInput) error {
 			return errors.New("path must be an absolute path to the compose directory or file")
 		}
 		src.Installation, src.CheckoutDir = 0, ""
+		src.ProjectDir = strings.TrimSpace(src.ProjectDir)
+		if src.ProjectDir != "" && !strings.HasPrefix(src.ProjectDir, "/") {
+			return errors.New("project folder must be an absolute path")
+		}
+		for _, f := range src.MoreCompose {
+			if strings.TrimSpace(f) == "" || strings.ContainsAny(f, "\n\r\x00") {
+				return errors.New("invalid extra compose file")
+			}
+		}
 	case "git":
+		src.MoreCompose, src.ProjectDir = nil, "" // only adopted stacks (path) have them
 		if !reRepo.MatchString(src.Repo) {
 			return errors.New("repo must be an https://, ssh:// or git@ URL")
 		}
@@ -1054,6 +1078,9 @@ func validate(in *projectInput) error {
 		return errors.New("source kind must be path or git")
 	}
 	if err := validFiles(in.Files); err != nil {
+		return err
+	}
+	if err := validDockerfile(in.Dockerfile); err != nil {
 		return err
 	}
 	if in.Cron != "" {
@@ -1191,6 +1218,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.HealthURL, p.HealthSecs, p.Cron, p.PollSCM = in.HealthURL, in.HealthSecs, in.Cron, in.PollSCM
 		p.Alerts = alerts
 		p.Scale = in.Scale
+		p.Dockerfile = in.Dockerfile
 		p.RequireApproval, p.SelfApprove, p.ApprovalHours = in.RequireApproval, in.SelfApprove, in.ApprovalHours
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
 		if in.Env != nil {

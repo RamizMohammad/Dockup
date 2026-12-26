@@ -37,6 +37,9 @@ type Job struct {
 	Branch         string            `json:"branch"`
 	Commit         string            `json:"commit"` // pin to commit (rollback)
 	ComposeFile    string            `json:"composeFile"`
+	MoreCompose    []string          `json:"moreCompose,omitempty"` // layered after ComposeFile with -f, in order
+	ProjectDir     string            `json:"projectDir,omitempty"`  // compose --project-directory, when not the compose file's folder
+	Dockerfile     *DockerfileJob    `json:"dockerfile,omitempty"`  // Dockerfile-only source: deploy with this generated compose
 	GitToken       string            `json:"gitToken"`
 	SSHKey         string            `json:"sshKey"`
 	EnvFile        string            `json:"envFile"`
@@ -405,6 +408,47 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			composeFile, dir = filepath.Base(dir), filepath.Dir(dir)
 		}
 	}
+	full, cdir, projDir := "", "", j.ProjectDir
+	if j.Dockerfile != nil {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return commit, fmt.Errorf("folder not found: %s (a Dockerfile project deploys from the folder that holds the Dockerfile)", dir)
+		}
+		p, err := r.writeDockerfileCompose(j, dir)
+		if err != nil {
+			return commit, err
+		}
+		m.log("==> no compose file: deploying " + filepath.ToSlash(filepath.Join(j.Dockerfile.Context, j.Dockerfile.Dockerfile)) + " with the compose file Dockup writes for it")
+		// relative paths in it (the build context) are relative to the source folder
+		full, cdir, projDir = p, dir, dir
+	} else {
+		var err error
+		if full, err = findCompose(j, dir, composeFile); err != nil {
+			return commit, err
+		}
+		cdir = filepath.Dir(full)
+	}
+
+	// ---- env files ----
+	args := []string{"-p", j.ComposeProject, "-f", full}
+	if j.Dockerfile == nil {
+		for _, f := range j.MoreCompose {
+			if !filepath.IsAbs(f) {
+				f = filepath.Join(dir, f)
+			}
+			if _, err := os.Stat(f); err != nil {
+				return commit, fmt.Errorf("compose file not found: %s", f)
+			}
+			args = append(args, "-f", f)
+		}
+	}
+	if projDir != "" {
+		args = append(args, "--project-directory", projDir)
+	}
+	return r.deploy(ctx, j, dir, cdir, full, commit, args, env, m, started)
+}
+
+// findCompose finds the compose file of a job whose source has one.
+func findCompose(j Job, dir, composeFile string) (string, error) {
 	if composeFile == "" {
 		for _, c := range []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"} {
 			if _, err := os.Stat(filepath.Join(dir, c)); err == nil {
@@ -422,21 +466,25 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			if len(found) > 5 {
 				found = found[:5]
 			}
-			return commit, fmt.Errorf("no compose file found in %s; found %s: set Compose file to one of these", where, strings.Join(found, ", "))
+			return "", fmt.Errorf("no compose file found in %s; found %s: set Compose file to one of these", where, strings.Join(found, ", "))
 		}
-		return commit, fmt.Errorf("no compose file found in %s (looked for compose.yaml, docker-compose.yml and variants)", where)
+		if df := FindDockerfiles(dir); len(df) > 0 {
+			return "", fmt.Errorf("no compose file found in %s, but it has a Dockerfile (%s): switch the project to Dockerfile mode under Source & Compose, and Dockup writes the compose file for you", where, df[0])
+		}
+		return "", fmt.Errorf("no compose file found in %s (looked for compose.yaml, docker-compose.yml and variants)", where)
 	}
 	full := composeFile
 	if !filepath.IsAbs(full) {
 		full = filepath.Join(dir, composeFile)
 	}
 	if _, err := os.Stat(full); err != nil {
-		return commit, fmt.Errorf("compose file not found: %s", full)
+		return "", fmt.Errorf("compose file not found: %s", full)
 	}
-	cdir := filepath.Dir(full)
+	return full, nil
+}
 
-	// ---- env files ----
-	args := []string{"-p", j.ComposeProject, "-f", full}
+// deploy runs the job's compose commands, hooks and checks.
+func (r *Runner) deploy(ctx context.Context, j Job, dir, cdir, full, commit string, args, env []string, m *masker, started time.Time) (string, error) {
 	envPath := ""
 	if j.EnvFile != "" {
 		ef := j.EnvFile
@@ -466,7 +514,17 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 	// --env-file above only feeds ${VAR} interpolation. Compose files very
 	// often also load `env_file: .env` into their containers, a file a git
 	// checkout never has, so give the project's env that name for this run.
-	if j.SourceKind == "git" && (j.EnvFile != "" || strings.TrimSpace(j.EnvInline) != "") {
+	if j.Dockerfile != nil {
+		// the generated compose hands the variables to the container through
+		// an env file in the work folder: a .env beside the Dockerfile could
+		// be copied into the image by COPY . .
+		ap, err := r.writeAppEnv(j, envPath)
+		if err != nil {
+			return commit, err
+		}
+		defer os.Remove(ap)
+		env = append(env, DockerfileEnvVar+"="+ap)
+	} else if j.SourceKind == "git" && (j.EnvFile != "" || strings.TrimSpace(j.EnvInline) != "") {
 		wrote, err := r.writeDotEnv(ctx, dir, cdir, envPath, j.EnvInline, env, m)
 		if err != nil {
 			return commit, err

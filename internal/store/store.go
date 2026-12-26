@@ -309,6 +309,13 @@ type Source struct {
 	// CheckoutDir is where a git source is cloned on its server. Empty means
 	// the default, <data dir>/checkouts/<project id>.
 	CheckoutDir string `json:"checkoutDir,omitempty"`
+	// MoreCompose are compose files layered after ComposeFile (one -f each,
+	// in order), absolute or relative to the source folder. Set when a stack
+	// that was started with several files is adopted.
+	MoreCompose []string `json:"moreCompose,omitempty"`
+	// ProjectDir is compose's --project-directory, for an adopted stack whose
+	// project folder is not the folder of its first compose file.
+	ProjectDir string `json:"projectDir,omitempty"`
 	// Installation is the GitHub App installation that grants read access to
 	// Repo. Each build mints a short-lived, repository-scoped token from it.
 	Installation int64 `json:"installation,omitempty"`
@@ -376,6 +383,28 @@ type Project struct {
 	RequireApproval bool `json:"requireApproval,omitempty"`
 	SelfApprove     bool `json:"selfApprove,omitempty"`
 	ApprovalHours   int  `json:"approvalHours,omitempty"`
+	// Adopted is when the project was made from a stack already running on
+	// its server, without a redeploy; zero for projects made in Dockup.
+	Adopted time.Time `json:"adopted,omitempty"`
+	// Dockerfile deploys a source with a Dockerfile and no compose file:
+	// Dockup writes the compose file at deploy time. Nil or off = compose.
+	Dockerfile *Dockerfile `json:"dockerfile,omitempty"`
+}
+
+// Dockerfile is a project's Dockerfile mode: the compose file Dockup writes
+// for a repository or folder that has a Dockerfile and no compose file. It
+// lives in Dockup's work folder and is never written into the source.
+type Dockerfile struct {
+	Enabled    bool   `json:"enabled"`
+	Context    string `json:"context"`    // build context, relative to the source folder (default .)
+	Dockerfile string `json:"dockerfile"` // relative to the build context (default Dockerfile)
+	Service    string `json:"service"`    // compose service name (default app)
+	Port       int    `json:"port"`       // port the app listens on in its container; 0 publishes none
+	Publish    int    `json:"publish"`    // host port (0 = same as Port)
+	Restart    string `json:"restart"`    // unless-stopped (default) | always | on-failure | no
+	// Compose is the compose file as edited by hand. Empty = written from
+	// the fields above on every deploy.
+	Compose string `json:"compose,omitempty"`
 }
 
 // Section groups projects on the Projects page. Auto places every project

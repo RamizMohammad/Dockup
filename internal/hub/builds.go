@@ -364,6 +364,7 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 	}
 	j := runner.Job{BuildID: b.ID, Action: b.Action, ProjectID: p.ID, ComposeProject: p.StackName(runner.ComposeName),
 		SourceKind: p.Source.Kind, Path: p.Source.Path, CheckoutDir: p.Source.CheckoutDir, Repo: p.Source.Repo, Branch: p.Source.Branch, ComposeFile: p.Source.ComposeFile,
+		MoreCompose: p.Source.MoreCompose, ProjectDir: p.Source.ProjectDir, Dockerfile: dockerfileJob(&p),
 		EnvFile: p.EnvFile, Files: jobFiles(p.Files), Params: params, Profiles: strings.Split(p.Profiles, ","), PreCmd: p.PreCmd, PostCmd: p.PostCmd,
 		HealthURL: p.HealthURL, HealthSecs: p.HealthSecs, NoCache: buildNoCache(b, p), Pull: p.Pull}
 	if j.Branch == "" {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -199,6 +200,14 @@ func (h *Hub) checkPath(in *projectInput, sv *store.Server, host runner.HostAcce
 		add(c)
 		return ""
 	}
+	if in.Dockerfile != nil && in.Dockerfile.Enabled {
+		if !fi.IsDir() {
+			add(check{ID: "compose", Status: "fail", Title: "Point the path at a folder", Detail: p, Fix: "A Dockerfile project deploys from the folder that holds the Dockerfile.", Field: "path", Choices: []string{filepath.Dir(p)}})
+			return ""
+		}
+		checkDockerfile(in, runner.FindDockerfiles(p), p, add)
+		return p
+	}
 	if !fi.IsDir() {
 		add(check{ID: "compose", Status: "ok", Title: "Compose file found", Detail: p})
 		return filepath.Dir(p)
@@ -216,6 +225,8 @@ func (h *Hub) checkPath(in *projectInput, sv *store.Server, host runner.HostAcce
 		for _, f := range found {
 			c.Choices = append(c.Choices, filepath.Join(p, f))
 		}
+	} else if df := runner.FindDockerfiles(p); len(df) > 0 {
+		c = dockerfileOffer(df)
 	} else {
 		c.Fix = "Add a compose.yaml (or docker-compose.yml) to the folder."
 	}
@@ -255,6 +266,10 @@ func (h *Hub) checkGit(ctx context.Context, in *projectInput, add func(check)) {
 		add(check{ID: "compose", Status: "info", Title: "Could not list the repository's files", Detail: "The compose file is checked when the deploy runs."})
 		return
 	}
+	if in.Dockerfile != nil && in.Dockerfile.Enabled {
+		checkDockerfile(in, info.Dockerfiles, "branch "+src.Branch, add)
+		return
+	}
 	has := func(f string) bool {
 		for _, x := range info.ComposeFiles {
 			if x == f {
@@ -287,8 +302,53 @@ func (h *Hub) checkGit(ctx context.Context, in *projectInput, add func(check)) {
 	c := check{ID: "compose", Status: "fail", Title: "No compose file at the repository root", Field: "composeFile", Choices: firstN(info.ComposeFiles, 12)}
 	if len(c.Choices) > 0 {
 		c.Fix = "The repository keeps it in a folder: choose it as the Compose file."
+	} else if len(info.Dockerfiles) > 0 {
+		c = dockerfileOffer(info.Dockerfiles)
 	} else {
 		c.Fix = "Branch " + src.Branch + " has no compose.yaml or docker-compose.yml."
+	}
+	add(c)
+}
+
+// dockerfileOffer is the check for a source with a Dockerfile and no
+// compose file: one click turns on Dockerfile mode with the file picked.
+func dockerfileOffer(found []string) check {
+	return check{ID: "compose", Status: "fail", Title: "No compose file, but there is a Dockerfile",
+		Fix:   "Deploy it in Dockerfile mode: Dockup writes a small compose file for it at deploy time, never into your repository. Pick the Dockerfile to turn it on.",
+		Field: "dockerfileMode", Choices: firstN(found, 12)}
+}
+
+// checkDockerfile checks a Dockerfile-mode project against the Dockerfiles
+// found in its source (where names them in the messages).
+func checkDockerfile(in *projectInput, found []string, where string, add func(check)) {
+	d := in.Dockerfile
+	if strings.TrimSpace(d.Compose) != "" {
+		add(check{ID: "compose", Status: "info", Title: "Deploys with the compose file edited in the settings", Detail: "Its build paths are checked when the deploy runs."})
+		return
+	}
+	ctx, df := d.Context, d.Dockerfile
+	if ctx == "" {
+		ctx = "."
+	}
+	if df == "" {
+		df = "Dockerfile"
+	}
+	want := path.Clean(path.Join(ctx, df))
+	for _, f := range found {
+		if f == want {
+			msg := "Dockup writes the compose file for it at deploy time."
+			if d.Port == 0 {
+				msg += " No port is published: set the container port if the app serves traffic."
+			}
+			add(check{ID: "compose", Status: "ok", Title: "Dockerfile found", Detail: want + ". " + msg})
+			return
+		}
+	}
+	c := check{ID: "compose", Status: "fail", Title: "Dockerfile " + want + " is not in " + where, Field: "dockerfileMode", Choices: firstN(found, 12)}
+	if len(c.Choices) > 0 {
+		c.Fix = "Choose one of the Dockerfiles found."
+	} else {
+		c.Fix = "Add a Dockerfile, or set the build context and Dockerfile under Source & Compose."
 	}
 	add(c)
 }
