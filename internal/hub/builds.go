@@ -160,6 +160,12 @@ func (h *Hub) enqueue(pid, action, trigger, by string, params map[string]string,
 // enqueueWith is enqueue with a one-off build cache choice for a deploy:
 // "on" builds with the cache, "off" without it, "" follows the project.
 func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]string, commit, cache string) (*store.Build, error) {
+	return h.enqueueFor(pid, 0, action, trigger, by, params, commit, cache)
+}
+
+// enqueueFor queues a build of the project's own stack (preview 0) or of
+// the preview stack of pull request preview.
+func (h *Hub) enqueueFor(pid string, preview int, action, trigger, by string, params map[string]string, commit, cache string) (*store.Build, error) {
 	if to := h.movedTo(); to != "" {
 		return nil, fmt.Errorf("this hub has moved to %s: deploy from there", to)
 	}
@@ -219,7 +225,7 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 		// automatic triggers coalesce: one pending deploy is enough
 		if trigger != "manual" && action == "deploy" {
 			for _, x := range s.Builds {
-				if x.ProjectID == pid && (x.Status == "queued" || x.Status == "awaiting") && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
+				if x.ProjectID == pid && x.Preview == preview && (x.Status == "queued" || x.Status == "awaiting") && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
 					c := publicBuild(x)
 					out = &c
 					return
@@ -228,10 +234,10 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 		}
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
-			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit}
+			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview}
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
-			if p.RequireApproval {
+			if p.RequireApproval && preview == 0 { // a preview is not production
 				b.Status = "awaiting"
 				b.Approval = &store.Approval{State: "pending", Expires: b.Queued.Add(approvalWait(p))}
 				ask, askP = true, *p
@@ -281,14 +287,15 @@ func (h *Hub) pump() {
 	var start []startItem
 	var timedOut []string
 	h.db.Mutate(func(s *store.State) bool {
+		// one build at a time per stack: the project's own, or one preview
 		busy := map[string]bool{}
 		for _, b := range s.Builds {
 			if b.Status == "running" {
-				busy[b.ProjectID] = true
+				busy[stackKey(b)] = true
 			}
 		}
 		for _, b := range s.Builds {
-			if b.Status != "queued" || busy[b.ProjectID] {
+			if b.Status != "queued" || busy[stackKey(b)] {
 				continue
 			}
 			p, sv := h.projectByID(s, b.ProjectID), h.serverByID(s, b.ServerID)
@@ -308,7 +315,7 @@ func (h *Hub) pump() {
 				continue
 			}
 			b.Status, b.Started = "running", time.Now()
-			busy[b.ProjectID] = true
+			busy[stackKey(b)] = true
 			start = append(start, startItem{*b, *p, *sv})
 		}
 		return len(start) > 0 || len(timedOut) > 0
@@ -422,6 +429,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 func (h *Hub) startBuild(it startItem) {
 	h.logs.Append(it.b.ID, fmt.Sprintf("Started by %s (%s) on %s", orDash(it.b.By), it.b.Trigger, it.sv.Name))
 	job, err := h.jobFor(it.b, it.p)
+	if err == nil && it.b.Preview > 0 {
+		err = h.previewJob(&job, it.b, it.p, it.sv)
+	}
 	if err != nil {
 		h.logs.Append(it.b.ID, "==> "+err.Error())
 		h.finish(it.b.ID, "", err.Error(), nil)
@@ -515,7 +525,7 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	// stays in memory: look in the history first, outside the lock
 	since := 0
 	if rc != nil && rc.Since != "" {
-		if cur, ok := h.db.Build(id); ok {
+		if cur, ok := h.db.Build(id); ok && cur.Preview == 0 {
 			since = h.db.LastDeployNumber(cur.ProjectID, cur.Number, cut(rc.Since, 64))
 		}
 	}
@@ -565,7 +575,7 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		if pp == nil {
 			return
 		}
-		if bp.Status == "success" && commit != "" {
+		if bp.Status == "success" && commit != "" && bp.Preview == 0 {
 			if bp.Action == "poll" {
 				changed = pp.LastCommit != commit
 			} else {
@@ -574,7 +584,7 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		}
 		for i := len(s.Builds) - 1; i >= 0; i-- {
 			x := s.Builds[i]
-			if x != bp && x.ProjectID == bp.ProjectID && x.Action != "poll" && (x.Status == "success" || x.Status == "failed") && x.Finished.Before(bp.Finished) {
+			if x != bp && x.ProjectID == bp.ProjectID && x.Preview == bp.Preview && x.Action != "poll" && (x.Status == "success" || x.Status == "failed") && x.Finished.Before(bp.Finished) {
 				prev = x.Status
 				break
 			}
@@ -609,6 +619,11 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		h.pump()
 		return
 	}
+	if b.Preview > 0 {
+		h.previewFinished(p, b, prev)
+		h.pump()
+		return
+	}
 	h.retain(p)
 	h.notify(p, b, prev)
 	h.pump()
@@ -631,7 +646,7 @@ func storeChanges(rc *runner.Changes, builds []*store.Build, b *store.Build) *st
 	}
 	if c.Since != "" {
 		for _, x := range builds {
-			if x != b && x.ProjectID == b.ProjectID && x.Status == "success" && x.Number < b.Number && x.Number > c.SinceBuild &&
+			if x != b && x.ProjectID == b.ProjectID && x.Preview == b.Preview && x.Status == "success" && x.Number < b.Number && x.Number > c.SinceBuild &&
 				(x.Action == "deploy" || x.Action == "rollback") && x.Commit != "" && strings.HasPrefix(x.Commit, c.Since) {
 				c.SinceBuild = x.Number
 			}

@@ -96,6 +96,11 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/projects/{id}/logo", h.authProject("viewer", h.getLogo))
 	m.HandleFunc("PUT /api/projects/{id}/logo", h.authProject("admin", h.putLogo))
 	m.HandleFunc("DELETE /api/projects/{id}/logo", h.authProject("admin", h.deleteLogo))
+	m.HandleFunc("GET /api/projects/{id}/previews", h.authProject("viewer", h.listPreviews))
+	m.HandleFunc("PUT /api/projects/{id}/previews", h.authProject("admin", h.savePreviews))
+	m.HandleFunc("GET /api/projects/{id}/previews/env", h.authProject("admin", h.getPreviewEnv))
+	m.HandleFunc("POST /api/projects/{id}/previews/{pr}/deploy", h.authProject("operator", h.redeployPreview))
+	m.HandleFunc("DELETE /api/projects/{id}/previews/{pr}", h.authProject("operator", h.deletePreview))
 	m.HandleFunc("GET /api/drafts", h.auth("admin", h.listDrafts))
 	m.HandleFunc("GET /api/drafts/{id}", h.auth("admin", h.getDraft))
 	m.HandleFunc("PUT /api/drafts/{id}", h.auth("admin", h.saveDraft))
@@ -376,7 +381,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 				active = t
 			}
 			for _, b := range s.Builds {
-				if b.ProjectID != p.ID || b.Action == "poll" {
+				if b.ProjectID != p.ID || b.Action == "poll" || b.Preview != 0 {
 					continue
 				}
 				if b.Action == "deploy" && b.Queued.After(active) {
@@ -392,7 +397,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			}
 			var done []*store.Build
 			for _, b := range s.Builds {
-				if b.ProjectID == p.ID && b.Action != "poll" && (b.Status == "success" || b.Status == "failed") {
+				if b.ProjectID == p.ID && b.Preview == 0 && b.Action != "poll" && (b.Status == "success" || b.Status == "failed") {
 					done = append(done, b)
 				}
 			}
@@ -808,6 +813,11 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.Params = append([]store.Param{}, p.Params...)
 	admin := u.Can(p.ID, "admin")
 	v.Project.Alerts = alertView(p.Alerts, admin)
+	if p.Previews != nil {
+		pc := *p.Previews
+		pc.EnvEnc = "" // the sealed preview env never leaves the hub
+		v.Project.Previews = &pc
+	}
 	if p.Scale != nil && p.Scale.Enabled {
 		v.ScaleStatus = h.scaleStatus(p)
 	}
@@ -1214,6 +1224,13 @@ func (h *Hub) deleteProject(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.Projects = out
 		if name != "" {
 			dropAccess(s, id)
+			pv := s.Previews[:0]
+			for _, x := range s.Previews {
+				if x.ProjectID != id {
+					pv = append(pv, x)
+				}
+			}
+			s.Previews = pv
 		}
 	})
 	if name == "" {

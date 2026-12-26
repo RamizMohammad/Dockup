@@ -269,8 +269,9 @@ func (h *Hub) manifestFor(base string) map[string]any {
 			"contents":        "read",
 			"metadata":        "read",
 			"email_addresses": "read", // sign-in binds accounts by verified email
+			"pull_requests":   "read", // pull request previews
 		},
-		"default_events": []string{"push"},
+		"default_events": []string{"push", "pull_request"},
 	}
 }
 
@@ -602,6 +603,9 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 	switch ev := r.Header.Get("X-GitHub-Event"); ev {
 	case "ping":
 		writeJSON(w, 200, map[string]string{"ok": "pong"})
+		return
+	case "pull_request":
+		h.githubPRHook(w, body)
 		return
 	case "push":
 	default:

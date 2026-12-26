@@ -360,6 +360,8 @@ type Project struct {
 	LastCommit string    `json:"lastCommit"`
 	Created    time.Time `json:"created"`
 	Scale      *Scale    `json:"scale,omitempty"` // load balancer + autoscaling (preview)
+	// Previews deploys each open pull request as a stack of its own.
+	Previews *Previews `json:"previews,omitempty"`
 	// Section is the Projects page section the project was moved to. Empty
 	// lets the section whose Auto rule fits its last deploy hold it.
 	Section string `json:"section,omitempty"`
@@ -404,6 +406,41 @@ type Scale struct {
 	Max     int    `json:"max"`     // 2 or 3
 	CPUUp   int    `json:"cpuUp"`   // average CPU % that adds a copy (default 70)
 	CPUDown int    `json:"cpuDown"` // average CPU % that removes one (default 20)
+}
+
+// Previews is a project's opt-in pull request previews: every open pull
+// request against the project's branch runs as its own short-lived stack on
+// the project's server, and is removed when the pull request closes.
+type Previews struct {
+	Enabled  bool   `json:"enabled"`
+	Service  string `json:"service"`            // compose service that gets the preview's host port
+	Port     int    `json:"port"`               // its port inside the container
+	PortFrom int    `json:"portFrom"`           // first host port: a preview uses PortFrom + its slot
+	Max      int    `json:"max"`                // previews at once, 1-10 (0 = 3)
+	URL      string `json:"url,omitempty"`      // link template with {pr}, {port}, {host}, {branch}; "" = http://{host}:{port}
+	Forks    bool   `json:"forks,omitempty"`    // also deploy pull requests opened from forks
+	Alerts   bool   `json:"alerts,omitempty"`   // send the project's alerts for preview builds too
+	IdleDays int    `json:"idleDays,omitempty"` // remove a preview after this many days without a push (0 = only on close)
+	EnvEnc   string `json:"envEnc,omitempty"`   // sealed KEY=VAL lines that override the project's env in previews
+}
+
+// Preview is one pull request's preview stack.
+type Preview struct {
+	ID        string    `json:"id"`
+	ProjectID string    `json:"projectId"`
+	PR        int       `json:"pr"`
+	Title     string    `json:"title"`
+	Branch    string    `json:"branch"` // the pull request's head branch
+	Author    string    `json:"author"`
+	Head      string    `json:"head"` // newest head commit GitHub reported
+	Link      string    `json:"link"` // the pull request on GitHub
+	Fork      bool      `json:"fork,omitempty"`
+	Slot      int       `json:"slot"`   // 0..Max-1 while it holds a port, -1 while it waits for one
+	Status    string    `json:"status"` // waiting | deploying | ready | failed | removing
+	Build     string    `json:"build,omitempty"`
+	Commit    string    `json:"commit,omitempty"` // last commit deployed
+	Created   time.Time `json:"created"`
+	Pushed    time.Time `json:"pushed"` // last push (or open)
 }
 
 // Alert is one notification channel of a project. Keys, webhook URLs and
@@ -472,6 +509,7 @@ type Build struct {
 	Stages    []Stage           `json:"stages,omitempty"`
 	Changes   *Changes          `json:"changes,omitempty"`  // git deploys: what changed since the previous good deploy
 	Approval  *Approval         `json:"approval,omitempty"` // deploys of a project that requires approval
+	Preview   int               `json:"preview,omitempty"`  // pull request number of a preview build, 0 for the project's own stack
 }
 
 // Approval is the approval step of a deploy to a project that requires one.
@@ -602,6 +640,7 @@ type State struct {
 	Projects    []*Project    `json:"projects"`
 	Sections    []*Section    `json:"sections,omitempty"`
 	Drafts      []*Draft      `json:"drafts,omitempty"`
+	Previews    []*Preview    `json:"previews,omitempty"`
 	// Builds is the live set of builds: every queued or running one and the
 	// newest finished ones of each project. The whole history is in
 	// history.db (see Store.Builds). state.json no longer holds builds or

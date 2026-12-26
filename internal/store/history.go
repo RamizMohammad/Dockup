@@ -439,7 +439,7 @@ func (s *Store) DeployedCommit(pid, commit string) bool {
 	found := false
 	s.View(func(st *State) {
 		for _, b := range st.Builds {
-			if b.ProjectID == pid && b.Status == "success" && (b.Action == "deploy" || b.Action == "rollback") && strings.EqualFold(b.Commit, commit) {
+			if b.ProjectID == pid && b.Preview == 0 && b.Status == "success" && (b.Action == "deploy" || b.Action == "rollback") && strings.EqualFold(b.Commit, commit) {
 				found = true
 			}
 		}
@@ -448,7 +448,7 @@ func (s *Store) DeployedCommit(pid, commit string) bool {
 		return found
 	}
 	var n int
-	s.history().db.QueryRow(`SELECT COUNT(*) FROM builds WHERE project_id = ? AND status = 'success' AND action IN ('deploy', 'rollback') AND commit_sha = ?`,
+	s.history().db.QueryRow(`SELECT COUNT(*) FROM builds WHERE project_id = ? AND status = 'success' AND action IN ('deploy', 'rollback') AND commit_sha = ? AND `+notPreview,
 		pid, commit).Scan(&n)
 	return n > 0
 }
@@ -463,7 +463,7 @@ func (s *Store) LastDeployNumber(pid string, before int, prefix string) int {
 	}
 	var n int
 	s.history().db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM builds WHERE project_id = ? AND status = 'success' AND action IN ('deploy', 'rollback')
-		AND number < ? AND commit_sha LIKE ?`, pid, before, prefix+"%").Scan(&n)
+		AND number < ? AND commit_sha LIKE ? AND `+notPreview, pid, before, prefix+"%").Scan(&n)
 	return n
 }
 
@@ -471,7 +471,7 @@ func (s *Store) LastDeployNumber(pid string, before int, prefix string) int {
 func (s *Store) LastDeploys() map[string]time.Time {
 	out := map[string]time.Time{}
 	if h := s.history(); h != nil {
-		rows, err := h.db.Query(`SELECT project_id, MAX(queued) FROM builds WHERE action = 'deploy' GROUP BY project_id`)
+		rows, err := h.db.Query(`SELECT project_id, MAX(queued) FROM builds WHERE action = 'deploy' AND ` + notPreview + ` GROUP BY project_id`)
 		if err == nil {
 			for rows.Next() {
 				var pid string
@@ -564,8 +564,48 @@ func (s *Store) Retain(pid string, keep int) []string {
 	if h == nil {
 		return nil
 	}
-	ids := h.ids(`SELECT id FROM builds WHERE project_id = ? AND action != 'poll' AND status IN ('success', 'failed', 'cancelled')
+	ids := h.ids(`SELECT id FROM builds WHERE project_id = ? AND action != 'poll' AND status IN ('success', 'failed', 'cancelled') AND `+notPreview+`
 		ORDER BY number DESC LIMIT -1 OFFSET ?`, pid, keep)
+	s.DeleteBuilds(ids)
+	return ids
+}
+
+// notPreview is the SQL condition for builds of a project's own stack:
+// pull request preview builds keep their number in the JSON only.
+const notPreview = "COALESCE(json_extract(data, '$.preview'), 0) = 0"
+
+// RetainPreviews keeps the newest keep finished builds of each pull request
+// preview of project pid, and the newest gone of a pull request that live
+// does not hold, removes the rest and returns their IDs, for their logs.
+func (s *Store) RetainPreviews(pid string, live map[int]bool, keep, gone int) []string {
+	s.Flush()
+	h := s.history()
+	if h == nil {
+		return nil
+	}
+	rows, err := h.db.Query(`SELECT id, json_extract(data, '$.preview') FROM builds WHERE project_id = ? AND status IN ('success', 'failed', 'cancelled')
+		AND COALESCE(json_extract(data, '$.preview'), 0) > 0 ORDER BY number DESC`, pid)
+	if err != nil {
+		return nil
+	}
+	seen := map[int]int{}
+	var ids []string
+	for rows.Next() {
+		var id string
+		var pr int
+		if rows.Scan(&id, &pr) != nil {
+			continue
+		}
+		seen[pr]++
+		n := keep
+		if !live[pr] {
+			n = gone
+		}
+		if seen[pr] > n {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
 	s.DeleteBuilds(ids)
 	return ids
 }

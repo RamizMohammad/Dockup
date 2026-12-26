@@ -652,6 +652,9 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 		m.When = time.Now()
 	}
 	n := p.Name + " #" + strconv.Itoa(b.Number)
+	if b.Preview > 0 {
+		n = p.Name + " PR #" + strconv.Itoa(b.Preview) + " preview"
+	}
 	sha := shortSHA(b.Commit)
 	took := ""
 	if !b.Started.IsZero() && !b.Finished.IsZero() {
@@ -738,8 +741,11 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 		}
 	}
 	add("Project", p.Name, false, "")
+	if b.Preview > 0 {
+		h.previewAlertFields(p, b, add)
+	}
 	add("Server", server, false, "")
-	if p.Source.Kind == "git" {
+	if p.Source.Kind == "git" && b.Preview == 0 {
 		br := p.Source.Branch
 		if br == "" {
 			br = "main"
