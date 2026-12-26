@@ -562,9 +562,24 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		return commit, fmt.Errorf("unknown action %q", j.Action)
 	}
 
+	// The load balancer goes up before the health check, because the check
+	// URL is often the port it publishes: on a first deploy it did not exist
+	// yet, so the check could only fail.
+	scaled := (j.Action == "deploy" || j.Action == "rollback") && j.Preview == nil && j.Scale != nil
+	var lbFirst bool
+	if scaled {
+		_, had := r.readScale(j.ProjectID)
+		if err := r.scaleBalancer(ctx, j, m); err != nil {
+			return commit, err
+		}
+		lbFirst = !had
+	}
 	if j.HealthURL != "" && (j.Action == "deploy" || j.Action == "rollback" || j.Action == "restart") {
 		m.begin("health")
 		if err := r.health(ctx, j, env, m); err != nil {
+			if lbFirst {
+				r.dropLB(ctx, j, m) // nothing else would remove it
+			}
 			return commit, err
 		}
 	}

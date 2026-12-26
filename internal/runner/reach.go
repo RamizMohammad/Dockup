@@ -345,7 +345,15 @@ func (t *healthTarget) addr(ctx context.Context) (string, error) {
 		// "127.0.0.1:PORT" means the port the stack publishes on the server.
 		// Reach the container that publishes it directly, which also works for
 		// ports published on 127.0.0.1 only; else go through the server.
-		for _, c := range t.r.projectContainers(ctx, t.env, t.project) {
+		// the stack's load balancer is not a compose container, but it
+		// publishes the port a scaled project's health check usually names
+		cs := t.r.projectContainers(ctx, t.env, t.project)
+		if t.project != "" {
+			if out, _ := t.r.capture(ctx, "", t.env, "docker", "ps", "-q", "--no-trunc", "--filter", "name=^dockup-lb-"+t.project+"$"); strings.TrimSpace(out) != "" {
+				cs = append(cs, t.r.inspect(ctx, t.env, strings.Fields(out)...)...)
+			}
+		}
+		for _, c := range cs {
 			for cport, binds := range c.NetworkSettings.Ports {
 				for _, b := range binds {
 					if b.HostPort == t.port {

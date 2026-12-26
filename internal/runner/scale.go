@@ -238,20 +238,15 @@ func (r *Runner) holdScaler(j Job) func() {
 	}
 }
 
-// scaleAfter runs after a good deploy: it sets up the load balancer, brings
-// the service down to one running copy and starts the watcher. Without
-// autoscaling it removes what an earlier deploy set up.
-func (r *Runner) scaleAfter(ctx context.Context, j Job, m *masker) error {
-	if j.Scale == nil {
-		r.scaleOff(ctx, j, m)
-		return nil
-	}
+// scaleBalancer starts the load balancer (or keeps the one already up) in
+// front of the copies `compose up` just started. It runs before the health
+// check, which may go through it.
+func (r *Runner) scaleBalancer(ctx context.Context, j Job, m *masker) error {
 	m.begin("scale")
 	s := j.Scale.withDefaults()
 	env := os.Environ()
-	reps := r.replicas(ctx, env, j.ComposeProject, s.Service)
 	var net string
-	for _, c := range reps {
+	for _, c := range r.replicas(ctx, env, j.ComposeProject, s.Service) {
 		if c.running {
 			if cs := r.inspect(ctx, env, c.id); len(cs) == 1 && len(cs[0].nets()) > 0 {
 				net = cs[0].nets()[0]
@@ -262,9 +257,31 @@ func (r *Runner) scaleAfter(ctx context.Context, j Job, m *masker) error {
 	if net == "" {
 		return fmt.Errorf("autoscale: no running %s container to put the load balancer next to", s.Service)
 	}
-	if err := r.ensureLB(ctx, env, j.ProjectID, j.ComposeProject, net, s, m); err != nil {
-		return err
+	return r.ensureLB(ctx, env, j.ProjectID, j.ComposeProject, net, s, m)
+}
+
+// dropLB removes a load balancer that a first deploy started before its
+// health check failed.
+func (r *Runner) dropLB(ctx context.Context, j Job, m *masker) {
+	env := os.Environ()
+	if out, _ := r.capture(ctx, "", env, "docker", "ps", "-aq", "--filter", "label=dockup.lb="+j.ProjectID); strings.TrimSpace(out) != "" {
+		r.capture(ctx, "", env, "docker", append([]string{"rm", "-f"}, strings.Fields(out)...)...)
+		m.log("==> autoscale: load balancer removed, the first deploy failed")
 	}
+}
+
+// scaleAfter runs after a good deploy, once scaleBalancer has put the load
+// balancer up: it brings the service down to one running copy and saves the
+// state the watcher starts from. Without autoscaling it removes what an
+// earlier deploy set up.
+func (r *Runner) scaleAfter(ctx context.Context, j Job, m *masker) error {
+	if j.Scale == nil {
+		r.scaleOff(ctx, j, m)
+		return nil
+	}
+	s := j.Scale.withDefaults()
+	env := os.Environ()
+	reps := r.replicas(ctx, env, j.ComposeProject, s.Service)
 	// start small: one copy running, the rest stopped and ready
 	running := 0
 	for _, c := range reps {
