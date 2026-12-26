@@ -4,6 +4,8 @@
 - [Configuration](configuration.md): environment variables and build alerts
 - [Features](features.md): everything Dockup does, side by side with Jenkins
 - [Using Dockup](usage.md): path and git projects, required files, env, webhooks, API
+- [Adopting running stacks](adopting-stacks.md): bring Compose stacks already running on a server into Dockup without redeploying
+- [Repositories with only a Dockerfile](dockerfile-projects.md): deploy without a compose file, Dockup writes one at deploy time
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
