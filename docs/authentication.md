@@ -62,5 +62,7 @@ An admin of a selected project can change that project, but only within what the
 servers, saved credentials and GitHub App installation. A hub admin moves a project to another server or adds a new
 credential. A project admin can still change the project's commands, so they can run commands on its server.
 
+Admins of a project also approve its deploys when it requires approval: see [Production approvals](approvals.md).
+
 The session idle time follows the highest role the person has on any project. Backups carry project access with
 the rest of the accounts.

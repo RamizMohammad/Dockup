@@ -15,6 +15,7 @@
 | Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit |
 | Cancel | Kills the whole process group, locally or on a remote agent |
+| Approvals | **Production approvals** per project: every deploy and rollback waits until an admin of the project approves it; optional self-approval, requests expire, alerts go to every channel. See [Production approvals](approvals.md) |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
 | Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). Roles: admin / operator / viewer, on all projects or per project |
 | API | Bearer API tokens (`dk_...`) for scripts and CI |

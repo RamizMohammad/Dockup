@@ -2420,3 +2420,11 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
 /* move under way: a strip at the top of every page */
 .move-banner { align-items: center; margin-bottom: 14px; }
 .move-banner .grow { flex: 1; }
+
+/* production approvals */
+.approval-call { align-items: center; flex-wrap: wrap; }
+.approval-call > .grow { flex: 1 1 260px; min-width: 0; }
+.approval-call .row-actions { flex-wrap: nowrap; }
+.ap-slot:empty { display: none; }
+.ap-slot .dash-card { min-height: 0; }
+.ap-slot .row-actions { flex-wrap: nowrap; margin-left: auto; }
