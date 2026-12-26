@@ -44,3 +44,23 @@ Sessions end after a stretch without activity, by role: **admins 1 hour, operato
 (change with `DOCKUP_IDLE_ADMIN` / `_OPERATOR` / `_VIEWER`). Activity is what the person does: clicks, taps, key
 presses and changes. Pages refreshing themselves do not count, so an open tab nobody touches still times out. Two
 minutes before the end the page warns, with **Stay signed in**. API tokens are not affected.
+
+## Project access
+
+On **Users & Roles → Project access**, an admin gives each person either:
+
+- **All projects**, with one role on every project (admin, operator or viewer). This is the default, and every
+  account from before this feature stays on it.
+- **Selected projects**, with a role on each one. Someone can be admin of one project and viewer of another.
+
+A person on selected projects sees only those projects everywhere: dashboard, Projects page, builds, logs, live
+log streams and the API (their API tokens carry the same limit). Other projects answer "not found". They see only
+the servers their projects run on, and never the hub-wide pages: users, settings, credentials, audit log, backup
+and move, new projects, sections and "Redeploy all".
+
+An admin of a selected project can change that project, but only within what their projects already use: the same
+servers, saved credentials and GitHub App installation. A hub admin moves a project to another server or adds a new
+credential. A project admin can still change the project's commands, so they can run commands on its server.
+
+The session idle time follows the highest role the person has on any project. Backups carry project access with
+the rest of the accounts.

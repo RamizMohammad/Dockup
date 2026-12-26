@@ -16,7 +16,7 @@
 | Rollback | Redeploy any earlier successful git commit |
 | Cancel | Kills the whole process group, locally or on a remote agent |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
-| Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). Roles: admin / operator / viewer |
+| Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). Roles: admin / operator / viewer, on all projects or per project |
 | API | Bearer API tokens (`dk_...`) for scripts and CI |
 | Audit | Who did what, when |
 

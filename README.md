@@ -25,7 +25,7 @@ schedules. Agents dial *out* to the hub, so remote servers need no open ports.
 - **Rollback**: redeploy any earlier successful commit
 - **Agents**: deploy to any Linux host with Docker over one outbound connection
 - **Alerts**: Telegram, Discord, Slack, email or any JSON webhook
-- **Team access**: local accounts or SSO (GitHub, Google, OIDC), admin / operator / viewer roles, audit log
+- **Team access**: local accounts or SSO (GitHub, Google, OIDC), admin / operator / viewer roles on all or chosen projects, audit log
 - **Secrets**: tokens, SSH keys and env encrypted at rest (AES-256-GCM)
 
 ## Why Dockup

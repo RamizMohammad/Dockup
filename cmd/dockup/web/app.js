@@ -321,7 +321,15 @@ let summary = null; // last /api/dashboard
 let cleanups = [];
 const verLabel = () => 'v' + String(boot.version || 'dev').replace(/^v/i, '');
 const ROLE_NAME = { admin: 'Admin', operator: 'Operator', viewer: 'Viewer' };
-const can = (role) => boot.user && ({ viewer: 1, operator: 2, admin: 3 }[boot.user.role] || 0) >= ({ viewer: 1, operator: 2, admin: 3 }[role] || 9);
+const RANK = { viewer: 1, operator: 2, admin: 3 };
+// can is for the hub as a whole (servers, users, settings, new projects): an
+// account limited to some projects only reads there. canP is for one project.
+const can = (role) => !!boot.user && (boot.user.limited ? role === 'viewer' : (RANK[boot.user.role] || 0) >= (RANK[role] || 9));
+const projectRole = (pid) => !boot.user ? '' : !boot.user.limited ? boot.user.role : ((boot.user.access || []).find((a) => a.project === pid) || {}).role || '';
+const canP = (pid, role) => (RANK[projectRole(pid)] || 0) >= (RANK[role] || 9);
+// the highest role an account holds anywhere, for its badge and idle time
+const topRole = (u) => !u.limited ? u.role : (u.access || []).reduce((t, a) => (RANK[a.role] > RANK[t] ? a.role : t), 'viewer');
+const roleLabel = (u) => u.limited ? ((u.access || []).length === 1 ? '1 project' : (u.access || []).length + ' projects') : (ROLE_NAME[u.role] || u.role);
 function onCleanup(fn) { cleanups.push(fn); }
 function every(ms, fn) {
   const id = setInterval(() => { if (!document.hidden) fn(); }, ms);
@@ -1292,10 +1300,10 @@ function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); }
 
 function syncTop() {
   const s = shellEls, u = boot.user;
-  const sig = [u.name, u.login, u.email, u.role, u.avatar, boot.instance, boot.version].join('\u0001');
+  const sig = [u.name, u.login, u.email, u.role, u.avatar, boot.instance, boot.version, JSON.stringify([u.limited, u.access])].join('\u0001');
   if (sig !== s.topSig) {
     s.topSig = sig;
-    const userBtn = h('button', { class: 'user-btn', type: 'button', title: (u.name || u.login) + ' · ' + u.role, 'aria-label': 'Account menu', 'aria-haspopup': 'menu', onclick: (e) => {
+    const userBtn = h('button', { class: 'user-btn', type: 'button', title: (u.name || u.login) + ' · ' + roleLabel(u), 'aria-label': 'Account menu', 'aria-haspopup': 'menu', onclick: (e) => {
       e.stopPropagation();
       menu(e.currentTarget, [{ header: (u.name || u.login) + (u.email ? ' · ' + u.email : '') },
         { label: 'Account & API tokens', icon: 'user', run: () => go('#/account') },
@@ -1306,7 +1314,7 @@ function syncTop() {
     const face = h('span', { class: 'avatar' });
     face.append(avatarFace(u, face));
     const first = (u.name || u.login || '').trim().split(/\s+/)[0];
-    userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + u.role }, ROLE_NAME[u.role] || u.role)), icon('down', 'chev'));
+    userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + topRole(u) }, roleLabel(u))), icon('down', 'chev'));
     s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
     s.pillQ = null;
     clear(s.top).append(
@@ -1506,7 +1514,7 @@ function openPalette() {
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
     for (const p of (summary ? summary.projects : [])) {
       out.push({ g: 'Projects', label: p.name, sub: p.server, icon: 'folder', lead: projLogoUrl(p) ? () => projIcon(p, 'xs', () => icon('folder')) : null, run: () => go('#/projects/' + p.id) });
-      if (can('operator') && !p.disabled) out.push({ g: 'Deploy', label: 'Deploy ' + p.name + (p.server ? ' to ' + p.server : ''), icon: 'rocket', run: () => deployFlow(p) });
+      if (canP(p.id, 'operator') && !p.disabled) out.push({ g: 'Deploy', label: 'Deploy ' + p.name + (p.server ? ' to ' + p.server : ''), icon: 'rocket', run: () => deployFlow(p) });
     }
     for (const b of (summary ? summary.recent : [])) out.push({ g: 'Recent builds', label: (b.project || '?') + ' #' + b.number + ' (' + b.status + ')', icon: 'terminal', run: () => go('#/builds/' + b.id) });
     for (const s of (summary ? summary.servers : [])) out.push({ g: 'Servers', label: s.name, sub: s.online ? 'online' : 'offline', icon: 'server', run: () => go('#/servers') });
@@ -1612,7 +1620,7 @@ function paramsDialog(p, preset, cache) {
 }
 function actionMenu(anchor, p) {
   const items = [{ header: p.name }];
-  if (can('operator') && !p.disabled) {
+  if (canP(p.id, 'operator') && !p.disabled) {
     const flip = cacheFlip(p);
     items.push({ label: 'Deploy', icon: 'rocket', run: () => deployFlow(p) }, { label: flip.label + (p.hasParams ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) });
     if (p.hasParams) items.push({ label: 'Deploy with parameters…', icon: 'sliders', run: () => deployFlow(p) });
@@ -1620,7 +1628,7 @@ function actionMenu(anchor, p) {
       { label: 'Stop', icon: 'pause', run: () => deployFlow(p, 'stop') }, { label: 'Down', icon: 'stop', danger: true, run: () => deployFlow(p, 'down') }, '-');
   }
   items.push({ label: 'Open project', icon: 'folder', run: () => go('#/projects/' + p.id) });
-  if (can('admin')) items.push({ label: 'Configure', icon: 'edit', run: () => go('#/projects/' + p.id + '/edit') });
+  if (canP(p.id, 'admin')) items.push({ label: 'Configure', icon: 'edit', run: () => go('#/projects/' + p.id + '/edit') });
   items.push(...moveItems(p));
   menu(anchor, items);
 }
@@ -1739,7 +1747,7 @@ async function moveProject(p, to) {
 // moveItems are the "Move to section" entries of a project's menu
 function moveItems(p) {
   const secs = (summary && summary.sections) || [];
-  if (!secRedraw || !can('operator') || secs.length < 2 && !p.pinned) return [];
+  if (!secRedraw || !canP(p.id, 'operator') || secs.length < 2 && !p.pinned) return [];
   const out = ['-', { header: 'Move to section' }];
   for (const sc of secs) if (sc.id !== p.section) out.push({ label: sc.name, icon: 'right', run: () => moveProject(p, sc.id) });
   if (p.pinned) out.push({ label: 'Place by last deploy', icon: 'clock', run: () => moveProject(p, '') });
@@ -1916,7 +1924,7 @@ function projectCard(p) {
       : h('span', { class: 'faint' }, 'Never deployed');
   let act;
   if (run) act = h('a', { class: 'btn sm primary', href: '#/builds/' + run.id }, icon('terminal'), 'Live log');
-  else if (can('operator') && !p.disabled) {
+  else if (canP(p.id, 'operator') && !p.disabled) {
     act = h('div', { class: 'split' }, h('button', { class: 'btn sm' + (state === 'bad' ? '' : ''), type: 'button', onclick: () => deployFlow(p) }, icon(last && last.status === 'failed' ? 'refresh' : 'rocket'), last && last.status === 'failed' ? 'Re-run' : 'Deploy'),
       h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
   } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
@@ -2031,7 +2039,7 @@ function queueCard(d) {
     h('span', { class: 'dot ' + (b.status === 'running' ? 'run pulse' : 'warn') }),
     h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number)),
       h('div', { class: 'ri-s' }, b.status === 'queued' ? 'Waiting for ' + (b.server || 'server') + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
-    can('operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
+    canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
   return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
     ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/builds' }, 'Builds & logs →'));
 }
@@ -2143,7 +2151,7 @@ async function pageProject(id, tab) {
   const finished = builds.filter((b) => b.status === 'success' || b.status === 'failed');
   const lastOk = finished.find((b) => b.status === 'success'), lastBad = finished.find((b) => b.status === 'failed');
   const src = p.source.kind === 'git' ? p.source.repo + ' @ ' + p.source.branch : p.source.path;
-  const op = can('operator') && !p.disabled;
+  const op = canP(p.id, 'operator') && !p.disabled;
   const actions = [];
   if (active) actions.push(h('a', { class: 'btn primary', href: '#/builds/' + active.id }, icon('terminal'), 'Live log #' + active.number));
   if (op) {
@@ -2161,7 +2169,7 @@ async function pageProject(id, tab) {
       h('button', { class: 'btn', type: 'button', onclick: () => deployFlow(p, 'stop') }, icon('pause'), 'Stop'),
       h('button', { class: 'btn danger', type: 'button', onclick: () => deployFlow(p, 'down') }, icon('stop'), 'Down'));
   }
-  if (can('admin')) actions.push(h('a', { class: 'btn', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Configure'));
+  if (canP(p.id, 'admin')) actions.push(h('a', { class: 'btn', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Configure'));
   main.append(pageHeader([{ label: 'projects', href: '#/projects' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), [projIcon(p, 'ph-logo'), p.name], {
     badge: [sv ? h('span', { class: 'tag' }, sv.name) : null, p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : h('span', { class: 'badge ok' }, 'enabled')],
     meta: h('div', {}, h('div', { class: 'meta' },
@@ -2173,7 +2181,7 @@ async function pageProject(id, tab) {
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
   const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
     ['config', 'Configuration', 'box'], ['balancer', 'Load balancer', 'loadbalancer']];
-  if (can('admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
+  if (canP(p.id, 'admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null))));
   const real = builds.filter((b) => b.action !== 'poll');
@@ -2234,7 +2242,7 @@ function buildControl(p, builds) {
 function projectConfig(p) {
   const row = (k, v, mono) => [h('dt', {}, k), h('dd', { class: mono ? 'mono' : '' }, v === '' || v === null || v === undefined ? '–' : v)];
   const card = (ic, title, rows, sec) => h('div', { class: 'card cfg-card' },
-    h('div', { class: 'cfg-card-h' }, h('h2', {}, icon(ic), title), can('admin') ? h('a', { class: 'btn xs ghost', href: '#/projects/' + p.id + '/edit' + (sec ? '?sec=' + sec : '') }, icon('edit'), 'Edit') : null),
+    h('div', { class: 'cfg-card-h' }, h('h2', {}, icon(ic), title), canP(p.id, 'admin') ? h('a', { class: 'btn xs ghost', href: '#/projects/' + p.id + '/edit' + (sec ? '?sec=' + sec : '') }, icon('edit'), 'Edit') : null),
     h('dl', { class: 'cfg-dl' }, rows));
   const s = p.source || {};
   const params = p.params || [];
@@ -2254,7 +2262,7 @@ function projectConfig(p) {
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled')], 'triggers'),
       card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
-        row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (can('admin') ? 'off' : 'hidden')),
+        row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (canP(p.id, 'admin') ? 'off' : 'hidden')),
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
       card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
         : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env')));
@@ -2346,7 +2354,7 @@ function historyTable(builds, p) {
     h('thead', {}, h('tr', {}, h('th', {}, 'Build'), h('th', {}, 'Status'), h('th', {}, 'Action'), h('th', {}, 'Commit'), h('th', {}, 'Triggered by'), h('th', {}, 'Server'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
     h('tbody', {}, builds.map((b) => {
       const acts = [h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Console')];
-      if (isGit && can('operator') && b.status === 'success' && b.commit && !p.disabled && b.commit !== p.lastCommit) {
+      if (isGit && canP(p.id, 'operator') && b.status === 'success' && b.commit && !p.disabled && b.commit !== p.lastCommit) {
         acts.push(h('button', { class: 'btn xs', type: 'button', title: 'Redeploy commit ' + short(b.commit), onclick: async () => {
           if (!(await confirmDialog('Roll back ' + p.name + '?', 'Deploys commit ' + short(b.commit) + ' (build #' + b.number + ') again. The branch is not changed; the next normal deploy returns to its head.', { ok: 'Roll back' }))) return;
           try { const nb = await trigger(p.id, 'rollback', null, b.commit); go('#/builds/' + nb.id); } catch (e) { fail(e); }
@@ -2577,7 +2585,7 @@ async function pageBuild(id) {
   const rollbackSlot = h('span', { class: 'flex', style: { gap: '6px' } });
   let rollbackChecked = false;
   const offerRollback = async () => {
-    if (rollbackChecked || !project || project.disabled || !can('operator') || !project.source || project.source.kind !== 'git' || !project.lastCommit || project.lastCommit === b.commit) return;
+    if (rollbackChecked || !project || project.disabled || !canP(project.id, 'operator') || !project.source || project.source.kind !== 'git' || !project.lastCommit || project.lastCommit === b.commit) return;
     rollbackChecked = true;
     try {
       const list = await api('GET', '/api/builds?project=' + encodeURIComponent(project.id) + '&limit=200');
@@ -2598,9 +2606,9 @@ async function pageBuild(id) {
   const drawHead = () => {
     const live = b.status === 'running' || b.status === 'queued';
     const acts = [];
-    if (live && can('operator')) acts.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel'));
+    if (live && canP(b.projectId, 'operator')) acts.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel'));
     acts.push(h('a', { class: 'btn', href: '/api/builds/' + b.id + '/log?download=1' }, icon('download'), 'Download log'));
-    if (!live && can('operator') && project && !project.disabled && b.action !== 'poll') {
+    if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.action !== 'poll') {
       acts.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
         try {
           const action = b.action === 'rollback' ? 'rollback' : b.action;
@@ -2629,7 +2637,7 @@ async function pageBuild(id) {
       reasonEl.append(h('div', { class: 'callout bad' }, mascot('worried', null, 'xs'), h('div', {}, h('b', {}, 'Failed: '), b.reason,
         hint ? h('div', { style: { marginTop: '8px' } }, h('b', {}, 'How to fix: '), richBold(hint)) : null,
         h('div', { class: 'flex wrap', style: { gap: '6px', marginTop: '10px' } }, rollbackSlot,
-          can('admin') && project ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
+          project && canP(project.id, 'admin') ? [h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit?check=1' }, icon('shield'), 'Check configuration'),
             h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit' }, icon('edit'), 'Configure')] : null))));
       offerRollback();
     }
@@ -2817,7 +2825,7 @@ function balancerPanel(p) {
       h('li', {}, 'One change at a time, with at least a minute between changes.'),
       h('li', {}, 'Copies must be interchangeable: keep sessions and uploads in a database, Redis or a shared volume.'))));
 
-  if (!can('admin')) return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, status, rules);
+  if (!canP(p.id, 'admin')) return h('div', { class: 'grid g2', style: { alignItems: 'start' } }, status, rules);
 
   const f = Object.assign({}, c);
   const num = (k, attrs) => { const el = h('input', Object.assign({ class: 'inp', type: 'number', value: f[k] || '' }, attrs)); el.addEventListener('input', () => { f[k] = parseInt(el.value, 10) || 0; }); return el; };
@@ -2915,7 +2923,7 @@ const blobDataUrl = (blob) => new Promise((res, rej) => { const r = new FileRead
 
 async function pageEdit(id) {
   const main = shell('projects');
-  if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Only admins can change projects, because hooks and compose files run with full privileges.')); return; }
+  if (id ? !canP(id, 'admin') : !can('admin')) { main.append(emptyState('lock', 'Admins only', id ? 'Only admins of this project can change it, because hooks and compose files run with full privileges.' : 'Only hub admins can add projects.')); return; }
   const isNew = !id;
   let p = null, servers = [], creds = [], gh = null;
   try {
@@ -3326,8 +3334,9 @@ async function pageEdit(id) {
     const pick = ks.length
       ? fd(req('Send with'), multiPick(ks.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), a.credIds,
         () => { sub.textContent = picked().join(', ') || 'No credential picked'; markDirty(); },
-        { placeholder: 'Pick saved ' + K.t + ' credentials', add: { label: 'Add a new ' + K.t + ' credential', run: () => addCred(a) } }),
+        { placeholder: 'Pick saved ' + K.t + ' credentials', add: can('admin') ? { label: 'Add a new ' + K.t + ' credential', run: () => addCred(a) } : null }),
       h('span', {}, 'Saved ', h('a', { href: '#/credentials' }, 'credentials'), '. Pick one or more; each one gets the alert.'), 'full')
+      : !can('admin') ? h('div', { class: 'al-nocred full' }, icon('key'), h('span', { class: 'grow' }, 'None of your projects uses a ' + K.t + ' credential yet. Ask a hub admin to add one.'))
       : h('div', { class: 'al-nocred full' }, icon('key'), h('span', { class: 'grow' }, 'No ' + K.t + ' credential saved yet. Add one here or on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page.'),
         h('button', { type: 'button', class: 'btn sm', onclick: () => addCred(a) }, icon('plus'), 'Add ' + K.t + ' credential'));
     card.append(
@@ -4153,20 +4162,87 @@ function resetSecurity(u) {
       return true;
     } }] });
 }
+// Project access: all projects with one role, or chosen projects with a role
+// each. st is { limited, role, access: Map(projectId -> role) }; the editor
+// changes it in place and calls changed() after each change.
+function accessEditor(st, projects, changed) {
+  const body = h('div', { class: 'stack' });
+  let q = '';
+  const draw = () => {
+    const opt = (lim, ic, title, sub) => h('button', { type: 'button', class: 'um-role' + (st.limited === lim ? ' on' : ''), onclick: () => { st.limited = lim; draw(); changed(); } },
+      icon(ic), h('b', {}, title), h('span', {}, sub));
+    const parts = [h('div', { class: 'um-roles' },
+      opt(false, 'projects', 'All projects', 'One role on every project, now and later'),
+      opt(true, 'lock', 'Selected projects', 'Only the projects you pick, with a role on each'))];
+    if (!st.limited) {
+      parts.push(h('div', { class: 'f' }, 'Role on every project', h('div', { class: 'um-roles' }, ['viewer', 'operator', 'admin'].map((r) => h('button', { type: 'button', class: 'um-role ' + r + (st.role === r ? ' on' : ''), onclick: () => { st.role = r; draw(); changed(); } },
+        icon(ROLE_INFO[r][1]), h('b', {}, ROLE_INFO[r][0].replace(/s$/, '')), h('span', {}, ROLE_INFO[r][2]))))));
+    } else {
+      const list = h('div', { class: 'um-methods ua-list' });
+      const fill = () => {
+        clear(list);
+        const shown = projects.filter((p) => !q || (p.name + ' ' + (p.folder || '')).toLowerCase().includes(q));
+        if (!projects.length) list.append(h('div', { class: 'hint' }, 'There are no projects yet. Add one first, or give access to all projects.'));
+        else if (!shown.length) list.append(h('div', { class: 'hint' }, 'No project matches.'));
+        shown.forEach((p) => {
+          const on = st.access.has(p.id);
+          const sel = h('select', { class: 'inp sm', disabled: !on, 'aria-label': 'Role on ' + p.name, onchange: (e) => { st.access.set(p.id, e.target.value); changed(); } },
+            ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: (st.access.get(p.id) || 'viewer') === r }, ROLE_NAME[r])));
+          list.append(h('div', { class: 'um-m' + (on ? ' on' : '') },
+            h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.access.set(p.id, sel.value || 'viewer'); else st.access.delete(p.id); fill(); changed(); } }),
+              h('span', { class: 'grow' }, h('b', {}, p.name), h('span', {}, [p.folder, p.server].filter(Boolean).join(' · ') || (p.source && p.source.kind === 'git' ? 'git' : 'compose folder')))),
+            sel));
+        });
+      };
+      fill();
+      parts.push(projects.length > 6 ? h('input', { class: 'inp', type: 'search', placeholder: 'Find a project', value: q, oninput: (e) => { q = e.target.value.trim().toLowerCase(); fill(); } }) : null,
+        list,
+        h('div', { class: 'hint' }, st.access.size + ' of ' + projects.length + ' projects picked. They see and act only on these projects, and never servers, users, settings, credentials or backups. A project admin can change that project\'s commands, so they can run commands on its server.'));
+    }
+    clear(body).append(...parts);
+  };
+  draw();
+  return body;
+}
+// the body the users API takes for st
+function accessBody(st) {
+  if (!st.limited) return { limited: false, role: st.role };
+  if (!st.access.size) throw new Error('Pick at least one project, or give access to all projects');
+  return { limited: true, access: [...st.access].map(([project, role]) => ({ project, role })) };
+}
+function editAccess(u, projects, done) {
+  const st = { limited: !!u.limited, role: u.limited ? 'viewer' : u.role, access: new Map((u.access || []).map((a) => [a.project, a.role])) };
+  modal({ title: 'Project access for ' + (u.name || u.login), sub: 'Choose which projects this person may use, and their role on each.', wide: true,
+    body: accessEditor(st, projects, () => {}),
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
+      await api('PUT', '/api/users/' + u.id, accessBody(st)); toast('Project access saved'); done();
+    } }] });
+}
+// chips naming a limited account's projects and roles
+function accessChips(u, byId) {
+  const list = (u.access || []).map((a) => ({ a, p: byId[a.project] })).filter((x) => x.p);
+  const more = list.length > 6 ? list.length - 6 : 0;
+  return h('div', { class: 'um-chips' }, list.length ? list.slice(0, 6).map(({ a, p }) => h('span', { class: 'um-chip', title: ROLE_NAME[a.role] + ' on ' + p.name },
+    icon(ROLE_INFO[a.role][1]), p.name, h('i', {}, a.role))) : h('span', { class: 'badc' }, 'no projects'),
+  more ? h('span', { class: 'um-chip' }, '+' + more + ' more') : null);
+}
 let usersClosed = new Set();
 async function pageUsers() {
   const main = shell('users'); if (adminOnly(main)) return;
-  const users = await api('GET', '/api/users').catch((e) => { fail(e); return []; });
+  const [users, projects] = await Promise.all([api('GET', '/api/users').catch((e) => { fail(e); return []; }), api('GET', '/api/projects').catch(() => [])]);
+  projects.sort((a, b) => a.name.localeCompare(b.name));
+  const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
   const methods = [{ id: 'password', label: 'Password' }].concat(boot.providers.map((p) => ({ id: p.id, label: p.name })));
   const invite = () => {
     const f = { login: '', name: '', email: '', role: 'viewer', password: '' };
+    const st = { limited: false, role: 'viewer', access: new Map() };
+    const accessEl = accessEditor(st, projects, () => {});
     const on = new Set([boot.providers.length ? boot.providers[0].id : 'password']);
     const body = h('div', { class: 'stack' });
     const field = (k, label, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'inp', value: f[k], oninput: (e) => { f[k] = e.target.value; } }, attrs || {})));
     const draw = () => {
       clear(body).append(
-        h('div', { class: 'f' }, 'Role', h('div', { class: 'um-roles' }, ['viewer', 'operator', 'admin'].map((r) => h('button', { type: 'button', class: 'um-role ' + r + (f.role === r ? ' on' : ''), onclick: () => { f.role = r; draw(); } },
-          icon(ROLE_INFO[r][1]), h('b', {}, ROLE_INFO[r][0].replace(/s$/, '')), h('span', {}, ROLE_INFO[r][2]))))),
+        h('div', { class: 'f' }, 'Projects and role', accessEl),
         h('div', { class: 'f' }, 'Ways to sign in', h('div', { class: 'um-roles' }, methods.map((m) => h('button', { type: 'button', class: 'um-role' + (on.has(m.id) ? ' on' : ''), onclick: () => { if (on.has(m.id)) on.delete(m.id); else on.add(m.id); draw(); } },
           icon(methodIcon(m.id)), h('b', {}, m.label), h('span', {}, m.id === 'password' ? 'Username and password you set now' : 'Links on their first ' + m.label + ' sign-in'))))),
         h('div', { class: 'fgrid' }, field('name', 'Display name'), field('email', 'Email' + ([...on].some((x) => x !== 'password') ? ' (required)' : ''), { type: 'email', placeholder: 'alex@company.com' })),
@@ -4174,36 +4250,40 @@ async function pageUsers() {
         !boot.providers.length ? h('div', { class: 'hint' }, 'No SSO provider is configured, so only password sign-in is available. Add one in System Settings.') : null);
     };
     draw();
-    modal({ title: 'Add user', sub: 'Pick a role and every way they may sign in. You can change both later.', wide: true, body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
+    modal({ title: 'Add user', sub: 'Pick their projects and role, and every way they may sign in. You can change all of it later.', wide: true, body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
       if (!on.size) throw new Error('Choose at least one way to sign in');
-      await api('POST', '/api/users', { login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), role: f.role, password: f.password, methods: [...on] });
+      const acc = accessBody(st);
+      await api('POST', '/api/users', Object.assign({ login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), role: acc.role || 'viewer', password: f.password, methods: [...on] }, acc));
       toast('User added'); route();
     } }] });
   };
   const pending = users.filter((u) => u.invited);
-  const groups = [['admin'], ['operator'], ['viewer']].map(([r]) => [r, users.filter((u) => u.role === r && !u.invited)]);
+  const groups = [['admin'], ['operator'], ['viewer']].map(([r]) => [r, users.filter((u) => u.role === r && !u.limited && !u.invited)]);
+  const limited = users.filter((u) => u.limited && !u.invited);
   const noWay = users.filter((u) => !(u.signIn || []).some((m) => m.allowed && m.configured));
   main.append(pageHeader([{ label: 'admin' }, { label: 'users' }], 'Users & Roles', { sub: 'Who can do what, and every way each person may sign in.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: invite }, icon('plus'), 'Add user')] }),
   h('div', { class: 'grid g4' },
-    ['admin', 'operator', 'viewer'].map((r) => kpi({ tone: r === 'admin' ? 'info' : null, ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r).length, sub: ROLE_INFO[r][2] })),
+    ['admin', 'operator', 'viewer'].map((r) => kpi({ tone: r === 'admin' ? 'info' : null, ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r && !u.limited).length, sub: ROLE_INFO[r][2] })),
     kpi({ tone: pending.length || noWay.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, sub: noWay.length ? noWay.length + ' with no working method' : pending.length ? 'invites not used yet' : 'everyone has signed in' })));
   const userCard = (u) => {
     const me = u.id === boot.user.id;
-    const roleSel = h('select', { class: 'inp sm', disabled: me, title: me ? 'You cannot change your own role' : 'Change role', onchange: async (e) => {
+    const roleSel = u.limited ? h('span', { class: 'role ' + topRole(u), title: 'Limited to the projects below' }, roleLabel(u)) : h('select', { class: 'inp sm', disabled: me, title: me ? 'You cannot change your own role' : 'Change role on every project', onchange: async (e) => {
       try { await api('PUT', '/api/users/' + u.id, { role: e.target.value }); toast((u.name || u.login) + ' is now ' + e.target.value); route(); } catch (x) { fail(x); e.target.value = u.role; }
     } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
     const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
     return h('div', { class: 'card um-card' + (me ? ' me' : '') },
-      h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + u.role }); a.append(avatarFace(u, a)); return a; })(),
+      h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + topRole(u) }); a.append(avatarFace(u, a)); return a; })(),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
         roleSel),
+      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Projects'), u.limited ? accessChips(u, byId) : h('div', { class: 'um-chips' }, h('span', { class: 'um-chip' }, icon('projects'), 'All projects', h('i', {}, u.role)))),
       h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn),
         u.totp || u.passkeys ? h('div', { class: 'um-chips' },
           u.passkeys ? h('span', { class: 'um-chip ok', title: 'Signs in with a passkey, no code needed' }, icon('key'), u.passkeys === 1 ? '1 passkey' : u.passkeys + ' passkeys') : null,
           u.totp ? h('span', { class: 'um-chip ok', title: 'Asked for an authenticator code after a password or provider sign-in' }, icon('shield'), 'Authenticator app') : null) : null),
       h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
         h('div', { class: 'flex' },
+          me ? null : h('button', { class: 'btn xs', type: 'button', onclick: () => editAccess(u, projects, route) }, icon('projects'), 'Project access'),
           h('button', { class: 'btn xs', type: 'button', onclick: () => editMethods(u, route) }, icon('shield'), 'Sign-in methods'),
           pwOn ? h('button', { class: 'btn xs ghost', type: 'button', onclick: () => {
             const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
@@ -4230,7 +4310,8 @@ async function pageUsers() {
   };
   main.append(h('div', { class: 'bg-wrap', style: { marginTop: '18px' } },
     group('pending', 'Waiting for first sign-in', 'mail', 'They appear in their role once they sign in', pending, false),
-    groups.map(([r, list]) => group(r, ROLE_INFO[r][0], ROLE_INFO[r][1], ROLE_INFO[r][2], list, false))));
+    groups.map(([r, list]) => group(r, ROLE_INFO[r][0], ROLE_INFO[r][1], ROLE_INFO[r][2], list, false)),
+    group('limited', 'Selected projects', 'lock', 'Only the projects they were given, with a role on each', limited, false)));
 }
 
 async function githubCard() {
@@ -4632,7 +4713,7 @@ async function pageAccount() {
   const newToken = () => {
     const name = h('input', { class: 'inp', placeholder: 'ci-github-actions' });
     const days = h('select', { class: 'inp' }, [['30', '30 days'], ['90', '90 days'], ['365', '1 year'], ['0', 'No expiry']].map(([v, l]) => h('option', { value: v, selected: v === '90' }, l)));
-    const m = modal({ title: 'New API token', sub: 'Acts with your role (' + u.role + '). Use as: Authorization: Bearer dk_…', body: [h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Expires', days)],
+    const m = modal({ title: 'New API token', sub: 'Acts with your access (' + roleLabel(u) + '). Use as: Authorization: Bearer dk_…', body: [h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Expires', days)],
       actions: [{ label: 'Cancel', run: () => true }, { label: 'Create token', kind: 'primary', run: async () => {
         const r = await api('POST', '/api/tokens', { name: name.value.trim(), days: parseInt(days.value, 10) });
         clear(m.el.querySelector('.modal-b')).append(h('div', { class: 'secret-once' }, h('b', {}, 'Copy your token now: it is not shown again.'), h('div', { class: 'code-box' }, h('code', {}, r.token), copyBtn(r.token, 'Token'))));
@@ -4643,7 +4724,7 @@ async function pageAccount() {
   main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, password, active sessions and API tokens.' }),
     h('div', { class: 'grid g2', style: { alignItems: 'start' } },
       h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, (() => { const a = h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }); a.append(avatarFace(u, a)); return a; })(),
-        h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + u.role }, u.role)))),
+        h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + topRole(u) }, u.limited ? 'Limited to ' + roleLabel(u) : u.role)))),
         h('div', { class: 'um-sec', style: { marginTop: '16px' } }, h('span', { class: 'um-lbl' }, 'Ways to sign in'),
           h('div', { class: 'pc-list' }, sig.map((m) => h('div', { class: 'pc-item ' + (!m.allowed ? '' : m.ready ? 'ok' : 'warn') },
             h('div', { class: 'ic' }, icon(m.ready && m.allowed ? 'check' : methodIcon(m.id))),
@@ -4660,7 +4741,7 @@ async function pageAccount() {
         : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in through ' + (sig.filter((m) => m.allowed && m.ready).map((m) => m.label).join(' or ') || 'a provider') + '. That account\'s password is managed there; you can still add a passkey or an authenticator app below.'))),
     securityCards(meInfo, pks),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'),
-      h('div', { class: 'sub' }, 'Browsers signed in to your account. As ' + (ROLE_NAME[u.role] || u.role).toLowerCase() + ', a session ends after ' + idleText(sess.idle || ({ admin: 3600, operator: 1800, viewer: 900 }[u.role] || 900)) + ' without activity; you get a warning two minutes before.')),
+      h('div', { class: 'sub' }, 'Browsers signed in to your account. As ' + (ROLE_NAME[topRole(u)] || u.role).toLowerCase() + ', a session ends after ' + idleText(sess.idle || ({ admin: 3600, operator: 1800, viewer: 900 }[topRole(u)] || 900)) + ' without activity; you get a warning two minutes before.')),
       sessions.length > 1 ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { const r = await api('DELETE', '/api/me/sessions/others'); toast(r.revoked + ' session(s) signed out'); route(); } catch (e) { fail(e); } } }, 'Sign out other sessions') : null),
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP'), h('th', {}, 'Signed in'), h('th', {}, 'Last active'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, sessions.sort((a, b) => b.current - a.current).map((s) => h('tr', {},
