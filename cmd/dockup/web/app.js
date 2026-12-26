@@ -2309,6 +2309,7 @@ async function pageProject(id, tab) {
     h('div', { class: 'row-actions' }, h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Details'), approveActs(Object.assign({ project: p.name }, b), p, () => route())))));
   const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
     ['config', 'Configuration', 'box'], ['balancer', 'Load balancer', 'loadbalancer']];
+  if (dfOn(p)) tabs.splice(4, 0, ['compose', 'Compose', 'compose']);
   if (p.source.kind === 'git') tabs.push(['previews', 'Previews', 'branch']);
   if (canP(p.id, 'admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
   tab = tab || 'overview';
@@ -2323,6 +2324,7 @@ async function pageProject(id, tab) {
   else if (tab === 'config') main.append(projectConfig(p));
   else if (tab === 'webhook') main.append(webhookPanel(p));
   else if (tab === 'balancer') main.append(balancerPanel(p));
+  else if (tab === 'compose') main.append(composePanel(p));
   else if (tab === 'previews') main.append(previewsPanel(p, allBuilds.filter((b) => b.preview)));
   every(5000, async () => {
     try {
@@ -2342,7 +2344,11 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
   // a failure only colours the card while it is the latest outcome
   const brokenNow = lastBad && (!lastOk || new Date(lastBad.finished) > new Date(lastOk.finished));
   const health = pass === null ? null : pass;
-  return h('div', { class: 'stack' },
+  // adopted from a running stack and not deployed through Dockup yet
+  const adopted = !isZero(p.adopted) && !builds.some((b) => b.action === 'deploy' || b.action === 'rollback')
+    ? h('div', { class: 'callout info' }, icon('stacks'), h('div', {}, h('b', {}, 'Adopted ' + ago(p.adopted) + ' from the running stack ' + (p.stack || '') + '. '),
+      'Its containers kept running as they were. The first deploy you start here runs the same compose project through Dockup, so check the settings (env file, profiles) before it.')) : null;
+  return h('div', { class: 'stack' }, adopted,
     h('div', { class: 'grid g4' },
       kpi({ tone: lastOk ? 'ok' : null, ic: 'check', label: 'Last successful build', chip: lastOk && lastOk.commit ? short(lastOk.commit) : null,
         body: lastOk ? buildLink(lastOk) : h('div', { class: 'v' }, h('b', {}, '–')),
@@ -2385,7 +2391,14 @@ function projectConfig(p) {
       card('git', 'Source', [row('Type', s.kind === 'git' ? 'Git repository' : 'Path on the server'),
         s.kind === 'git' ? [row('Repository', s.repo, true), row('Branch', s.branch, true), row('Access', s.installation ? 'GitHub App' : s.credentialId ? 'Stored credential' : 'Public / none'),
           row('Checkout folder', s.checkoutDir || 'default', true)] : row('Path', s.path, true),
-        row('Compose file', s.composeFile || 'auto-detected', true), row('Compose project', p.stack || '–', true)], 'source'),
+        dfOn(p) ? [row('Deploys with', 'Dockerfile only'), row('Dockerfile', dfPath(p.dockerfile), true),
+          row('Ports', p.dockerfile.port ? (p.dockerfile.publish || p.dockerfile.port) + ' → ' + p.dockerfile.port : 'none published', true),
+          row('Compose file', h('a', { href: '#/projects/' + p.id + '/compose' }, p.dockerfile.compose ? 'edited by hand' : 'written by Dockup'))]
+          : [row('Compose file', s.composeFile || 'auto-detected', true),
+            (s.moreCompose || []).length ? row('Also layered', s.moreCompose.join(', '), true) : null,
+            s.projectDir ? row('Project folder', s.projectDir, true) : null],
+        row('Compose project', p.stack || '–', true),
+        isZero(p.adopted) ? null : row('Adopted', 'from the running stack, ' + ago(p.adopted))], 'source'),
       card('server', 'Runtime', [row('Server', (summary && (summary.servers.find((x) => x.id === p.serverId) || {}).name) || p.serverId, true),
         row('Env file', p.envFile || 'none', true), row('Inline env', p.hasEnv ? 'encrypted' : 'none'),
         row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
@@ -2977,6 +2990,8 @@ function checkRow(c, apply) {
 
 // Known failure reasons and what to do about them.
 const FIX_HINTS = [
+  [/but it has a Dockerfile/i, 'Open Configure → Source & Compose and pick **Dockerfile only** under How it deploys. Dockup writes the compose file at each deploy; set the container port if the app serves traffic.'],
+  [/Dockerfile not found|build context .* not found/i, 'Open Configure → Source & Compose and fix **Build context** or **Dockerfile** (the Dockerfile path is relative to the build context). Run the check to pick from the Dockerfiles found.'],
   [/no compose file found/i, 'Open Configure → Source & Compose and set **Compose file** to the path shown above (for example `app/docker-compose.yml`). Run the check to pick it from a list.'],
   [/compose file not found/i, 'The Compose file path does not exist in this branch. Run the check to choose one of the compose files in the repository.'],
   [/required file .*not found|read required file/i, 'Dockup cannot see a required file. Check the path in Configure → Required files. If Dockup runs in Docker, mount the host read-only: add `- /:/host:ro` to its volumes.'],
@@ -3053,7 +3068,40 @@ function projectInput(p) {
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
     requireApproval: !!p.requireApproval, selfApprove: !!p.selfApprove, approvalHours: p.approvalHours || 0,
     alerts: (p.alerts || []).map(alertInputOf),
-    scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}) };
+    scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
+    dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}) };
+}
+// generatedCompose is the compose file Dockup writes for a Dockerfile-only
+// source. It mirrors DockerfileSpec.Compose in internal/runner/dockerfile.go:
+// keep the two in step.
+const dfOn = (p) => !!(p.dockerfile && p.dockerfile.enabled);
+const dfPath = (d) => { const c = (d.context || '').trim().replace(/^\.\/?$/, ''); return (c ? c.replace(/\/$/, '') + '/' : '') + ((d.dockerfile || '').trim() || 'Dockerfile'); };
+function generatedCompose(d, hasEnv) {
+  const clean = (v, def) => { let x = String(v || '').trim().replace(/\\/g, '/'); while (x.startsWith('./') && x.length > 2) x = x.slice(2); return x || def; };
+  const q = (v) => /^[A-Za-z0-9._\/-]+$/.test(v) ? v : JSON.stringify(v);
+  const port = d.port || 0, pub = d.publish || port;
+  const lines = ['# Written by Dockup for a repository with a Dockerfile and no compose file.',
+    '# It is never added to your repository. Edit it in the project settings.',
+    'services:', '  ' + q(clean(d.service, 'app')) + ':', '    build:',
+    '      context: ' + q(clean(d.context, '.')), '      dockerfile: ' + q(clean(d.dockerfile, 'Dockerfile'))];
+  if (port > 0) lines.push('    ports:', '      - "' + pub + ':' + port + '"');
+  if (hasEnv) lines.push('    env_file:', '      - ${DOCKUP_ENV_FILE}');
+  lines.push('    restart: ' + q(d.restart || 'unless-stopped'));
+  return lines.join('\n') + '\n';
+}
+// composePanel is the Compose tab of a Dockerfile-only project: the compose
+// file Dockup writes for it at each deploy (or the one edited by hand).
+function composePanel(p) {
+  const d = p.dockerfile, custom = !!d.compose;
+  const text = p.composeText || '';
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('compose'), 'Compose file'),
+      h('div', { class: 'sub' }, custom ? 'Edited by hand in the settings. Dockup deploys it as it is.'
+        : 'Dockup writes this file for ' + dfPath(d) + ' at each deploy, in its own work folder. It is never added to the ' + (p.source.kind === 'git' ? 'repository' : 'folder') + '.')),
+      h('div', { class: 'flex', style: { gap: '6px' } }, text ? copyBtn(text, 'Compose file') : null,
+        canP(p.id, 'admin') ? h('a', { class: 'btn sm', href: '#/projects/' + p.id + '/edit?sec=source' }, icon('edit'), custom ? 'Edit' : 'Change or edit') : null)),
+    h('div', { class: 'card-b' }, text ? h('pre', { class: 'df-view m' }, text) : h('div', { class: 'hint' }, 'Only admins of this project can see a compose file edited by hand.'),
+      h('div', { class: 'hint mt8' }, 'It runs as compose project ', h('code', {}, p.stack || ''), ', with the ' + (p.source.kind === 'git' ? 'repository root' : 'folder') + ' as the project folder, so the build context is relative to it.')));
 }
 // balancerPanel is the project's Load balancer tab: what the autoscaler on
 // the server last saw, and (for admins) its settings.
@@ -3482,20 +3530,70 @@ async function pageEdit(id) {
       srcBody.append(h('div', { class: 'seg' },
         h('button', { type: 'button', class: viaApp ? 'on' : '', onclick: () => { ghMode = true; if (!f.source.installation && gh.installations[0]) f.source.installation = gh.installations[0].id; markDirty(); drawSrc(); } }, icon('git'), 'GitHub App'),
         h('button', { type: 'button', class: viaApp ? '' : 'on', onclick: () => { ghMode = false; f.source.installation = 0; markDirty(); drawSrc(); } }, icon('key'), 'URL and credential')));
-      if (viaApp) { srcBody.append(ghSource(), checkoutField()); return; }
+      if (viaApp) { srcBody.append(ghSource(), checkoutField(), modeBlock()); return; }
     }
     if (f.source.kind === 'git') {
       srcBody.append(h('div', { class: 'fgrid' },
         h('label', { class: 'f full' }, req('Repository URL'), inp('source.repo', { mono: true, placeholder: 'https://github.com/org/app.git  or  git@github.com:org/app.git' }),
           h('span', { class: 'hint' }, 'Do not put tokens in the URL: add a credential instead.')),
         h('label', { class: 'f' }, 'Branch', inp('source.branch', { mono: true, placeholder: 'main' })),
-        h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' })),
+        f.dockerfile.enabled ? null : h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' })),
         h('label', { class: 'f full' }, 'Git credential', credSel(), gitCreds().length ? null : h('span', { class: 'hint' }, 'No credentials yet. ', h('a', { href: '#/credentials' }, 'Add one'), ' for private repositories.'))),
-        checkoutField());
+        checkoutField(), modeBlock());
     } else {
-      srcBody.append(h('label', { class: 'f' }, req('Compose directory or file on the server'), inp('source.path', { mono: true, placeholder: '/opt/stacks/blog' }),
-        h('span', { class: 'hint' }, 'Absolute path on the target server. With Docker, Dockup mounts it at the same path for each deploy.')));
+      const dfOn = f.dockerfile.enabled, more = f.source.moreCompose || [];
+      srcBody.append(h('label', { class: 'f' }, req(dfOn ? 'Folder on the server' : 'Compose directory or file on the server'), inp('source.path', { mono: true, placeholder: dfOn ? '/opt/apps/blog' : '/opt/stacks/blog' }),
+        h('span', { class: 'hint' }, dfOn ? 'Absolute path of the folder that holds the Dockerfile on the target server.' : 'Absolute path on the target server. With Docker, Dockup mounts it at the same path for each deploy.')),
+        !dfOn && (more.length || f.source.projectDir) ? h('div', { class: 'callout info' }, icon('layers'), h('div', {},
+          more.length ? h('div', {}, 'Also layered on top, in this order: ', more.map((x, i) => [i ? ', ' : '', h('code', {}, x)])) : null,
+          f.source.projectDir ? h('div', {}, 'Compose project folder: ', h('code', {}, f.source.projectDir)) : null,
+          h('div', { class: 'hint' }, 'Kept from the running stack this project was adopted from.'))) : null,
+        modeBlock());
     }
+    if (isNew && can('admin')) srcBody.prepend(h('div', { class: 'callout info' }, icon('stacks'), h('div', { class: 'grow' },
+      h('b', {}, 'Already running on a server? '), 'Adopt the stack instead: Dockup takes over its compose files and project name without redeploying it.'),
+      h('button', { type: 'button', class: 'btn sm', onclick: () => { const sv = servers.find((x) => x.id === f.serverId); if (sv) stacksDialog(sv); else toast('Pick the target server under General first', 'warn'); } }, 'Find running stacks')));
+  };
+  // Compose file or Dockerfile only: for a Dockerfile, Dockup writes the
+  // compose file at deploy time (never into the repository)
+  const hasEnvNow = () => !!(f.envFile || (envRows ? envRows.some((r) => !r.comment && r.k) : p && p.hasEnv));
+  const modeBlock = () => {
+    const d = f.dockerfile, on = d.enabled;
+    const box = h('div', { class: 'stack df-mode' });
+    box.append(h('div', { class: 'f' }, h('span', {}, 'How it deploys'), h('div', { class: 'seg' },
+      h('button', { type: 'button', class: on ? '' : 'on', onclick: () => { d.enabled = false; markDirty(); drawSrc(); } }, icon('compose'), 'Compose file'),
+      h('button', { type: 'button', class: on ? 'on' : '', onclick: () => { d.enabled = true; markDirty(); drawSrc(); } }, icon('container'), 'Dockerfile only')),
+      h('span', { class: 'hint' }, on ? 'No compose file needed: Dockup writes a small one for the Dockerfile at each deploy, in its own folder. Nothing is added to your repository.'
+        : 'Pick Dockerfile only when the repository or folder has a Dockerfile and no compose file.')));
+    if (!on) return box;
+    const pre = h('textarea', { class: 'inp mono df-compose', rows: '12', spellcheck: 'false', 'aria-label': 'Compose file' });
+    const note = h('div', { class: 'flex wrap', style: { gap: '8px', alignItems: 'center' } });
+    const drawPre = () => {
+      const custom = !!d.compose.trim();
+      pre.value = custom ? d.compose : generatedCompose(d, hasEnvNow());
+      pre.readOnly = !custom;
+      pre.classList.toggle('ro', !custom);
+      clear(note).append(h('span', { class: 'hint grow' }, custom ? 'You edited this file, so Dockup deploys it as it is and the fields above no longer change it.'
+        : 'Written from the fields above at each deploy. Env variables reach the container through an env file Dockup keeps outside the build folder.'),
+        custom ? h('button', { type: 'button', class: 'btn xs ghost', onclick: async () => {
+          if (!(await confirmDialog('Use the written compose file again?', 'Your edits are dropped, and Dockup writes the file from the fields again.', { ok: 'Drop my edits' }))) return;
+          d.compose = ''; markDirty(); drawPre(); } }, icon('refresh'), 'Use the written file')
+          : h('button', { type: 'button', class: 'btn xs', onclick: () => { d.compose = pre.value; markDirty(); drawPre(); pre.focus(); } }, icon('edit'), 'Edit it by hand'));
+    };
+    pre.addEventListener('input', () => { if (!pre.readOnly) { d.compose = pre.value; markDirty(); } });
+    const num = (path, ph) => inp(path, { type: 'number', min: '1', max: '65535', placeholder: ph, after: drawPre });
+    const restart = h('select', { class: 'inp', onchange: (e) => { d.restart = e.target.value; markDirty(); drawPre(); } },
+      [['', 'unless-stopped (default)'], ['always', 'always'], ['on-failure', 'on-failure'], ['no', 'no']].map(([v, l]) => h('option', { value: v, selected: (d.restart || '') === v }, l)));
+    box.append(h('div', { class: 'fgrid' },
+      h('label', { class: 'f' }, h('span', {}, 'Build context ', h('span', { class: 'hint' }, '(relative to the ' + (f.source.kind === 'git' ? 'repo root' : 'folder') + ')')), inp('dockerfile.context', { mono: true, placeholder: '.', after: drawPre })),
+      h('label', { class: 'f' }, h('span', {}, 'Dockerfile ', h('span', { class: 'hint' }, '(relative to the build context)')), inp('dockerfile.dockerfile', { mono: true, placeholder: 'Dockerfile', after: drawPre })),
+      h('label', { class: 'f' }, h('span', {}, 'Container port ', h('span', { class: 'hint' }, '(the port your app listens on)')), num('dockerfile.port', 'e.g. 3000')),
+      h('label', { class: 'f' }, h('span', {}, 'Host port ', h('span', { class: 'hint' }, '(on the server)')), num('dockerfile.publish', 'same as the container port')),
+      h('label', { class: 'f' }, 'Service name', inp('dockerfile.service', { mono: true, placeholder: 'app', after: drawPre })),
+      h('label', { class: 'f' }, 'Restart policy', restart)),
+      h('div', { class: 'f' }, h('span', {}, 'Compose file Dockup deploys with'), pre, note));
+    drawPre();
+    return box;
   };
   // where the repository is cloned on the server; empty keeps Dockup's own folder
   const checkoutField = () => h('label', { class: 'f' }, h('span', {}, 'Checkout folder ', h('span', { class: 'hint' }, '(optional)')),
@@ -3535,7 +3633,7 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'GitHub account', instSel, h('span', { class: 'hint' }, h('a', { href: gh.installUrl }, 'Install on another account'), cur ? [' · ', h('a', { href: cur.htmlUrl }, 'choose repositories')] : null)),
       h('label', { class: 'f' }, 'Repository', repoSel),
       h('label', { class: 'f' }, 'Branch', branchInp),
-      h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' }))),
+      f.dockerfile.enabled ? null : h('label', { class: 'f' }, h('span', {}, 'Compose file ', h('span', { class: 'hint' }, '(relative to repo root)')), inp('source.composeFile', { mono: true, placeholder: 'auto: compose.yaml, docker-compose.yml…' }))),
       h('div', { class: 'hint' }, 'No token to manage: every build gets a one-hour, read-only token for this repository only, and pushes to the branch deploy automatically.'));
     return box;
   };
@@ -3805,6 +3903,11 @@ async function pageEdit(id) {
     if (field === 'composeFile') f.source.composeFile = v;
     else if (field === 'branch') f.source.branch = v;
     else if (field === 'path') f.source.path = v;
+    else if (field === 'dockerfileMode') {
+      // a Dockerfile found in the source: build from its folder
+      const i = v.lastIndexOf('/');
+      Object.assign(f.dockerfile, { enabled: true, context: i < 0 ? '' : v.slice(0, i), dockerfile: i < 0 ? v : v.slice(i + 1) });
+    }
     markDirty(); drawSrc(); toast('Applied: ' + v + (isNew ? '' : '. Save to keep it.')); runCheck();
   };
   const runCheck = async () => {
@@ -4105,6 +4208,60 @@ function moveServerFlow(s, load) {
     actions: [{ label: 'Done', kind: 'primary', run: () => { if (load) load(); return true; } }] });
 }
 
+// stacksDialog lists the Compose stacks running on a server. One that Dockup
+// does not run yet can be adopted: Dockup makes a project with the same
+// compose files and compose project name, and nothing is redeployed.
+async function stacksDialog(sv) {
+  const body = h('div', { class: 'stk' }, h('div', { class: 'hint' }, icon('loader', 'spin'), ' Asking ' + sv.name + ' for its running stacks…'));
+  modal({ title: 'Running stacks on ' + sv.name, sub: 'Bring a stack that already runs here into Dockup, without redeploying it.', wide: true, body, actions: [{ label: 'Close', run: () => true }] });
+  let r;
+  try { r = await api('GET', '/api/servers/' + sv.id + '/stacks'); }
+  catch (e) { clear(body).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message))); return; }
+  const folders = [...new Set((summary ? summary.projects : []).map((x) => x.folder).filter(Boolean))].sort();
+  const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+  const facts = (st) => h('div', { class: 'stk-facts' },
+    h('span', { class: 'sv-chip' }, icon('box'), st.running + ' of ' + n(st.containers, 'container') + ' running'),
+    st.services.slice(0, 6).map((x) => h('span', { class: 'sv-chip m' }, x)),
+    st.services.length > 6 ? h('span', { class: 'sv-chip' }, '+' + (st.services.length - 6)) : null);
+  const files = (st) => h('div', { class: 'stk-files m' }, (st.configFiles || []).length ? st.configFiles.join('\n') : st.workingDir || '');
+  const row = (st) => {
+    const el = h('div', { class: 'stk-row' });
+    const draw = (open) => {
+      clear(el).append(h('div', { class: 'stk-h' }, h('b', { class: 'm' }, st.name), facts(st),
+        st.missing ? null : h('button', { type: 'button', class: 'btn sm' + (open ? ' ghost' : ' primary'), onclick: () => draw(!open) }, open ? 'Cancel' : [icon('download'), 'Adopt'])), files(st));
+      if (st.missing) { el.append(h('div', { class: 'hint warnc' }, icon('alert'), ' ', st.missing)); return; }
+      if (!open) return;
+      const name = h('input', { class: 'inp', value: st.name, maxlength: '80', 'aria-label': 'Project name' });
+      const folder = h('input', { class: 'inp', list: 'stk-folders', placeholder: 'optional', 'aria-label': 'Folder' });
+      const go = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+        busy(go, true, 'Adopting');
+        try {
+          const p = await api('POST', '/api/servers/' + sv.id + '/stacks/adopt', { stack: st.name, name: name.value.trim(), folder: folder.value.trim() });
+          toast('Adopted ' + st.name + ' as ' + p.name + '. Nothing was redeployed.');
+          document.querySelectorAll('.overlay').forEach((o) => o.remove());
+          location.hash = '#/projects/' + p.id;
+        } catch (e) { busy(go, false); fail(e); }
+      } }, icon('check'), 'Adopt as a project');
+      el.append(h('div', { class: 'stk-form' },
+        h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'Project name', name), h('label', { class: 'f' }, 'Folder', folder, h('datalist', { id: 'stk-folders' }, folders.map((x) => h('option', { value: x }))))),
+        h('div', { class: 'hint' }, 'The project keeps the compose project name ', h('code', {}, st.name), ' and deploys from the compose files above. The containers keep running as they are; the next deploy you start runs this stack through Dockup.'),
+        h('div', { class: 'flex', style: { justifyContent: 'flex-end' } }, go)));
+      setTimeout(() => name.focus(), 0);
+    };
+    draw(false);
+    return el;
+  };
+  const free = r.stacks.filter((st) => !st.projectId && !st.self);
+  const ran = r.stacks.filter((st) => st.projectId);
+  clear(body).append(
+    free.length ? h('div', { class: 'stk-list' }, free.map(row))
+      : emptyState('box', 'Nothing to adopt', r.stacks.length ? 'Every Compose stack on ' + sv.name + ' already runs through Dockup.' : 'No Compose stacks run on ' + sv.name + ' yet.'),
+    ran.length ? h('details', { class: 'stk-ran' }, h('summary', {}, n(ran.length, 'stack') + ' already run by Dockup'),
+      ran.map((st) => h('div', { class: 'stk-row dim' }, h('div', { class: 'stk-h' }, h('b', { class: 'm' }, st.name), facts(st),
+        h('a', { class: 'btn sm ghost', href: '#/projects/' + st.projectId + (st.preview ? '/previews' : ''), onclick: () => document.querySelectorAll('.overlay').forEach((o) => o.remove()) },
+          st.preview ? 'Preview of ' + st.projectName : st.projectName))))) : null);
+}
+
 async function pageServers() {
   const main = shell('servers');
   const slot = h('div', {}, skeleton('cards', 2));
@@ -4185,7 +4342,8 @@ async function pageServers() {
           fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
         updateRow(s), movedRow(s, load),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
-          s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle')));
+          s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle'),
+          can('admin') && s.online ? h('button', { class: 'btn xs ghost srv-stacks', type: 'button', title: 'Compose stacks running on this server, to adopt', onclick: () => stacksDialog(s) }, icon('stacks'), 'Running stacks') : null));
     })));
   };
   const load = async () => { try { draw(await api('GET', '/api/servers')); } catch (e) { fail(e); } };

@@ -2798,3 +2798,21 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
   .cfg-dl dd { text-align: left; }
   .cfg-card-h { padding: 14px 16px 8px; }
 }
+/* running stacks: adopt a Compose stack that already runs on a server */
+.srv-act .srv-stacks { margin-left: auto; flex: none; }
+.stk-list { display: flex; flex-direction: column; gap: 10px; }
+.stk-row { border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.stk-row.dim { opacity: .8; }
+.stk-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.stk-h > b { font-size: 13px; }
+.stk-h > .btn, .stk-h > a.btn { margin-left: auto; }
+.stk-facts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.stk-files { font-size: 11.5px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.stk-form { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.stk-ran { margin-top: 12px; }
+.stk-ran summary { cursor: pointer; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+.stk-ran .stk-row + .stk-row { margin-top: 8px; }
+/* Dockerfile-only projects: the compose file Dockup writes */
+.df-compose { min-height: 220px; font: 12px/1.5 var(--mono); white-space: pre; }
+.df-compose.ro { background: var(--chip); color: var(--muted); }
+.df-view { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--chip); font: 12px/1.55 var(--mono); white-space: pre; overflow-x: auto; }
