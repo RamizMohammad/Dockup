@@ -1532,10 +1532,21 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+let summaryAt = 0;
 async function refreshSummary() {
-  try { summary = await api('GET', '/api/dashboard'); } catch (e) { /* keep last */ }
+  try { summary = await api('GET', '/api/dashboard'); summaryAt = Date.now(); } catch (e) { /* keep last */ }
+  refreshNav(); // the top bar and side panel count the same builds
   return summary;
 }
+// The top bar and side panel show running and queued builds on every page,
+// on any server. Pages such as the dashboard poll the summary themselves; on
+// the others (a build, a server, settings) this keeps it fresh. Reads do not
+// count as activity, so an idle session still times out.
+setInterval(() => {
+  if (document.hidden || !boot.user || !shellEls || !shellEls.frame || !shellEls.frame.isConnected) return;
+  if (Date.now() - summaryAt < 4500) return;
+  refreshSummary();
+}, 5000);
 
 function pageHeader(crumbs, title, opts) {
   opts = opts || {};
