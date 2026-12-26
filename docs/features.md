@@ -15,6 +15,8 @@
 | Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
 | Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit |
+| Config diff | Every deploy records its compose file and env; the build page shows what changed since the last good deploy, with secrets fingerprinted, never stored ([details](config-diff.md)) |
+| Failure summary | A failed build shows the failing stage, step, command, exit code and the telling log lines at the top, and in failure alerts ([details](failure-summary.md)) |
 | Cancel | Kills the whole process group, locally or on a remote agent |
 | Approvals | **Production approvals** per project: every deploy and rollback waits until an admin of the project approves it; optional self-approval, requests expire, alerts go to every channel. See [Production approvals](approvals.md) |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
