@@ -10,7 +10,7 @@ settings, project icons and, if you choose, build history.
 |---|---|
 | Configuration (`state.json` without sessions), the instance key, project icons, load balancer state | Always |
 | The hub's `DOCKUP_*` settings (URL, sign-in provider secrets), handed back as a ready `dockup.env` | Always |
-| Build history and audit log | On by default |
+| Build history and audit log (read from `history.db`) | On by default |
 | Server files: env files, required files and path-mode compose folders your projects use, from every server | On by default |
 | Build console logs | Off by default |
 | Sessions, checkouts, your apps' volumes and databases | Never |
@@ -79,4 +79,6 @@ Stop the hub, copy its data folder and your env file to the same paths on the ne
 that finds itself on another server or in another folder starts with scheduled and webhook builds paused and
 opens the same Finish move page. If the hub uses `DOCKUP_SECRET_KEY`, copy that value too: a hub whose key
 does not open its saved secrets refuses to start rather than run with them unreadable.
-`dockup backup --plain <empty folder>` makes a consistent copy even while the hub runs.
+`dockup backup --plain <empty folder>` makes a consistent copy even while the hub runs, including the build
+history database (`history.db`). When you copy by hand, take `history.db` with the hub stopped, or the copy may
+miss recent builds.

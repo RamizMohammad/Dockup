@@ -80,6 +80,8 @@ Two more data points matter for stability. Coolify says it *can* run on 512 MB b
 
 ## Optimization plan, in priority order
 
+*Update, December 2026: item 1 is done, with an embedded SQLite database (`history.db`) instead of JSON Lines files, so lists, filters and lookups stay fast. See [Build history storage](../build-history.md). The figures above were not measured again yet.*
+
 | # | Change | Expected impact |
 |---|---|---|
 | 1 | **Move build history and the audit log out of `state.json`.** Append finished builds to one JSON Lines file per project (keeps zero dependencies), keep only queued, running and the last ~20 finished builds per project in memory, and read older pages from disk on request. | `state.json` becomes settings only. RSS should stay close to the 11 to 20 MB baseline whatever the history size (estimate: the 1,000-build case needs only 1.7 MB of heap). Start-up becomes instant. |

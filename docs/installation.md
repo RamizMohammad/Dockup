@@ -59,7 +59,7 @@ When an agent's version differs from the hub's, its card on **Servers** shows **
 ## From source
 
 ```bash
-go build -o dockup ./cmd/dockup      # Go 1.24+, zero third-party dependencies
+go build -o dockup ./cmd/dockup      # Go 1.26+, pure Go (CGO_ENABLED=0 works)
 ./dockup serve
 ```
 

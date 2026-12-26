@@ -31,7 +31,7 @@ schedules. Agents dial *out* to the hub, so remote servers need no open ports.
 ## Why Dockup
 
 - **Built for Compose**: no Kubernetes and no new file format. Your existing `docker-compose.yml` is the pipeline.
-- **One small binary**: the same image runs as the hub or as an agent, with zero third-party Go dependencies.
+- **One small binary**: the same image runs as the hub or as an agent, with a pure Go build (no CGO) and build history in an embedded SQLite file, so memory stays flat as history grows.
 - **No inbound ports on your servers**: agents connect out to the hub over one connection.
 - **Jenkins-style jobs without the weight**: build history, parameters, triggers, credentials and audit in one
   clean UI. See the [feature comparison](docs/features.md).

@@ -8,6 +8,7 @@
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
+- [Build history storage](build-history.md): where builds and the audit log are kept, upgrading, going back
 - [Security](security.md): what to know before you expose Dockup
 - [Architecture](architecture.md): how the code is laid out
 - [Research: RAM and ease of use](research/ram-and-usability.md): measured footprint, competitor comparison, optimization plan
