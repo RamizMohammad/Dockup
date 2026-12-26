@@ -2222,8 +2222,8 @@ async function pageProjects() {
 // =====================================================================
 //  project page
 // =====================================================================
-const STAGE_ORDER = ['poll', 'checkout', 'prepare', 'pre-deploy', 'pull', 'build', 'up', 'restart', 'stop', 'down', 'health', 'post-deploy'];
-const STAGE_LABEL = { checkout: 'Checkout', prepare: 'Prepare', 'pre-deploy': 'Pre hook', pull: 'Pull', build: 'Build', up: 'Compose up', restart: 'Restart', stop: 'Stop', down: 'Down', health: 'Health check', 'post-deploy': 'Post hook', poll: 'Poll' };
+const STAGE_ORDER = ['poll', 'checkout', 'prepare', 'pre-deploy', 'pull', 'build', 'up', 'restart', 'stop', 'down', 'scale', 'health', 'post-deploy'];
+const STAGE_LABEL = { checkout: 'Checkout', prepare: 'Prepare', 'pre-deploy': 'Pre hook', pull: 'Pull', build: 'Build', up: 'Compose up', restart: 'Restart', stop: 'Stop', down: 'Down', scale: 'Load balancer', health: 'Health check', 'post-deploy': 'Post hook', poll: 'Poll' };
 // changesInfo describes what a git deploy changed since the previous good
 // deploy: a short chip for the stage view and a sentence for the build page.
 function changesInfo(c) {

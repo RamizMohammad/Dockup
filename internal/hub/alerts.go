@@ -600,7 +600,7 @@ func countWord(n int, w string) string {
 }
 
 var stageLabel = map[string]string{"checkout": "Checkout", "prepare": "Prepare", "pre-deploy": "Pre hook", "pull": "Pull", "build": "Build",
-	"up": "Compose up", "restart": "Restart", "stop": "Stop", "down": "Down", "health": "Health check", "post-deploy": "Post hook"}
+	"up": "Compose up", "restart": "Restart", "stop": "Stop", "down": "Down", "scale": "Load balancer", "health": "Health check", "post-deploy": "Post hook"}
 
 var triggerLabel = map[string]string{"manual": "Manual", "webhook": "Git push", "schedule": "Schedule", "scm": "New commits (git poll)"}
 
