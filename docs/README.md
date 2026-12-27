@@ -8,6 +8,7 @@
 - [Repositories with only a Dockerfile](dockerfile-projects.md): deploy without a compose file, Dockup writes one at deploy time
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
+- [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server

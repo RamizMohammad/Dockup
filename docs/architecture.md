@@ -7,6 +7,7 @@ internal/agent    remote worker
 internal/runner   git + docker compose execution (shared by hub-local and agents)
 internal/store    JSON state, SQLite build history, encrypted secrets
 internal/cron     5-field cron
+internal/gitsync  branch-to-branch sync, git archives, S3 (SigV4) and Google Drive uploads
 packaging/ scripts/ Dockerfile docker-compose*.yml
 ```
 

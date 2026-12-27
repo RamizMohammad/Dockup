@@ -14,7 +14,8 @@
 | Pull request previews | Opt-in per project: every open pull request gets its own stack, port and link, redeployed on each push and removed on close or merge ([details](previews.md)) |
 | Triggers | Manual, **webhook** (GitHub HMAC / GitLab token / `?token=`), **cron**, **SCM polling** (cron + "only if branch changed") |
 | Agents / nodes | Remote agents over one outbound connection; auto-reconnect; online status, docker version |
-| Credentials | Git tokens / SSH keys, AES-256-GCM at rest, never shown again |
+| Credentials | Git tokens / SSH keys, S3 and Google Drive keys, AES-256-GCM at rest, never shown again |
+| Repository sync | **Sync**: keep a branch of one repository in step with a branch of another (fast-forward only, or mirror), or zip a branch to S3, R2, B2, MinIO and Google Drive keeping the newest copies; on push, on a schedule or by hand ([details](sync.md)) |
 | Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit |
 | Config diff | Every deploy records its compose file and env; the build page shows what changed since the last good deploy, with secrets fingerprinted, never stored ([details](config-diff.md)) |

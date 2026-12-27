@@ -23,6 +23,7 @@ schedules. Agents dial *out* to the hub, so remote servers need no open ports.
 - **Triggers**: manual, git webhooks (GitHub, Gitea, GitLab), cron schedules and git polling
 - **GitHub App**: pick repositories in one click and deploy on every push
 - **Rollback**: redeploy any earlier successful commit
+- **Sync**: keep a branch in step with another repository, or zip it to S3 or Google Drive
 - **Agents**: deploy to any Linux host with Docker over one outbound connection
 - **Alerts**: Telegram, Discord, Slack, email or any JSON webhook
 - **Team access**: local accounts or SSO (GitHub, Google, OIDC), admin / operator / viewer roles on all or chosen projects, audit log

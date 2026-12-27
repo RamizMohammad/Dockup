@@ -1,0 +1,156 @@
+# Sync: branch to branch, and code archives to storage
+
+**Sync** (in the side panel) copies a git branch somewhere else. It runs on the hub, not on a deploy server.
+
+- **Repo to repo:** keep branch `b1` of repository 1 the same as branch `b2` of repository 2. One way: the
+  source is only read, the target is pushed to.
+- **Repo to storage:** pack a branch into a `.zip` or `.tar.gz` and upload it to S3 (or an S3-compatible
+  service: Cloudflare R2, Backblaze B2, MinIO, Wasabi, DigitalOcean Spaces…) and Google Drive, keeping the
+  newest copies.
+
+## Who can do what
+
+Syncs belong to the hub as a whole, like credentials.
+
+| Role | Sync |
+|---|---|
+| Admin | Create, edit and delete syncs, see the webhook URL, check connections |
+| Operator | Run a sync now, cancel a run |
+| Viewer | See syncs, their runs and logs |
+| Account limited to some projects or servers | Does not see Sync |
+
+## Repo to repo
+
+Pick the source repository and branch, the target repository and branch, and how each is reached:
+
+- **Public:** no credential.
+- **A saved credential:** an access token (HTTPS) or an SSH key, from **Credentials**. The target's needs
+  write access: a fine-grained GitHub token with *Contents: Read and write*, a GitLab token with
+  `write_repository`, or an SSH deploy key with write access.
+- **The GitHub App:** the installation on the repository's owner. Dockup mints a one-hour token for that one
+  repository on each run. To push, the app needs **Contents: Read and write**: apps are created read-only, so
+  open the app on GitHub, **App settings → Permissions & events → Contents: Read and write**, save, then
+  accept the new permission on the installation. Until then a run says so.
+
+The two ends can use different hosts and different credentials (for example GitHub to a self-hosted Gitea).
+
+### What a run does
+
+1. Fetches the source branch into a cache on the hub (`<data>/sync/<sync id>`, a bare repository kept between
+   runs, so later runs fetch only what is new).
+2. Looks at the target branch:
+   - **Same commit:** nothing to do.
+   - **Missing:** the branch is created.
+   - **Behind the source:** the new commits are pushed (fast-forward).
+   - **Has commits the source does not:** see below.
+
+### When the target has its own commits
+
+- **Stop and change nothing** (the default). The run fails with how many commits only the target has, and
+  nothing is pushed. Merge them into the source, or switch the sync to Mirror.
+- **Mirror: overwrite them.** The target is force-pushed to equal the source. The push uses
+  `--force-with-lease`, so a commit that lands on the target during the run is never lost unseen (the run
+  fails and the next one starts over). The replaced tip is kept in the hub's cache as
+  `refs/dockup/replaced/<time>`; the run log names it. To get those commits back, from the hub:
+
+  ```
+  git --git-dir /var/lib/dockup/sync/<sync id> push <target url> refs/dockup/replaced/<time>:refs/heads/recovered
+  ```
+
+Pushes that change `.github/workflows/` need a token with the `workflow` scope (GitHub App: *Workflows: Read and
+write*). A branch protection rule on the target can also refuse the push; the run log says which.
+
+## Repo to storage
+
+Each run fetches only the newest commit of the branch and runs `git archive`, so the archive holds the
+tracked files at that commit (no `.git` folder, nothing from `.gitignore`), all under one folder named
+`<repo>-<branch>/`. The file is named
+
+```
+<repo>-<branch>-<UTC date>-<time>-<commit>.zip
+```
+
+and uploaded to every destination. If one destination fails the others still get it, and the run is marked
+failed with which one.
+
+**Keep at each destination** (default 10, 0 keeps everything) removes the oldest archives *that Dockup itself
+uploaded for this sync*, after each upload. Nothing else in the bucket or folder is ever touched. Removing a
+destination from a sync stops tracking its archives; they stay where they are.
+
+### S3 and S3-compatible storage
+
+Add an **S3 storage** credential: the endpoint (empty for Amazon S3), the region and an access key pair. Then
+in the sync pick the bucket and, if you like, a folder in it.
+
+| Service | Endpoint | Region |
+|---|---|---|
+| Amazon S3 | empty | the bucket's region, for example `eu-central-1` |
+| Cloudflare R2 | `https://<account id>.r2.cloudflarestorage.com` | `auto` |
+| Backblaze B2 | `https://s3.<region>.backblazeb2.com` | the region in the endpoint |
+| MinIO | your server's `https://` address | `us-east-1` unless you set another |
+
+Give the key only what it needs on that bucket: put, delete and list objects. Amazon S3 is addressed as
+`<bucket>.s3.<region>.amazonaws.com`; every other endpoint path-style (`<endpoint>/<bucket>/…`). One upload
+takes up to 5 GB.
+
+### Google Drive
+
+Add a **Google Drive** credential, then in the sync paste the folder's address (or just its ID, the part after
+`/folders/`). Two ways to sign in:
+
+- **Service account** (good for a team): in Google Cloud, enable the *Google Drive API*, create a service
+  account and a JSON key, and paste the whole key file. A service account has no Drive space of its own, so
+  upload into a folder of a **shared drive** and add the service account's email to that shared drive as
+  *Content manager*.
+- **OAuth refresh token** (your own My Drive): create an OAuth client (type *Web application* or *Desktop*),
+  get a refresh token for it with the scope `https://www.googleapis.com/auth/drive` (Google's OAuth
+  Playground works: tick *Use your own OAuth credentials*), and enter the client ID, client secret and refresh
+  token. Then share nothing: the folder is yours.
+
+Old archives are moved to Drive's trash, not deleted outright.
+
+**Check** beside a destination, and **Check connections** in the sync form, reach the bucket or folder with
+the saved keys before you save.
+
+## When a sync runs
+
+- **By hand:** Run now, on the Sync page or the sync's own page.
+- **On push** to the source branch:
+  - GitHub repositories where the Dockup GitHub App is installed start it by themselves, whichever credential
+    the sync uses.
+  - Anywhere else, add the sync's webhook (shown on its page to admins) to the source repository, for push
+    events. It is signed like a project webhook: GitHub's HMAC signature, GitLab's secret token header,
+    `X-Webhook-Token`, or `?token=` in the URL. Pushes to other branches are ignored.
+- **On a schedule:** 5-field cron in the hub's time zone. A scheduled run first looks at the source branch and
+  is skipped (and not recorded) when nothing new arrived since the last run that worked.
+
+A push that arrives while the sync is running starts one more run after it. Two syncs run at a time across the
+hub; others wait. A run stops after an hour. A sync that is turned off runs only by hand. While a moved hub is
+paused, pushes and schedules do not start syncs.
+
+## History and logs
+
+Each sync keeps its newest 40 runs, with the commit, what happened (fast-forwarded, force-pushed, archived…),
+how long it took and the log. Logs are in the hub's `logs/` folder beside build logs and are deleted with
+the run or the sync. Tokens and keys are masked in every log line, also in their base64 form, and never put in
+a repository URL (a URL with a token in it is refused: save the token as a credential).
+
+## API
+
+| Method and path | Role | |
+|---|---|---|
+| `GET /api/syncs` | viewer | all syncs, each with its last run |
+| `GET /api/syncs/{id}` | viewer | one sync with its runs and kept archives |
+| `GET /api/syncs/{id}/runs/{run}/log` | viewer | a run's log, as text |
+| `POST /api/syncs` / `PUT /api/syncs/{id}` | admin | create or change a sync (the body is what the form sends) |
+| `DELETE /api/syncs/{id}` | admin | delete a sync, its history and its cache |
+| `POST /api/syncs/{id}/run` | operator | run now |
+| `POST /api/syncs/{id}/cancel` | operator | stop the running run |
+| `POST /api/syncs/check` | admin | reach both ends of an unsaved sync |
+| `POST /hooks/sync/{id}` | webhook secret | start a run from a push |
+
+## Backups
+
+Syncs are part of `state.json`, so they are in every backup and move with the hub. The cache of fetched
+commits (`<data>/sync/`) is not backed up: the first run after a restore fetches the branches again. Mirror's
+kept `refs/dockup/replaced/` refs live in that cache, so they do not survive a move.
