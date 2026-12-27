@@ -157,7 +157,9 @@ func (h *Hub) authenticate(r *http.Request) *principal {
 				}
 				for _, u := range s.Users {
 					if u.ID == t.UserID {
-						out = &principal{user: *u}
+						cp := *u
+						cp.Expand(s.Projects) // server roles become roles on its projects
+						out = &principal{user: cp}
 						t.Used = now // volatile: persisted with the next real change
 					}
 				}
@@ -188,7 +190,9 @@ func (h *Hub) authenticate(r *http.Request) *principal {
 					if !h.sessionEnd(se, u).After(now) {
 						continue // idle for longer than the role allows
 					}
-					out = &principal{user: *u, sessionID: se.ID, viaCookie: true}
+					cp := *u
+					cp.Expand(s.Projects)
+					out = &principal{user: cp, sessionID: se.ID, viaCookie: true}
 					se.Seen = now
 				}
 			}
@@ -222,12 +226,15 @@ func sameOrigin(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func publicUser(u *store.User) map[string]any {
-	access := u.Access
+	access, servers := u.Access, u.Servers
 	if access == nil {
 		access = []store.ProjectRole{}
 	}
+	if servers == nil {
+		servers = []store.ServerRole{}
+	}
 	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar,
-		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys), "limited": u.Limited, "access": access}
+		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys), "limited": u.Limited, "access": access, "servers": servers}
 }
 
 // ---------- first-run setup ----------

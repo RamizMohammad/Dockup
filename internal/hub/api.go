@@ -230,7 +230,7 @@ func (h *Hub) serverViews(u *store.User) []serverView {
 	h.db.View(func(s *store.State) {
 		for _, sv := range s.Servers {
 			if vis != nil {
-				mine := false
+				mine := u.ServerRoleOn(sv.ID) != ""
 				for _, p := range s.Projects {
 					mine = mine || (p.ServerID == sv.ID && vis[p.ID])
 				}
@@ -578,6 +578,7 @@ func (h *Hub) deleteServer(w http.ResponseWriter, r *http.Request, u *store.User
 				}
 			}
 			s.Servers = out
+			dropServerAccess(s, id)
 		}
 	})
 	if err != nil {
@@ -1598,6 +1599,7 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		Methods                                      []string
 		Limited                                      bool
 		Access                                       []store.ProjectRole
+		Servers                                      []store.ServerRole
 	}
 	if readJSON(r, &b) != nil || roleRank[b.Role] == 0 {
 		fail(w, 400, "role must be admin, operator or viewer")
@@ -1674,7 +1676,7 @@ func (h *Hub) createUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 			}
 		}
 		if nu.Limited {
-			if nu.Access, err = cleanAccess(s, b.Access); err != nil {
+			if nu.Access, nu.Servers, err = cleanLimited(s, b.Access, b.Servers); err != nil {
 				return
 			}
 		}
@@ -1701,6 +1703,7 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		// Limited nil leaves them as they are
 		Limited *bool
 		Access  []store.ProjectRole
+		Servers []store.ServerRole
 	}
 	if readJSON(r, &b) != nil || (b.Role != "" && roleRank[b.Role] == 0) {
 		fail(w, 400, "bad request")
@@ -1758,18 +1761,18 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 		}
 		if b.Limited != nil {
 			if *b.Limited {
-				acc, aerr := cleanAccess(s, b.Access)
+				acc, srv, aerr := cleanLimited(s, b.Access, b.Servers)
 				if aerr != nil {
 					err = aerr
 					return
 				}
-				c.Limited, c.Access, c.Role = true, acc, "viewer"
+				c.Limited, c.Access, c.Servers, c.Role = true, acc, srv, "viewer"
 			} else {
 				if b.Role == "" && c.Limited {
 					err = errors.New("choose the role this person has on all projects")
 					return
 				}
-				c.Limited, c.Access = false, nil
+				c.Limited, c.Access, c.Servers = false, nil, nil
 			}
 			if c.Limited {
 				what = append(what, "projects"+accessNote(&c))
@@ -1778,6 +1781,7 @@ func (h *Hub) updateUser(w http.ResponseWriter, r *http.Request, u *store.User) 
 			}
 		}
 		c.Access = append([]store.ProjectRole(nil), c.Access...)
+		c.Servers = append([]store.ServerRole(nil), c.Servers...)
 		if b.Role != "" && b.Role != c.Role && !c.Limited {
 			c.Role = b.Role
 			what = append(what, "role "+b.Role)

@@ -149,6 +149,9 @@ type limitedReach struct {
 func reachOf(s *store.State, u *store.User) limitedReach {
 	lr := limitedReach{servers: map[string]bool{}, creds: map[string]bool{}, installs: map[int64]bool{}}
 	vis := visible(u)
+	for _, g := range u.Servers {
+		lr.servers[g.Server] = true
+	}
 	for _, p := range s.Projects {
 		if !sees(vis, p.ID) {
 			continue
@@ -217,10 +220,70 @@ func cleanAccess(s *store.State, in []store.ProjectRole) ([]store.ProjectRole, e
 		seen[a.Project] = true
 		out = append(out, store.ProjectRole{Project: a.Project, Role: a.Role})
 	}
-	if len(out) == 0 {
-		return nil, errors.New("choose at least one project, or give access to all projects")
+	return out, nil
+}
+
+// cleanServers checks the server list of a limited account the same way.
+func cleanServers(s *store.State, in []store.ServerRole) ([]store.ServerRole, error) {
+	out := []store.ServerRole{}
+	seen := map[string]bool{}
+	for _, g := range in {
+		if roleRank[g.Role] == 0 {
+			return nil, errors.New("each server needs a role: admin, operator or viewer")
+		}
+		found := false
+		for _, sv := range s.Servers {
+			found = found || sv.ID == g.Server
+		}
+		if !found {
+			return nil, errors.New("a chosen server no longer exists")
+		}
+		if seen[g.Server] {
+			continue
+		}
+		seen[g.Server] = true
+		out = append(out, store.ServerRole{Server: g.Server, Role: g.Role})
 	}
 	return out, nil
+}
+
+// cleanLimited checks both lists of a limited account: at least one server
+// or project between them.
+func cleanLimited(s *store.State, acc []store.ProjectRole, srv []store.ServerRole) ([]store.ProjectRole, []store.ServerRole, error) {
+	a, err := cleanAccess(s, acc)
+	if err != nil {
+		return nil, nil, err
+	}
+	g, err := cleanServers(s, srv)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(a) == 0 && len(g) == 0 {
+		return nil, nil, errors.New("choose at least one server or project, or give access to all projects")
+	}
+	if len(a) == 0 {
+		a = nil
+	}
+	if len(g) == 0 {
+		g = nil
+	}
+	return a, g, nil
+}
+
+// dropServerAccess removes server id from every limited account.
+func dropServerAccess(s *store.State, id string) {
+	for _, u := range s.Users {
+		out := u.Servers[:0]
+		for _, g := range u.Servers {
+			if g.Server != id {
+				out = append(out, g)
+			}
+		}
+		u.Servers = out
+		if len(u.Servers) == 0 {
+			u.Servers = nil
+		}
+	}
 }
 
 // dropAccess removes project pid from every limited account.
@@ -245,9 +308,12 @@ func accessNote(u *store.User) string {
 	if !u.Limited {
 		return ""
 	}
-	parts := make([]string, len(u.Access))
-	for i, a := range u.Access {
-		parts[i] = fmt.Sprintf("%s:%s", a.Project, a.Role)
+	parts := make([]string, 0, len(u.Access)+len(u.Servers))
+	for _, g := range u.Servers {
+		parts = append(parts, fmt.Sprintf("server %s:%s", g.Server, g.Role))
+	}
+	for _, a := range u.Access {
+		parts = append(parts, fmt.Sprintf("%s:%s", a.Project, a.Role))
 	}
 	return " limited to " + strings.Join(parts, ",")
 }

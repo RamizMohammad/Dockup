@@ -50,6 +50,66 @@ type User struct {
 	// with Role. A limited account's Role is kept at viewer and not used.
 	Limited bool          `json:"limited,omitempty"`
 	Access  []ProjectRole `json:"access,omitempty"`
+	// Servers gives a limited account a role on every project of a server,
+	// including projects added there later. Where a server role and a
+	// project role both apply, the higher one counts.
+	Servers []ServerRole `json:"servers,omitempty"`
+}
+
+// ServerRole is one server a limited account may use, and its role on every
+// project there.
+type ServerRole struct {
+	Server string `json:"server"`
+	Role   string `json:"role"` // admin | operator | viewer
+}
+
+// Expand folds the server roles of a limited account into Access, using the
+// projects as they are now, so a check on a project needs only Access. Call
+// it on a copy of the stored account: it replaces Access with a new slice.
+func (u *User) Expand(ps []*Project) {
+	if !u.Limited || len(u.Servers) == 0 {
+		return
+	}
+	srv := map[string]string{}
+	for _, g := range u.Servers {
+		srv[g.Server] = g.Role
+	}
+	role := map[string]string{}
+	var order []string
+	for _, a := range u.Access {
+		if _, ok := role[a.Project]; !ok {
+			order = append(order, a.Project)
+		}
+		role[a.Project] = a.Role
+	}
+	for _, p := range ps {
+		r, ok := srv[p.ServerID]
+		if !ok {
+			continue
+		}
+		cur, had := role[p.ID]
+		if !had {
+			order = append(order, p.ID)
+		}
+		if roleRank[r] > roleRank[cur] {
+			role[p.ID] = r
+		}
+	}
+	out := make([]ProjectRole, 0, len(order))
+	for _, id := range order {
+		out = append(out, ProjectRole{Project: id, Role: role[id]})
+	}
+	u.Access = out
+}
+
+// ServerRoleOn is the role a limited account was given on server id ("" none).
+func (u *User) ServerRoleOn(id string) string {
+	for _, g := range u.Servers {
+		if g.Server == id {
+			return g.Role
+		}
+	}
+	return ""
 }
 
 // ProjectRole is one project a limited account may use, and its role there.
@@ -92,6 +152,11 @@ func (u *User) TopRole() string {
 	for _, a := range u.Access {
 		if roleRank[a.Role] > roleRank[top] {
 			top = a.Role
+		}
+	}
+	for _, g := range u.Servers {
+		if roleRank[g.Role] > roleRank[top] {
+			top = g.Role
 		}
 	}
 	return top
