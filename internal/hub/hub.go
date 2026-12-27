@@ -119,6 +119,7 @@ func New(cfg Config) (*Hub, error) {
 	}
 	os.MkdirAll(cfg.DataDir+"/work", 0o750)
 	h.bootstrap()
+	h.syncBoot()
 	h.checkMoved()
 	h.resetMFA()
 	h.initSetupCode()
@@ -174,6 +175,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	go h.approvalLoop(ctx)
 	go h.previewLoop(ctx)
 	go h.janitor(ctx)
+	go h.syncLoop(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- h.httpSrv.ListenAndServe() }()
 	log.Printf("dockup %s listening on %s (data: %s)", h.cfg.Version, h.cfg.Addr, h.cfg.DataDir)

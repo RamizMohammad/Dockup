@@ -1216,6 +1216,7 @@ const NAV = [
       { href: '#/builds?status=failed', label: 'Failed', dot: 'bad' }] },
   { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers), ok: true,
     subs: () => [{ href: '#/servers', label: 'All servers', icon: 'list' }].concat(can('admin') ? [{ href: '#/servers?add=1', label: 'Add server', icon: 'plus' }] : []) },
+  { id: 'sync', href: '#/sync', icon: 'refresh', label: 'Sync', hide: () => !!(boot.user && boot.user.limited) },
   { h: 'Administration', role: 'admin' },
   { id: 'credentials', href: '#/credentials', icon: 'key', label: 'Credentials', role: 'admin' },
   { id: 'users', href: '#/users', icon: 'users', label: 'Users & Roles', role: 'admin' },
@@ -1453,7 +1454,7 @@ function syncNav(active) {
   const top = [], lists = [];
   let list = null;
   for (const n of NAV) {
-    if (n.role && !can(n.role)) continue;
+    if ((n.role && !can(n.role)) || (n.hide && n.hide())) continue;
     if (n.h) {
       list = [];
       top.push(get('h:' + n.h, () => h('div', { class: 'nav-h' }, n.h)));
@@ -1575,6 +1576,7 @@ function openPalette() {
   const all = () => {
     const out = [];
     const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Activity', '#/activity', 'activity'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh']);
     if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit Log', '#/audit', 'list']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
@@ -4418,10 +4420,59 @@ const CRED_KINDS = {
   discord: { t: 'Discord', ic: 'chat', d: 'One or more channel webhooks.' },
   slack: { t: 'Slack', ic: 'hash', d: 'Incoming webhooks or a bot token.' },
   email: { t: 'Email', ic: 'mail', d: 'An app password or your own SMTP host.' },
+  s3: { t: 'S3 storage', ic: 'box', d: 'Amazon S3 or an S3-compatible service (R2, B2, MinIO…), for code archives from Sync.' },
+  gdrive: { t: 'Google Drive', ic: 'google', d: 'A service account or an OAuth refresh token, for code archives from Sync.' },
 };
 const isNotify = (k) => !!ALERT_KINDS[k];
+const isStorage = (k) => k === 's3' || k === 'gdrive';
 const credIc = (k, big) => isNotify(k) ? h('span', { class: 'al-ic k-' + k + (big ? ' big' : '') }, icon(CRED_KINDS[k].ic))
-  : h('span', { class: 'cr-ic ' + (k === 'ssh-key' ? 'ssh' : 'tok') }, icon(k === 'ssh-key' ? 'lock' : 'key'));
+  : isStorage(k) ? h('span', { class: 'cr-ic st' }, icon(CRED_KINDS[k].ic))
+    : h('span', { class: 'cr-ic ' + (k === 'ssh-key' ? 'ssh' : 'tok') }, icon(k === 'ssh-key' ? 'lock' : 'key'));
+// storageDraft is the form of an s3 or gdrive credential. Saved keys stay on
+// the hub: keys null keeps them.
+function storageDraft(kind, cur) {
+  const st = (cur && cur.storage) || {};
+  return { id: cur ? cur.id : '', kind, hint: cur ? cur.hint : '', endpoint: st.endpoint || '', region: st.region || '', mode: st.mode === 'oauth' ? 'oauth' : 'service',
+    keys: cur ? null : { accessKey: '', secretKey: '', serviceJson: '', clientId: '', clientSecret: '', refreshToken: '' } };
+}
+const storagePayload = (name, d) => {
+  let keys = d.keys;
+  if (keys && d.kind === 'gdrive') keys = d.mode === 'oauth' ? { clientId: keys.clientId, clientSecret: keys.clientSecret, refreshToken: keys.refreshToken } : { serviceJson: keys.serviceJson };
+  if (keys && d.kind === 's3') keys = { accessKey: keys.accessKey, secretKey: keys.secretKey };
+  return { id: d.id, name, kind: d.kind, storage: { endpoint: d.endpoint, region: d.region, keys } };
+};
+function storageForm(d) {
+  const box = h('div', { class: 'stack' });
+  const txt = (obj, k, ph, mono) => h('input', { class: 'inp' + (mono === false ? '' : ' mono'), value: obj[k] || '', placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value.trim(); } });
+  const draw = () => {
+    clear(box);
+    if (d.kind === 's3') {
+      box.append(h('div', { class: 'fgrid' },
+        nfL('Endpoint', txt(d, 'endpoint', 'empty for Amazon S3'), 'R2: https://<account id>.r2.cloudflarestorage.com · B2: https://s3.<region>.backblazeb2.com · MinIO: your server’s https address.'),
+        nfL('Region', txt(d, 'region', 'us-east-1'), 'The bucket’s region. Cloudflare R2: auto.'),
+        nfD(nfReq('Keys'), nfKeys(d, (k) => h('div', { class: 'fgrid' },
+          nfL('Access key ID', txt(k, 'accessKey', 'AKIA…')),
+          nfL('Secret access key', nfSecret(k, 'secretKey', '••••••••')))),
+        'Give the key only what it needs: put, delete and list on the bucket Sync uploads to.', 'full')));
+      return;
+    }
+    const mode = h('div', { class: 'seg' },
+      h('button', { type: 'button', class: d.mode === 'service' ? 'on' : '', onclick: () => { d.mode = 'service'; draw(); } }, icon('key'), 'Service account'),
+      h('button', { type: 'button', class: d.mode === 'oauth' ? 'on' : '', onclick: () => { d.mode = 'oauth'; draw(); } }, icon('user'), 'OAuth refresh token'));
+    box.append(nfD('Sign in with', mode, d.mode === 'service'
+      ? 'A service account has no Drive space of its own: upload into a shared drive folder, and add the service account’s email to it as Content manager.'
+      : 'Uploads into your own Drive. Make the refresh token with the drive scope, for example with Google’s OAuth Playground and your own OAuth client.'),
+    nfD(nfReq('Keys'), nfKeys(d, (k) => d.mode === 'service'
+      ? h('textarea', { class: 'inp mono', rows: '6', spellcheck: 'false', placeholder: '{ "type": "service_account", "client_email": "…", "private_key": "…" }', oninput: (e) => { k.serviceJson = e.target.value; } }, k.serviceJson || '')
+      : h('div', { class: 'fgrid' },
+        nfL('Client ID', txt(k, 'clientId', '1234-abc.apps.googleusercontent.com')),
+        nfL('Client secret', nfSecret(k, 'clientSecret', 'GOCSPX-…')),
+        nfL('Refresh token', nfSecret(k, 'refreshToken', '1//0g…'), null, 'full'))),
+    d.mode === 'service' ? 'Paste the whole JSON key file from Google Cloud → IAM → Service accounts → Keys.' : ''));
+  };
+  draw();
+  return box;
+}
 // credSummary says where a notification credential sends.
 function credSummary(c) {
   const n = c.notify || {}, many = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
@@ -4541,12 +4592,12 @@ function credModal(o) {
   const cur = o.cur || null;
   let kind = cur ? cur.kind : (o.kind || 'git-token');
   const drafts = {};
-  const draft = (k) => drafts[k] || (drafts[k] = notifyDraft(k, cur && cur.kind === k ? cur : null));
+  const draft = (k) => drafts[k] || (drafts[k] = isStorage(k) ? storageDraft(k, cur && cur.kind === k ? cur : null) : notifyDraft(k, cur && cur.kind === k ? cur : null));
   const name = h('input', { class: 'inp', value: cur ? cur.name : '', maxlength: '60', autocomplete: 'off' });
   const secret = h('textarea', { class: 'inp mono', rows: '5', spellcheck: 'false', autocomplete: 'off' });
   const seg = cur || o.fixed ? null : h('div', { class: 'seg cr-kinds' });
   const form = h('div', { class: 'stack' });
-  const payload = () => isNotify(kind) ? notifyPayload(name.value.trim(), draft(kind)) : { name: name.value.trim(), kind, secret: secret.value };
+  const payload = () => isNotify(kind) ? notifyPayload(name.value.trim(), draft(kind)) : isStorage(kind) ? storagePayload(name.value.trim(), draft(kind)) : { name: name.value.trim(), kind, secret: secret.value };
   const testRow = () => {
     const st = h('span', { class: 'al-status' });
     const b = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
@@ -4560,13 +4611,14 @@ function credModal(o) {
   };
   const draw = () => {
     if (seg) clear(seg).append(Object.entries(CRED_KINDS).map(([k, K]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { kind = k; draw(); } }, icon(K.ic), K.t)));
-    name.placeholder = { 'git-token': 'github-deploy-token', 'ssh-key': 'github-deploy-key', telegram: 'Ops Telegram bot', discord: 'Team Discord', slack: 'Deploys on Slack', email: 'Team email' }[kind];
+    name.placeholder = { 'git-token': 'github-deploy-token', 'ssh-key': 'github-deploy-key', telegram: 'Ops Telegram bot', discord: 'Team Discord', slack: 'Deploys on Slack', email: 'Team email', s3: 'Backups bucket', gdrive: 'Team Drive' }[kind];
     clear(form);
     if (isNotify(kind)) { form.append(notifyForm(draft(kind)), testRow()); return; }
+    if (isStorage(kind)) { form.append(storageForm(draft(kind)), h('div', { class: 'hint' }, 'Check it against a bucket or folder from the sync it is used in (Check connections).')); return; }
     secret.placeholder = cur ? 'Leave empty to keep the saved secret' : kind === 'ssh-key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…' : 'ghp_… / glpat-…';
     form.append(nfL(cur ? 'New secret' : nfReq('Secret'), secret), h('div', { class: 'hint' }, kind === 'ssh-key'
       ? 'Use a read-only deploy key. Host keys are trusted on first use (accept-new).'
-      : 'Sent as HTTP basic auth to the repository host only. Use a read-only, fine-grained token.'));
+      : 'Sent as HTTP basic auth to the repository host only. Use a read-only, fine-grained token (a sync target needs write access).'));
   };
   draw();
   const K0 = CRED_KINDS[kind];
@@ -4630,7 +4682,7 @@ async function pageCredentials() {
   const add = (kind) => credModal({ kind });
   const used = (c) => (c.projects || []).length > 0;
   const idle = (c) => used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5;
-  const gitN = list.filter((c) => !isNotify(c.kind)).length, alertN = list.length - gitN, unused = list.filter((c) => !used(c)).length, stale = list.filter(idle).length;
+  const stN = list.filter((c) => isStorage(c.kind)).length, gitN = list.filter((c) => !isNotify(c.kind) && !isStorage(c.kind)).length, alertN = list.length - gitN - stN, unused = list.filter((c) => !used(c)).length, stale = list.filter(idle).length;
   main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Credentials', { sub: 'Encrypted secrets for private repositories and for build alerts. Never shown again after saving.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: () => add() }, icon('plus'), 'Add credential')] }));
   if (!list.length) {
@@ -4640,12 +4692,12 @@ async function pageCredentials() {
     return;
   }
   main.append(h('div', { class: 'grid g4' },
-    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' }),
+    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') }),
     kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
     kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
     kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
-  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['unused', 'Unused', 'alert', unused]];
+  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['unused', 'Unused', 'alert', unused]];
   const test = async (c, btn) => {
     btn.disabled = true;
     try { await api('POST', '/api/credentials/test', { id: c.id, name: c.name, kind: c.kind, notify: c.notify, keys: null }); toast('Test sent to ' + c.name); }
@@ -4656,7 +4708,10 @@ async function pageCredentials() {
     // two facts in the same place on every card, so the cards line up
     const hint = c.hint || '', cut = hint.lastIndexOf('SHA256:');
     const pre = cut > 0 ? hint.slice(0, cut).trim() : '', fpv = cut >= 0 ? hint.slice(cut) : hint;
+    const stg = c.storage || {};
     const facts = nt ? [['Sends to', credSummary(c) || 'Not set yet', false], ['Key', hint || 'Saved on the hub', true]]
+      : c.kind === 's3' ? [['Endpoint', stg.endpoint ? stg.endpoint.replace(/^https?:\/\//, '') : 'Amazon S3' + (stg.region ? ' · ' + stg.region : ''), true], ['Access key', hint || 'Saved on the hub', true]]
+      : c.kind === 'gdrive' ? [['Signs in with', stg.mode === 'oauth' ? 'OAuth refresh token' : 'Service account', false], ['Account', stg.account || hint || 'Saved on the hub', true]]
       : c.kind === 'ssh-key' ? [['Format', pre ? pre.toUpperCase() + ' private key' : 'Private key', false], ['Fingerprint', fpv || 'none', true]]
         : [['Prefix', pre || 'Custom token', true], ['Fingerprint', fpv || 'none', true]];
     const act = (ic, label, run, cls) => {
@@ -4668,15 +4723,15 @@ async function pageCredentials() {
     const shown = projs.slice(0, CR_CHIPS), more = projs.length - shown.length;
     return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
       h('div', { class: 'cr-top' }, credIc(c.kind),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : K.t + ' alerts')),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : isStorage(c.kind) ? K.t + ' for Sync' : K.t + ' alerts')),
         used(c) ? (idle(c) ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
       h('dl', { class: 'cr-fp' }, facts.map(([k, v, mono]) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', { class: mono ? 'm' : '', title: v }, v)))),
       h('div', { class: 'cr-uses' },
-        h('div', { class: 'cr-uh' }, icon('folder'), projs.length ? h('span', {}, 'Used by ', h('b', {}, String(projs.length)), projs.length === 1 ? ' project' : ' projects') : h('span', {}, 'Not used by any project')),
+        h('div', { class: 'cr-uh' }, icon('folder'), projs.length ? h('span', {}, 'Used by ', h('b', {}, String(projs.length))) : h('span', {}, 'Not used yet')),
         h('div', { class: 'cr-chips' }, projs.length ? [
           shown.map((n) => h('span', { class: 'cr-chip', title: n }, n)),
           more > 0 ? h('button', { type: 'button', class: 'cr-chip more', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'See all ' + projs.length + ' projects', onclick: (e) => credUsesPop(e.currentTarget, c) }, '+' + more + ' more') : null,
-        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : 'Pick it under a project’s Source & Compose.'))),
+        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : isStorage(c.kind) ? 'Pick it as a destination of a sync.' : 'Pick it under a project’s Source & Compose, or in a sync.'))),
       h('div', { class: 'cr-foot' },
         h('div', { class: 'cr-meta' },
           h('div', { class: 'cr-ml', title: isZero(c.used) ? '' : fmtDate(c.used) + (by ? ' · ' + by : '') }, icon(nt ? 'send' : 'history'), h('span', { class: 'cr-mt' }, last), by ? h('span', { class: 'cr-mby' }, by) : null),
@@ -4685,20 +4740,286 @@ async function pageCredentials() {
           nt ? act('send', 'Send a test', (b) => test(c, b)) : null,
           act('edit', 'Edit', () => credModal({ cur: c })),
           act('trash', 'Delete', async () => {
-            if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + projs.join(', ') + '. Switch those projects to another credential first.' : 'No project uses it.', { danger: true, ok: 'Delete' }))) return;
+            if (!(await confirmDialog('Delete ' + c.name + '?', used(c) ? 'Used by ' + projs.join(', ') + '. Switch them to another credential first.' : 'Nothing uses it.', { danger: true, ok: 'Delete' }))) return;
             try { await api('DELETE', '/api/credentials/' + c.id); toast('Credential deleted'); route(); } catch (e) { fail(e); }
           }, 'danger'))));
   };
   const draw = () => {
     clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
-    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'unused' && !used(c)));
-    clear(grid).append(rows.map(card), credFilter === 'all' || credFilter === 'git' || credFilter === 'alerts'
-      ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
-        h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : 'Git access or an alert channel')) : null);
+    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind) && !isStorage(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'storage' && isStorage(c.kind)) || (credFilter === 'unused' && !used(c)));
+    clear(grid).append(rows.map(card), credFilter !== 'unused'
+      ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : credFilter === 'storage' ? 's3' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
+        h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : credFilter === 'storage' ? 'S3 or Google Drive' : 'Git access, an alert channel or storage')) : null);
     if (!rows.length) grid.append(h('div', { class: 'faint' }, 'Nothing here.'));
   };
   draw();
   main.append(h('div', { class: 'bg-bar', style: { marginTop: '18px' } }, chips), grid);
+}
+
+// ---------- sync: keep a branch in step with another repository, or archive it to storage ----------
+// Two kinds: git (repo 1 branch b1 → repo 2 branch b2, one way) and archive
+// (the branch as a zip or tar.gz, uploaded to S3 and Google Drive). Syncs
+// run on the hub; admins set them up, operators run them.
+const SYNC_RESULT = { same: 'already in sync', created: 'branch created', 'fast-forward': 'fast-forwarded', forced: 'force-pushed', archived: 'archived' };
+const SYNC_TRIG = { manual: 'by hand', push: 'push', schedule: 'schedule', webhook: 'webhook' };
+const repoShort = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/^ssh:\/\//, '').replace(/^git@/, '').replace(/\.git$/, '');
+const destLabel = (d) => d.kind === 's3' ? 'S3 ' + d.bucket + (d.prefix ? '/' + d.prefix : '') : 'Drive folder ' + (d.folder || '').slice(0, 8) + ((d.folder || '').length > 8 ? '…' : '');
+const syncTo = (x) => x.kind === 'git' ? repoShort(x.target.repo) + ' · ' + x.target.branch : (x.dests || []).map(destLabel).join(', ');
+const syncTriggers = (x) => [x.onPush ? 'on push' : null, x.cron ? 'schedule ' + x.cron : null, 'by hand'].filter(Boolean);
+const runDur = (r) => isZero(r.started) ? null : (isZero(r.finished) ? Date.now() : new Date(r.finished).getTime()) - new Date(r.started).getTime();
+function runResult(x, r) {
+  if (r.status === 'failed' || r.status === 'cancelled') return h('span', { class: 'badc', title: r.reason || '' }, r.reason || r.status);
+  if (r.status !== 'success') return h('span', { class: 'faint' }, r.status === 'running' ? 'running…' : 'waiting…');
+  if (r.result === 'archived') {
+    const ok = (r.sent || []).filter((s) => s.ok).length;
+    return h('span', {}, (r.file || 'archive') + ' · ' + gbytes(r.size) + ' · ' + ok + '/' + (r.sent || []).length + ' uploaded');
+  }
+  const n = r.ahead ? ' · ' + countOf(r.ahead, 'commit') : '';
+  return h('span', { title: r.saved ? 'Replaced commits kept on the hub as ' + r.saved : '' }, (SYNC_RESULT[r.result] || r.result || 'done') + n + (r.dropped ? ' · ' + countOf(r.dropped, 'commit') + ' replaced' : ''));
+}
+const gbytes = (n) => !n ? '0 B' : n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : n >= 1 << 10 ? Math.round(n / 1024) + ' KB' : n + ' B';
+async function runSync(x, after) {
+  try { const r = await api('POST', '/api/syncs/' + x.id + '/run'); toast(x.name + ': run #' + r.number + ' started'); if (after) after(); } catch (e) { fail(e); }
+}
+// a run's log, refreshed while it runs
+function syncLogModal(x, r) {
+  const pre = h('pre', { class: 'code', style: { maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap' } }, 'Loading…');
+  let timer = null;
+  const load = async () => {
+    try {
+      const res = await fetch('/api/syncs/' + x.id + '/runs/' + r.id + '/log', { credentials: 'same-origin' });
+      const txt = res.ok ? await res.text() : 'The log could not be read.';
+      const lines = txt.split('\n').filter(Boolean).map((l) => { const i = l.indexOf('\t'); return i > 0 ? fmtTs(l.slice(0, i)) + '  ' + l.slice(i + 1) : l; });
+      const end = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+      pre.textContent = lines.join('\n') || 'Nothing logged yet.';
+      if (end) pre.scrollTop = pre.scrollHeight;
+      const d = await api('GET', '/api/syncs/' + x.id);
+      const now = (d.runs || []).find((y) => y.id === r.id);
+      if (now && (now.status === 'running' || now.status === 'queued')) timer = setTimeout(load, 2000);
+    } catch (e) { pre.textContent = e.message || String(e); }
+  };
+  modal({ wide: true, title: x.name + ' · run #' + r.number, sub: (SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' · ' + r.by : '') + ' · ' + fmtDate(r.queued), body: pre,
+    onclose: () => clearTimeout(timer), actions: [{ label: 'Close', run: () => true }] });
+  load();
+}
+
+async function pageSyncs() {
+  const main = shell('sync');
+  if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
+  const list = await api('GET', '/api/syncs').catch((e) => { fail(e); return []; });
+  main.append(pageHeader([{ label: 'sync' }], 'Sync', { sub: 'Keep a branch the same as a branch of another repository, or send it as a zip to S3 or Google Drive.',
+    actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: () => syncModal({}) }, icon('plus'), 'New sync')] : null }));
+  if (!list.length) {
+    main.append(h('div', { class: 'cr-empty', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
+      h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'git' }) }, h('span', { class: 'cr-ic tok' }, icon('branch')), h('b', {}, 'Repo to repo'),
+        h('span', {}, 'Keep branch b1 of one repository in step with branch b2 of another, using your saved tokens or the GitHub App.')),
+      h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'archive' }) }, h('span', { class: 'cr-ic st' }, icon('box')), h('b', {}, 'Repo to storage'),
+        h('span', {}, 'Zip a branch and upload it to S3 (or R2, B2, MinIO…) and Google Drive, keeping the newest copies.'))),
+    h('div', { class: 'hint', style: { marginTop: '12px' } }, can('admin') ? 'Runs happen on the hub: by hand, on every push to the source branch, or on a schedule.' : 'Ask an admin to set up a sync.'));
+    return;
+  }
+  const failing = list.filter((x) => x.last && x.last.status === 'failed').length, running = list.filter((x) => x.running).length;
+  main.append(h('div', { class: 'grid g4' },
+    kpi({ ic: 'refresh', label: 'Syncs', value: list.length, sub: list.filter((x) => x.kind === 'git').length + ' repo to repo · ' + list.filter((x) => x.kind === 'archive').length + ' to storage' }),
+    kpi({ tone: running ? 'ok' : null, ic: 'activity', label: 'Running', value: running, sub: running ? 'right now' : 'idle' }),
+    kpi({ tone: failing ? 'bad' : null, ic: 'alert', label: 'Last run failed', value: failing, sub: failing ? 'open them to see why' : 'none' }),
+    kpi({ ic: 'pause', label: 'Turned off', value: list.filter((x) => x.disabled).length, sub: 'run only by hand' })));
+  const rows = list.slice().sort(byName).map((x) => {
+    const r = x.last;
+    return h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
+      h('td', {}, h('a', { class: 'cell-title', href: '#/sync/' + x.id, style: { fontWeight: 600 } }, x.name), x.disabled ? h('span', { class: 'badge mute', style: { marginLeft: '6px' } }, 'off') : null),
+      h('td', {}, h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + (x.format || 'zip'))),
+      h('td', { class: 'm' }, repoShort(x.source.repo) + ' · ' + x.source.branch, h('div', { class: 'faint' }, '→ ' + syncTo(x))),
+      h('td', { class: 'nowrap' }, syncTriggers(x).map((t) => h('span', { class: 'tag', style: { marginRight: '4px' } }, t))),
+      h('td', { class: 'nowrap' }, r ? [badge(r.status), h('span', { class: 'm mute', title: fmtDate(r.queued) }, ' ' + ago(r.queued))] : h('span', { class: 'faint' }, 'never run')),
+      h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } },
+        can('operator') && !x.running ? h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, route) }, icon('play'), 'Run now') : null,
+        x.running && r ? h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('loader', 'spin'), 'Live log') : null,
+        can('admin') ? h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => { try { syncModal({ cur: await api('GET', '/api/syncs/' + x.id) }); } catch (e) { fail(e); } } }, icon('edit'), 'Edit') : null)));
+  });
+  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Kind'), h('th', {}, 'From → to'), h('th', {}, 'Runs'), h('th', {}, 'Last run'), h('th', { class: 'num' }, ''))),
+    h('tbody', {}, rows)))));
+  if (running) every(4000, async () => { const nl = await api('GET', '/api/syncs').catch(() => null); if (nl && nl.filter((x) => x.running).length !== running) route(); });
+}
+
+async function pageSync(id) {
+  const main = shell('sync');
+  if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
+  const x = await api('GET', '/api/syncs/' + id);
+  const r0 = (x.runs || [])[0];
+  const live = r0 && (r0.status === 'running' || r0.status === 'queued');
+  const actions = [];
+  if (can('operator')) actions.push(live
+    ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); route(); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel run')
+    : h('button', { class: 'btn primary', type: 'button', onclick: () => runSync(x, route) }, icon('play'), 'Run now'));
+  if (can('admin')) {
+    actions.push(h('button', { class: 'btn', type: 'button', onclick: () => syncModal({ cur: x }) }, icon('edit'), 'Edit'));
+    actions.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+      const what = x.kind === 'archive' ? ' Archives already uploaded stay where they are.' : ' Neither repository is changed.';
+      if (!(await confirmDialog('Delete ' + x.name + '?', 'Its run history goes too.' + what, { danger: true, ok: 'Delete' }))) return;
+      try { await api('DELETE', '/api/syncs/' + x.id); toast('Sync deleted'); go('#/sync'); } catch (e) { fail(e); }
+    } }, icon('trash'), 'Delete'));
+  }
+  main.append(pageHeader([{ label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
+    badge: [h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + x.format), x.disabled ? h('span', { class: 'badge mute' }, 'off: runs only by hand') : null],
+    sub: x.kind === 'git' ? (x.force ? 'Mirror: the target branch is made the same as the source, overwriting commits only the target has.' : 'Fast-forward only: commits only the target has stop the sync, so nothing is lost.')
+      : 'Each run zips the newest commit of the branch and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'),
+    actions }));
+  const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
+  const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
+  const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
+  const endCard = (title, ic, rows) => h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon(ic), title)), h('div', { class: 'card-b' }, h('dl', { class: 'cr-fp' }, rows)));
+  const src = endCard('Source', 'git', [row('Repository', h('span', { class: 'm' }, x.source.repo)), row('Branch', h('span', { class: 'm' }, x.source.branch)), row('Access', access(x.source)),
+    row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
+  const dst = x.kind === 'git'
+    ? endCard('Target', 'branch', [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Branch', h('span', { class: 'm' }, x.target.branch)), row('Access', access(x.target)),
+      row('Mode', x.force ? 'Mirror (force push)' : 'Fast-forward only')])
+    : endCard('Destinations', 'box', (x.dests || []).map((d) => row(d.kind === 's3' ? 'S3' : 'Google Drive', h('span', {}, h('span', { class: 'm' }, d.kind === 's3' ? d.bucket + (d.prefix ? '/' + d.prefix : '') : d.folder), h('span', { class: 'faint' }, ' · ' + cred(d.credentialId))))));
+  const trig = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs')),
+    h('div', { class: 'card-b stack' }, h('dl', { class: 'cr-fp' },
+      row('On push', x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'yes: GitHub App push events, or the webhook below' : 'yes: add the webhook below to the source repository') : 'no'),
+      row('Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'none'), row('By hand', 'Run now, for operators and admins')),
+    x.webhookUrl && x.onPush ? h('label', { class: 'f' }, 'Webhook for the source repository', h('div', { class: 'code-box' }, h('code', {}, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
+      h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. The token in it is the secret; regenerate it under Edit.')) : null));
+  main.append(h('div', { class: 'grid g3', style: { alignItems: 'start' } }, src, dst, trig));
+  const runs = x.runs || [];
+  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
+    runs.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Run'), h('th', {}, 'Status'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Result'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
+      h('tbody', {}, runs.map((r) => h('tr', {},
+        h('td', { class: 'm ' + stc(r.status), style: { fontWeight: 600 } }, '#' + r.number),
+        h('td', {}, badge(r.status)),
+        h('td', { class: 'nowrap' }, h('span', { class: 'm' }, SYNC_TRIG[r.trigger] || r.trigger), r.by ? h('span', { class: 'faint' }, ' · ' + r.by) : null),
+        h('td', { class: 'm', title: r.subject || '' }, r.commit ? short(r.commit) : h('span', { class: 'faint' }, '–'), r.subject ? h('span', { class: 'faint ellip', style: { maxWidth: '220px', display: 'inline-block', verticalAlign: 'bottom', marginLeft: '6px' } }, r.subject) : null),
+        h('td', {}, runResult(x, r)),
+        h('td', { class: 'm nowrap' }, runDur(r) === null ? '–' : dur(runDur(r))),
+        h('td', { class: 'm mute nowrap', title: fmtDate(r.queued) }, ago(r.queued)),
+        h('td', { class: 'num' }, h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log')))))))
+      : h('div', { class: 'card-b' }, emptyState('history', 'No runs yet', can('operator') ? 'Press Run now to run it the first time.' : 'It has not run yet.'))));
+  if (x.kind === 'archive') {
+    const ups = (x.uploads || []).slice().reverse();
+    const dn = (id) => { const d = (x.dests || []).find((y) => y.id === id); return d ? destLabel(d) : 'a removed destination'; };
+    main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('download'), 'Archives kept'),
+      h('span', { class: 'sub' }, x.keep ? 'the newest ' + x.keep + ' per destination; older ones Dockup uploaded are removed' : 'every archive is kept')),
+    ups.length ? h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Where'), h('th', {}, 'Size'), h('th', {}, 'Run'), h('th', {}, 'Uploaded'))),
+      h('tbody', {}, ups.map((u) => h('tr', {}, h('td', { class: 'm' }, u.name), h('td', {}, dn(u.dest)), h('td', { class: 'm' }, gbytes(u.size)), h('td', { class: 'm' }, '#' + u.run),
+        h('td', { class: 'm mute', title: fmtDate(u.time) }, ago(u.time)))))))
+      : h('div', { class: 'card-b faint' }, 'Nothing uploaded yet.')));
+  }
+  if (live) every(3000, async () => { const d = await api('GET', '/api/syncs/' + id).catch(() => null); const n0 = d && (d.runs || [])[0]; if (!n0 || n0.status !== r0.status || n0.id !== r0.id) route(); });
+}
+
+// syncModal creates or edits a sync. o: { cur, kind }
+async function syncModal(o) {
+  const cur = o.cur || null;
+  const [creds, gh] = await Promise.all([api('GET', '/api/credentials').catch(() => []), api('GET', '/api/github').catch(() => ({ installations: [] }))]);
+  const insts = (gh && gh.connected && gh.installations) || [];
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const f = cur ? clone({ name: cur.name, kind: cur.kind, source: cur.source, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
+    dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled })
+    : { name: '', kind: o.kind || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false };
+  let credList = creds;
+  const body = h('div', { class: 'stack' });
+  const name = h('input', { class: 'inp', value: f.name, maxlength: '60', placeholder: f.kind === 'git' ? 'Mirror app to backup org' : 'Nightly code backup', oninput: (e) => { f.name = e.target.value; } });
+  const txt = (obj, k, ph) => h('input', { class: 'inp mono', value: obj[k] || '', placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value.trim(); } });
+  const reloadCreds = async (then) => { credList = await api('GET', '/api/credentials').catch(() => credList); draw(); if (then) then(); };
+  // how a repository is reached: public, a saved token or SSH key, or the GitHub App
+  const accessSel = (r, write) => {
+    const val = r.installation ? 'gh:' + r.installation : r.credentialId ? 'cred:' + r.credentialId : '';
+    const git = credList.filter((c) => c.kind === 'git-token' || c.kind === 'ssh-key');
+    const sel = h('select', { class: 'inp', onchange: () => {
+      const v = sel.value;
+      if (v === 'new') { sel.value = val; credModal({ kind: 'git-token', onSaved: (id) => { r.credentialId = id; r.installation = 0; reloadCreds(); } }); return; }
+      r.installation = v.startsWith('gh:') ? parseInt(v.slice(3), 10) : 0;
+      r.credentialId = v.startsWith('cred:') ? v.slice(5) : '';
+    } },
+    h('option', { value: '', selected: !val }, 'Public: no credential'),
+    git.length ? h('optgroup', { label: 'Saved credentials' }, git.map((c) => h('option', { value: 'cred:' + c.id, selected: val === 'cred:' + c.id }, c.name + (c.kind === 'ssh-key' ? ' (SSH key)' : ' (token)')))) : null,
+    insts.length ? h('optgroup', { label: 'GitHub App' }, insts.map((i) => h('option', { value: 'gh:' + i.id, selected: val === 'gh:' + i.id }, 'GitHub App on ' + i.account))) : null,
+    can('admin') ? h('option', { value: 'new' }, '+ Add an access token…') : null);
+    return nfL('Access', sel, write ? 'Needs write access. A token: contents read and write. The GitHub App: Contents: Read and write in its settings on GitHub.' : 'Read access is enough.');
+  };
+  const repoFields = (r, write) => h('div', { class: 'fgrid' },
+    nfL(nfReq('Repository URL'), txt(r, 'repo', 'https://github.com/owner/repo.git'), 'https:// or git@ (with an SSH key).', 'full'),
+    nfL(nfReq('Branch'), txt(r, 'branch', 'main'), write ? 'Created if it does not exist.' : null),
+    accessSel(r, write));
+  const seg = (items, on, set) => h('div', { class: 'seg' }, items.map(([v, l, ic]) => h('button', { type: 'button', class: on === v ? 'on' : '', onclick: () => { set(v); draw(); } }, ic ? icon(ic) : null, l)));
+  const section = (title, sub, ...kids) => h('div', { class: 'stack', style: { gap: '10px' } }, h('div', {}, h('b', {}, title), sub ? h('div', { class: 'hint' }, sub) : null), ...kids);
+  const destRow = (d, i) => {
+    const mine = credList.filter((c) => c.kind === d.kind);
+    const sel = h('select', { class: 'inp', onchange: () => {
+      if (sel.value === 'new') { sel.value = d.credentialId || ''; credModal({ kind: d.kind, fixed: true, onSaved: (id) => { d.credentialId = id; reloadCreds(); } }); return; }
+      d.credentialId = sel.value;
+    } }, h('option', { value: '', selected: !d.credentialId }, mine.length ? 'Pick a credential' : 'No ' + CRED_KINDS[d.kind].t + ' credential yet'),
+    mine.map((c) => h('option', { value: c.id, selected: d.credentialId === c.id }, c.name)), can('admin') ? h('option', { value: 'new' }, '+ Add a ' + CRED_KINDS[d.kind].t + ' credential…') : null);
+    const st = h('span', { class: 'al-status' });
+    const probe = h('button', { type: 'button', class: 'btn xs', onclick: async () => {
+      probe.disabled = true; clear(st).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Checking…'));
+      const c = credList.find((y) => y.id === d.credentialId);
+      try {
+        if (!c) throw new Error('Pick a credential first');
+        await api('POST', '/api/credentials/probe', { id: c.id, name: c.name, kind: c.kind, bucket: d.bucket, folder: d.folder });
+        clear(st).append(h('span', { class: 'okc' }, icon('check'), ' Reached, and it can upload'));
+      } catch (e) { clear(st).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); } finally { probe.disabled = false; }
+    } }, icon('shield'), 'Check');
+    return h('div', { class: 'card', style: { padding: '12px' } }, h('div', { class: 'stack', style: { gap: '10px' } },
+      h('div', { class: 'flex', style: { justifyContent: 'space-between', alignItems: 'center' } },
+        seg([['s3', 'S3', 'box'], ['gdrive', 'Google Drive', 'google']], d.kind, (v) => { if (d.kind !== v) { d.kind = v; d.credentialId = ''; } }),
+        h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { f.dests.splice(i, 1); draw(); } }, icon('trash'))),
+      h('div', { class: 'fgrid' }, nfL(nfReq('Credential'), sel),
+        d.kind === 's3' ? nfL(nfReq('Bucket'), txt(d, 'bucket', 'my-code-backups')) : nfL(nfReq('Folder'), txt(d, 'folder', 'folder link or ID'), 'Open the folder in Drive and paste its address.'),
+        d.kind === 's3' ? nfL('Folder in the bucket', txt(d, 'prefix', 'dockup/app'), 'Optional. Archives go under it.') : null),
+      h('div', { class: 'cr-test' }, probe, st)));
+  };
+  const draw = () => {
+    clear(body);
+    if (!cur) body.append(nfD('What to sync', seg([['git', 'Repo to repo', 'branch'], ['archive', 'Repo to storage', 'box']], f.kind, (v) => { f.kind = v; })));
+    body.append(nfL(nfReq('Name'), name));
+    body.append(section('Source', f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.', repoFields(f.source, false)));
+    if (f.kind === 'git') {
+      body.append(section('Target', 'Repository 2 and its branch (b2). Dockup pushes the source branch here.', repoFields(f.target, true)),
+        section('When the target has commits the source does not', null,
+          seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Mirror: overwrite them', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
+          h('div', { class: 'hint' }, f.force ? 'The target branch always ends up equal to the source. Replaced commits are kept on the hub (the run log names where), but they leave the target.'
+            : 'Safe default: new source commits are fast-forwarded onto the target. If someone committed to the target directly, the run fails and tells you, and nothing is pushed.')));
+    } else {
+      if (!f.dests.length) f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' });
+      body.append(section('Archive', null, h('div', { class: 'fgrid' },
+        nfD('Format', seg([['zip', '.zip', 'file'], ['tar.gz', '.tar.gz', 'file']], f.format, (v) => { f.format = v; })),
+        nfL('Keep at each destination', h('input', { class: 'inp', type: 'number', min: '0', max: '1000', value: String(f.keep), oninput: (e) => { f.keep = Math.max(0, parseInt(e.target.value, 10) || 0); } }),
+          'The newest N archives. Older ones that Dockup uploaded are removed. 0 keeps all.'))),
+      section('Destinations', 'Each run uploads the archive to every destination.', ...f.dests.map(destRow),
+        f.dests.length < 6 ? h('div', {}, h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' }); draw(); } }, icon('plus'), 'Add destination')) : null));
+    }
+    const push = h('input', { type: 'checkbox', checked: f.onPush, onchange: (e) => { f.onPush = e.target.checked; } });
+    const off = h('input', { type: 'checkbox', checked: !f.disabled, onchange: (e) => { f.disabled = !e.target.checked; } });
+    body.append(section('When it runs', 'Operators and admins can always run it by hand.',
+      h('label', { class: 'check' }, push, h('div', {}, h('b', {}, 'On every push to the source branch'), h('span', { class: 'hint' },
+        'GitHub repositories with the GitHub App installed start it by themselves. Anywhere else, add the sync’s webhook (shown after saving) to the source repository.'))),
+      nfL('Schedule', txt(f, 'cron', '0 2 * * *  (every night at 2:00)'), 'Optional, 5-field cron in the hub’s time zone. A scheduled run is skipped when the source has no new commits.'),
+      h('label', { class: 'check' }, off, h('div', {}, h('b', {}, 'Turned on'), h('span', { class: 'hint' }, 'When off, pushes and the schedule do not start it.')))));
+    if (cur && cur.webhookUrl) {
+      const regen = h('input', { type: 'checkbox', onchange: (e) => { f.regenWebhook = e.target.checked; } });
+      body.append(h('label', { class: 'check' }, regen, h('div', {}, h('b', {}, 'Make a new webhook secret'), h('span', { class: 'hint' }, 'The old webhook stops working.'))));
+    }
+  };
+  draw();
+  const checkBox = h('div', { class: 'stack', style: { gap: '6px' } });
+  modal({ wide: true, sticky: true, title: cur ? 'Edit ' + cur.name : 'New sync', sub: 'Runs on the hub. Tokens and keys stay encrypted there and never appear in logs.',
+    body: [body, checkBox],
+    actions: [{ label: 'Cancel', run: () => true },
+      { label: 'Check connections', icon: 'shield', run: async () => {
+        clear(checkBox).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Reaching every end…'));
+        const res = await api('POST', '/api/syncs/check', f);
+        clear(checkBox).append((res.rows || []).map((rw) => h('div', { class: rw.ok ? 'okc' : 'badc' }, icon(rw.ok ? 'check' : 'x'), ' ', h('b', {}, rw.what), ': ' + (rw.note || ''))));
+        return false;
+      } },
+      { label: cur ? 'Save changes' : 'Create sync', kind: 'primary', run: async () => {
+        const res = cur ? await api('PUT', '/api/syncs/' + cur.id, f) : await api('POST', '/api/syncs', f);
+        toast(cur ? 'Sync saved' : 'Sync created');
+        go('#/sync/' + (cur ? cur.id : res.id));
+      } }] });
 }
 
 // ---------- users: grouped by role, each with the ways they may sign in ----------
@@ -6286,6 +6607,8 @@ async function route() {
     else if (a === 'builds') await pageBuilds();
     else if (a === 'servers') await pageServers();
     else if (a === 'credentials') await pageCredentials();
+    else if (a === 'sync' && b) await pageSync(b);
+    else if (a === 'sync') await pageSyncs();
     else if (a === 'users') await pageUsers();
     else if (a === 'settings') await pageSettings(); // opens the section in ?sec=
     else if (a === 'audit') await pageAudit();

@@ -55,7 +55,7 @@ type alertInput struct {
 	store.Alert
 }
 
-var kindLabel = map[string]string{"telegram": "Telegram", "discord": "Discord", "slack": "Slack", "email": "Email"}
+var kindLabel = map[string]string{"telegram": "Telegram", "discord": "Discord", "slack": "Slack", "email": "Email", "s3": "S3 storage", "gdrive": "Google Drive"}
 
 func cleanList(in []string) []string {
 	out := []string{}
@@ -404,6 +404,27 @@ type credInput struct {
 	Secret string             `json:"secret"` // git-token, ssh-key
 	Notify *store.Notify      `json:"notify"`
 	Keys   *store.AlertSecret `json:"keys"`
+	// Storage is an s3 or gdrive credential: where it connects, and new keys
+	// (nil keeps the saved ones).
+	Storage *storageInput `json:"storage"`
+}
+
+// storageInput is the form of a storage credential.
+type storageInput struct {
+	Endpoint string       `json:"endpoint"` // s3
+	Region   string       `json:"region"`   // s3
+	Keys     *storageKeys `json:"keys"`
+}
+
+// storageKeys are a storage credential's secrets: an S3 key pair, or a
+// Google Drive key (a service account JSON file, or OAuth client values).
+type storageKeys struct {
+	AccessKey    string `json:"accessKey,omitempty"`
+	SecretKey    string `json:"secretKey,omitempty"`
+	ServiceJSON  string `json:"serviceJson,omitempty"`
+	ClientID     string `json:"clientId,omitempty"`
+	ClientSecret string `json:"clientSecret,omitempty"`
+	RefreshToken string `json:"refreshToken,omitempty"`
 }
 
 // notifyCred checks a notification credential and returns it as a channel

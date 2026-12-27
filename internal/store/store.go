@@ -352,7 +352,22 @@ type Credential struct {
 	// Notify is the non-secret part of a notification credential: where
 	// it sends. Its keys (an AlertSecret as JSON) are sealed in Enc.
 	Notify *Notify `json:"notify,omitempty"`
+	// Storage is the non-secret part of a storage credential (s3, gdrive).
+	// Its keys are sealed in Enc as JSON.
+	Storage *Storage `json:"storage,omitempty"`
 }
+
+// Storage is where a storage credential connects: the endpoint and region
+// of an S3 service, and the account the keys belong to.
+type Storage struct {
+	Endpoint string `json:"endpoint,omitempty"` // s3: "" = Amazon S3
+	Region   string `json:"region,omitempty"`   // s3
+	Account  string `json:"account,omitempty"`  // s3 access key ID; gdrive service account email or OAuth client
+	Mode     string `json:"mode,omitempty"`     // gdrive: service_account | oauth
+}
+
+// StorageKinds are the credential kinds a sync can upload archives with.
+var StorageKinds = map[string]bool{"s3": true, "gdrive": true}
 
 // Notify is where a notification credential sends to.
 type Notify struct {
@@ -756,6 +771,97 @@ type Draft struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Sync copies a git branch somewhere else. Kind git keeps Target's branch
+// the same as Source's; kind archive packs Source's branch into a zip or
+// tar.gz and uploads it to every destination in Dests.
+type Sync struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Kind      string     `json:"kind"` // git | archive
+	Source    SyncRepo   `json:"source"`
+	Target    SyncRepo   `json:"target,omitempty"`  // git
+	Force     bool       `json:"force,omitempty"`   // git: overwrite commits only the target has (mirror)
+	Format    string     `json:"format,omitempty"`  // archive: zip | tar.gz
+	Dests     []SyncDest `json:"dests,omitempty"`   // archive
+	Keep      int        `json:"keep,omitempty"`    // archive: archives kept per destination, 0 = all
+	OnPush    bool       `json:"onPush,omitempty"`  // run when the source branch is pushed (GitHub App or the sync's webhook)
+	Cron      string     `json:"cron,omitempty"`    // schedule; a scheduled run only works when the source moved
+	Webhook   string     `json:"webhook,omitempty"` // secret for /hooks/sync/<id>
+	Disabled  bool       `json:"disabled,omitempty"`
+	Created   time.Time  `json:"created"`
+	CreatedBy string     `json:"createdBy,omitempty"`
+	// LastCommit is the source commit of the last run that worked.
+	LastCommit string `json:"lastCommit,omitempty"`
+	Next       int    `json:"next,omitempty"` // number of the next run
+	// Runs is the run history, newest first, capped at SyncRunsKept.
+	Runs []*SyncRun `json:"runs,omitempty"`
+	// Uploads are the archives Dockup uploaded and has not removed yet,
+	// oldest first: Keep removes the oldest of each destination.
+	Uploads []SyncUpload `json:"uploads,omitempty"`
+}
+
+// SyncRunsKept is how many runs each sync keeps.
+const SyncRunsKept = 40
+
+// SyncRepo is one end of a git sync.
+type SyncRepo struct {
+	Repo         string `json:"repo"`
+	Branch       string `json:"branch"`
+	CredentialID string `json:"credentialId,omitempty"` // git-token or ssh-key
+	Installation int64  `json:"installation,omitempty"` // GitHub App installation
+}
+
+// SyncDest is one place archives go.
+type SyncDest struct {
+	ID           string `json:"id"`
+	Kind         string `json:"kind"` // s3 | gdrive
+	CredentialID string `json:"credentialId"`
+	Bucket       string `json:"bucket,omitempty"` // s3
+	Prefix       string `json:"prefix,omitempty"` // s3: folder in the bucket
+	Folder       string `json:"folder,omitempty"` // gdrive: folder ID
+}
+
+// SyncRun is one run of a sync.
+type SyncRun struct {
+	ID       string     `json:"id"`
+	Number   int        `json:"number"`
+	Status   string     `json:"status"`  // queued | running | success | failed | cancelled
+	Trigger  string     `json:"trigger"` // manual | push | schedule | webhook
+	By       string     `json:"by,omitempty"`
+	Commit   string     `json:"commit,omitempty"`
+	Subject  string     `json:"subject,omitempty"`
+	Before   string     `json:"before,omitempty"` // git: target tip before the run
+	Result   string     `json:"result,omitempty"` // git: same | created | fast-forward | forced; archive: archived
+	Ahead    int        `json:"ahead,omitempty"`
+	Dropped  int        `json:"dropped,omitempty"`
+	Saved    string     `json:"saved,omitempty"` // forced: hub ref that keeps the replaced commits
+	File     string     `json:"file,omitempty"`  // archive name
+	Size     int64      `json:"size,omitempty"`
+	Sent     []SyncSent `json:"sent,omitempty"` // archive: each destination's outcome
+	Reason   string     `json:"reason,omitempty"`
+	Queued   time.Time  `json:"queued"`
+	Started  time.Time  `json:"started,omitempty"`
+	Finished time.Time  `json:"finished,omitempty"`
+}
+
+// SyncSent is what happened at one destination.
+type SyncSent struct {
+	Dest string `json:"dest"`
+	OK   bool   `json:"ok"`
+	Ref  string `json:"ref,omitempty"` // object key or Drive file ID
+	Err  string `json:"err,omitempty"`
+}
+
+// SyncUpload is an archive Dockup uploaded.
+type SyncUpload struct {
+	Dest string    `json:"dest"`
+	Ref  string    `json:"ref"`
+	Name string    `json:"name"`
+	Size int64     `json:"size"`
+	Run  int       `json:"run"`
+	Time time.Time `json:"time"`
+}
+
 type State struct {
 	Users       []*User       `json:"users"`
 	Sessions    []*Session    `json:"sessions"`
@@ -766,6 +872,7 @@ type State struct {
 	Sections    []*Section    `json:"sections,omitempty"`
 	Drafts      []*Draft      `json:"drafts,omitempty"`
 	Previews    []*Preview    `json:"previews,omitempty"`
+	Syncs       []*Sync       `json:"syncs,omitempty"`
 	// Builds is the live set of builds: every queued or running one and the
 	// newest finished ones of each project. The whole history is in
 	// history.db (see Store.Builds). state.json no longer holds builds or

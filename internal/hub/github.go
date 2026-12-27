@@ -219,6 +219,13 @@ func (h *Hub) validateGitHubSource(src *store.Source) error {
 
 // installationToken mints a one-hour token that can only read repo.
 func (h *Hub) installationToken(inst int64, repo string) (string, error) {
+	return h.installationTokenFor(inst, repo, false)
+}
+
+// installationTokenFor mints a one-hour token for repo alone: read only, or
+// with write access to its contents (sync targets). Write needs the app to
+// have Contents: Read and write on GitHub.
+func (h *Hub) installationTokenFor(inst int64, repo string, write bool) (string, error) {
 	a := h.ghApp()
 	if a == nil {
 		return "", errors.New("the GitHub App is not connected (System Settings)")
@@ -231,14 +238,21 @@ func (h *Hub) installationToken(inst int64, repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	contents := "read"
+	if write {
+		contents = "write"
+	}
 	var out struct {
 		Token string `json:"token"`
 	}
 	err = h.ghDo("POST", fmt.Sprintf("/app/installations/%d/access_tokens", inst), "Bearer "+jwt, map[string]any{
 		"repositories": []string{name},
-		"permissions":  map[string]string{"contents": "read", "metadata": "read"},
+		"permissions":  map[string]string{"contents": contents, "metadata": "read"},
 	}, &out)
 	if err != nil {
+		if write && strings.Contains(err.Error(), "422") {
+			return "", fmt.Errorf("the GitHub App may only read code: on GitHub open the app's settings, set Permissions > Contents to Read and write, then accept the new permission on the installation (%w)", err)
+		}
 		return "", err
 	}
 	if out.Token == "" {
@@ -647,7 +661,7 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	})
-	if on, why := h.paused(); on && len(ids) > 0 {
+	if on, why := h.paused(); on && (len(ids) > 0 || len(h.syncsFor(pl.Repo.FullName, branch)) > 0) {
 		fail(w, 503, pausedMsg(why))
 		return
 	}
@@ -657,5 +671,6 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 			queued = append(queued, b.Number)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "queued": len(queued)})
+	synced := h.pushedSyncs(pl.Repo.FullName, branch)
+	writeJSON(w, 200, map[string]any{"ok": true, "queued": len(queued), "syncs": synced})
 }

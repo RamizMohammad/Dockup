@@ -1377,6 +1377,7 @@ a.ri-main:hover { text-decoration: none; }
 .cr-ic { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--raised); color: var(--muted); }
 .cr-ic.tok { background: color-mix(in srgb, var(--c-info) 14%, var(--panel)); color: var(--c-info); }
 .cr-ic.ssh { background: color-mix(in srgb, var(--c-live) 30%, var(--panel)); color: var(--ink); }
+.cr-ic.st { background: color-mix(in srgb, var(--c-ok, #22c55e) 16%, var(--panel)); color: var(--ok-text, var(--fg-strong)); }
 .cr-fp { font-size: 12px; color: var(--muted); padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-uses { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; align-items: center; font-size: 12px; }
 .cr-uses .tag { display: inline-flex; align-items: center; gap: 5px; }

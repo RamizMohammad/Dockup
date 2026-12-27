@@ -84,6 +84,16 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
 	m.HandleFunc("DELETE /api/credentials/{id}", h.auth("admin", h.deleteCred))
 	m.HandleFunc("POST /api/credentials/test", h.auth("admin", h.testCred))
+	m.HandleFunc("POST /api/credentials/probe", h.auth("admin", h.probeStorage))
+	m.HandleFunc("GET /api/syncs", h.auth("viewer", h.listSyncs))
+	m.HandleFunc("POST /api/syncs", h.auth("admin", h.saveSync))
+	m.HandleFunc("POST /api/syncs/check", h.auth("admin", h.checkSync))
+	m.HandleFunc("GET /api/syncs/{id}", h.auth("viewer", h.getSync))
+	m.HandleFunc("PUT /api/syncs/{id}", h.auth("admin", h.saveSync))
+	m.HandleFunc("DELETE /api/syncs/{id}", h.auth("admin", h.deleteSync))
+	m.HandleFunc("POST /api/syncs/{id}/run", h.auth("operator", h.runSyncNow))
+	m.HandleFunc("POST /api/syncs/{id}/cancel", h.auth("operator", h.cancelSync))
+	m.HandleFunc("GET /api/syncs/{id}/runs/{run}/log", h.auth("viewer", h.syncLog))
 
 	m.HandleFunc("GET /api/projects", h.auth("viewer", h.listProjects))
 	m.HandleFunc("POST /api/projects", h.auth("admin", h.saveProject))
@@ -122,6 +132,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/approvals", h.auth("viewer", h.listApprovals))
 	m.HandleFunc("POST /hooks/{id}", h.webhook)
 	m.HandleFunc("POST /hooks/github", h.githubHook)
+	m.HandleFunc("POST /hooks/sync/{id}", h.syncHook)
 
 	m.HandleFunc("GET /api/github", h.authProjectAdmin(h.githubStatus))
 	m.HandleFunc("POST /api/github/manifest", h.auth("admin", h.githubManifest))
@@ -598,14 +609,14 @@ func (h *Hub) listCreds(w http.ResponseWriter, r *http.Request, u *store.User) {
 			lr := reachOf(s, u)
 			for _, c := range s.Credentials {
 				if lr.creds[c.ID] {
-					out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "hint": c.Hint, "notify": notifyView(c)})
+					out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "hint": c.Hint, "notify": notifyView(c), "storage": c.Storage})
 				}
 			}
 			return
 		}
 		for _, c := range s.Credentials {
 			out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "created": c.Created, "hint": c.Hint,
-				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "notify": notifyView(c)})
+				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "notify": notifyView(c), "storage": c.Storage})
 		}
 	})
 	writeJSON(w, 200, out)
@@ -626,7 +637,7 @@ func credUsers(s *store.State, c *store.Credential) []string {
 			used = append(used, p.Name)
 		}
 	}
-	return used
+	return append(used, syncUsers(s, c)...)
 }
 
 var gitKinds = map[string]bool{"git-token": true, "ssh-key": true, "secret-text": true}
@@ -648,6 +659,8 @@ func (h *Hub) fillCred(b credInput, c, prev *store.Credential) error {
 		raw, _ := json.Marshal(sec)
 		c.Enc, c.Hint = h.db.Seal(string(raw)), alertHint(a, sec)
 		c.Notify = &store.Notify{ChatIDs: a.ChatIDs, Channels: a.Channels, Email: a.Email}
+	case store.StorageKinds[b.Kind]:
+		return h.storageCred(b, c, prev)
 	case b.Kind == "git-token" || b.Kind == "ssh-key":
 		if b.Secret == "" && prev != nil {
 			return nil
@@ -660,7 +673,7 @@ func (h *Hub) fillCred(b credInput, c, prev *store.Credential) error {
 		}
 		c.Enc, c.Hint = h.db.Seal(b.Secret), credHint(b.Kind, b.Secret)
 	default:
-		return errors.New("kind must be git-token, ssh-key, telegram, discord, slack or email")
+		return errors.New("kind must be git-token, ssh-key, telegram, discord, slack, email, s3 or gdrive")
 	}
 	return nil
 }
@@ -738,7 +751,7 @@ func (h *Hub) updateCred(w http.ResponseWriter, r *http.Request, u *store.User) 
 			err = fmt.Errorf("a credential named %s already exists", next.Name)
 			return
 		}
-		c.Name, c.Enc, c.Hint, c.Notify = next.Name, next.Enc, next.Hint, next.Notify
+		c.Name, c.Enc, c.Hint, c.Notify, c.Storage = next.Name, next.Enc, next.Hint, next.Notify, next.Storage
 	})
 	if err != nil {
 		fail(w, 400, err.Error())
@@ -776,7 +789,7 @@ func (h *Hub) deleteCred(w http.ResponseWriter, r *http.Request, u *store.User) 
 	h.db.Update(func(s *store.State) {
 		if c := credByID(s, id); c != nil {
 			if used := credUsers(s, c); len(used) > 0 {
-				err = errors.New("credential is used by project " + strings.Join(used, ", "))
+				err = errors.New("credential is used by " + strings.Join(used, ", "))
 				return
 			}
 		}
