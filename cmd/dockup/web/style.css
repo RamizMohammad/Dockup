@@ -1432,6 +1432,8 @@ a.ri-main:hover { text-decoration: none; }
 .ua-list .um-m-l { gap: 10px; }
 .ua-list .um-m-l input { flex: none; margin: 0; }
 .ua-name { min-width: 0; }
+.ua-list .um-m.ua-via { border-style: dashed; }
+.ua-servers { max-height: 200px; }
 .ua-name b, .ua-name > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ua-list .dd-btn.ua-role { width: 128px; flex: none; }
 @media (max-width: 560px) {

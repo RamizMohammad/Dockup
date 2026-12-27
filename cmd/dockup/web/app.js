@@ -334,8 +334,9 @@ const can = (role) => !!boot.user && (boot.user.limited ? role === 'viewer' : (R
 const projectRole = (pid) => !boot.user ? '' : !boot.user.limited ? boot.user.role : ((boot.user.access || []).find((a) => a.project === pid) || {}).role || '';
 const canP = (pid, role) => (RANK[projectRole(pid)] || 0) >= (RANK[role] || 9);
 // the highest role an account holds anywhere, for its badge and idle time
-const topRole = (u) => !u.limited ? u.role : (u.access || []).reduce((t, a) => (RANK[a.role] > RANK[t] ? a.role : t), 'viewer');
-const roleLabel = (u) => u.limited ? ((u.access || []).length === 1 ? '1 project' : (u.access || []).length + ' projects') : (ROLE_NAME[u.role] || u.role);
+const topRole = (u) => !u.limited ? u.role : (u.access || []).concat(u.servers || []).reduce((t, a) => (RANK[a.role] > RANK[t] ? a.role : t), 'viewer');
+const countOf = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+const roleLabel = (u) => u.limited ? [(u.servers || []).length ? countOf(u.servers.length, 'server') : '', (u.access || []).length || !(u.servers || []).length ? countOf((u.access || []).length, 'project') : ''].filter(Boolean).join(', ') : (ROLE_NAME[u.role] || u.role);
 function onCleanup(fn) { cleanups.push(fn); }
 function every(ms, fn) {
   const id = setInterval(() => { if (!document.hidden) fn(); }, ms);
@@ -4765,42 +4766,68 @@ function resetSecurity(u) {
       return true;
     } }] });
 }
-// Project access: all projects with one role, or chosen projects with a role
-// each. st is { limited, role, access: Map(projectId -> role) }; the editor
-// changes it in place and calls changed() after each change.
-function accessEditor(st, projects, changed) {
+// Project access: all projects with one role, or chosen servers and projects
+// with a role on each. A server role covers every project on that server,
+// including ones added later; where both apply, the higher role counts.
+// st is { limited, role, access: Map(projectId -> role), servers: Map(serverId
+// -> role) }; the editor changes it in place and calls changed() after each change.
+function accessEditor(st, projects, servers, changed) {
   const body = h('div', { class: 'stack' });
   let q = '';
+  const roleSel = (cur, on, label, set) => h('select', { class: 'inp sm ua-role', disabled: !on, 'aria-label': label, onchange: (e) => { set(e.target.value); changed(); } },
+    ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: (cur || 'viewer') === r }, ROLE_NAME[r])));
+  const svName = (id) => (servers.find((s) => s.id === id) || {}).name || 'its server';
   const draw = () => {
     const opt = (lim, ic, title, sub) => h('button', { type: 'button', class: 'um-role' + (st.limited === lim ? ' on' : ''), onclick: () => { st.limited = lim; draw(); changed(); } },
       icon(ic), h('b', {}, title), h('span', {}, sub));
     const parts = [h('div', { class: 'um-roles' },
       opt(false, 'projects', 'All projects', 'One role on every project, now and later'),
-      opt(true, 'lock', 'Selected projects', 'Only the projects you pick, with a role on each'))];
+      opt(true, 'lock', 'Selected servers and projects', 'Only what you pick: whole servers, single projects, or both'))];
     if (!st.limited) {
       parts.push(h('div', { class: 'f' }, 'Role on every project', h('div', { class: 'um-roles' }, ['viewer', 'operator', 'admin'].map((r) => h('button', { type: 'button', class: 'um-role ' + r + (st.role === r ? ' on' : ''), onclick: () => { st.role = r; draw(); changed(); } },
         icon(ROLE_INFO[r][1]), h('b', {}, ROLE_INFO[r][0].replace(/s$/, '')), h('span', {}, ROLE_INFO[r][2]))))));
     } else {
-      const list = h('div', { class: 'um-methods ua-list' });
-      const fill = () => {
-        clear(list);
-        const shown = projects.filter((p) => !q || (p.name + ' ' + (p.folder || '')).toLowerCase().includes(q));
-        if (!projects.length) list.append(h('div', { class: 'hint' }, 'There are no projects yet. Add one first, or give access to all projects.'));
-        else if (!shown.length) list.append(h('div', { class: 'hint' }, 'No project matches.'));
-        shown.forEach((p) => {
-          const on = st.access.has(p.id);
-          const sel = h('select', { class: 'inp sm ua-role', disabled: !on, 'aria-label': 'Role on ' + p.name, onchange: (e) => { st.access.set(p.id, e.target.value); changed(); } },
-            ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: (st.access.get(p.id) || 'viewer') === r }, ROLE_NAME[r])));
-          list.append(h('div', { class: 'um-m' + (on ? ' on' : '') },
-            h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.access.set(p.id, sel.value || 'viewer'); else st.access.delete(p.id); fill(); changed(); } }),
-              h('span', { class: 'grow ua-name' }, h('b', { title: p.name }, p.name), h('span', {}, [p.folder, p.server].filter(Boolean).join(' · ') || (p.source && p.source.kind === 'git' ? 'git' : 'compose folder')))),
+      // servers: a role on every project there
+      const sList = h('div', { class: 'um-methods ua-list ua-servers' });
+      const fillServers = () => {
+        clear(sList);
+        if (!servers.length) sList.append(h('div', { class: 'hint' }, 'There are no servers yet.'));
+        servers.forEach((sv) => {
+          const on = st.servers.has(sv.id);
+          const sel = roleSel(st.servers.get(sv.id), on, 'Role on every project of ' + sv.name, (v) => { st.servers.set(sv.id, v); fillProjects(); });
+          const n = projects.filter((p) => p.serverId === sv.id).length;
+          sList.append(h('div', { class: 'um-m' + (on ? ' on' : '') },
+            h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.servers.set(sv.id, sel.value || 'viewer'); else st.servers.delete(sv.id); fillServers(); fillProjects(); changed(); } }),
+              h('span', { class: 'grow ua-name' }, h('b', { title: sv.name }, sv.name), h('span', {}, (n === 1 ? '1 project' : n + ' projects') + ' now, and any added later'))),
             sel));
         });
       };
-      fill();
-      parts.push(projects.length > 6 ? h('input', { class: 'inp', type: 'search', placeholder: 'Find a project', value: q, oninput: (e) => { q = e.target.value.trim().toLowerCase(); fill(); } }) : null,
-        list,
-        h('div', { class: 'hint' }, st.access.size + ' of ' + projects.length + ' projects picked. They see and act only on these projects, and never servers, users, settings, credentials or backups. A project admin can change that project\'s commands, so they can run commands on its server.'));
+      // single projects
+      const pList = h('div', { class: 'um-methods ua-list' });
+      const fillProjects = () => {
+        clear(pList);
+        const shown = projects.filter((p) => !q || (p.name + ' ' + (p.folder || '') + ' ' + (p.server || '')).toLowerCase().includes(q));
+        if (!projects.length) pList.append(h('div', { class: 'hint' }, 'There are no projects yet.'));
+        else if (!shown.length) pList.append(h('div', { class: 'hint' }, 'No project matches.'));
+        shown.forEach((p) => {
+          const on = st.access.has(p.id);
+          const via = st.servers.get(p.serverId);
+          const sel = roleSel(st.access.get(p.id), on, 'Role on ' + p.name, (v) => { st.access.set(p.id, v); fillProjects(); });
+          const where = [p.folder, p.server || svName(p.serverId)].filter(Boolean).join(' · ');
+          const note = via ? (on && RANK[st.access.get(p.id)] > RANK[via] ? ROLE_NAME[st.access.get(p.id)] + ' here, above the server\'s ' + ROLE_NAME[via].toLowerCase()
+            : ROLE_NAME[via] + ' through ' + svName(p.serverId)) : where;
+          pList.append(h('div', { class: 'um-m' + (on || via ? ' on' : '') + (via && !on ? ' ua-via' : '') },
+            h('label', { class: 'um-m-l' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.access.set(p.id, sel.value || 'viewer'); else st.access.delete(p.id); fillProjects(); changed(); } }),
+              h('span', { class: 'grow ua-name' }, h('b', { title: p.name }, p.name), h('span', { title: note }, note))),
+            sel));
+        });
+      };
+      fillServers(); fillProjects();
+      parts.push(h('div', { class: 'f' }, 'Servers', h('span', { class: 'hint' }, 'A role on every project of the server, including projects added there later.'), sList),
+        h('div', { class: 'f' }, 'Projects', h('span', { class: 'hint' }, 'A role on single projects. Where a server role also applies, the higher role counts.'),
+          projects.length > 6 ? h('input', { class: 'inp', type: 'search', placeholder: 'Find a project', value: q, oninput: (e) => { q = e.target.value.trim().toLowerCase(); fillProjects(); } }) : null,
+          pList),
+        h('div', { class: 'hint' }, 'They see and act only on these servers and projects, and never users, settings, credentials, backups or new projects. An admin of a project can change its commands, so they can run commands on its server.'));
     }
     clear(body).append(...parts);
   };
@@ -4810,36 +4837,43 @@ function accessEditor(st, projects, changed) {
 // the body the users API takes for st
 function accessBody(st) {
   if (!st.limited) return { limited: false, role: st.role };
-  if (!st.access.size) throw new Error('Pick at least one project, or give access to all projects');
-  return { limited: true, access: [...st.access].map(([project, role]) => ({ project, role })) };
+  if (!st.access.size && !st.servers.size) throw new Error('Pick at least one server or project, or give access to all projects');
+  return { limited: true, access: [...st.access].map(([project, role]) => ({ project, role })), servers: [...st.servers].map(([server, role]) => ({ server, role })) };
 }
-function editAccess(u, projects, done) {
-  const st = { limited: !!u.limited, role: u.limited ? 'viewer' : u.role, access: new Map((u.access || []).map((a) => [a.project, a.role])) };
-  modal({ title: 'Project access for ' + (u.name || u.login), sub: 'Choose which projects this person may use, and their role on each.', wide: true,
-    body: accessEditor(st, projects, () => {}),
+const accessState = (u) => ({ limited: !!(u && u.limited), role: u && !u.limited ? u.role : 'viewer',
+  access: new Map(((u && u.access) || []).map((a) => [a.project, a.role])), servers: new Map(((u && u.servers) || []).map((g) => [g.server, g.role])) });
+function editAccess(u, projects, servers, done) {
+  const st = accessState(u);
+  modal({ title: 'Access for ' + (u.name || u.login), sub: 'Choose which servers and projects this person may use, and their role on each.', wide: true,
+    body: accessEditor(st, projects, servers, () => {}),
     actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
-      await api('PUT', '/api/users/' + u.id, accessBody(st)); toast('Project access saved'); done();
+      await api('PUT', '/api/users/' + u.id, accessBody(st)); toast('Access saved'); done();
     } }] });
 }
-// chips naming a limited account's projects and roles
-function accessChips(u, byId) {
-  const list = (u.access || []).map((a) => ({ a, p: byId[a.project] })).filter((x) => x.p);
-  const more = list.length > 6 ? list.length - 6 : 0;
-  return h('div', { class: 'um-chips' }, list.length ? list.slice(0, 6).map(({ a, p }) => h('span', { class: 'um-chip ua-chip', title: ROLE_NAME[a.role] + ' on ' + p.name },
-    icon(ROLE_INFO[a.role][1]), h('span', { class: 'ua-chip-t' }, p.name), h('i', {}, a.role))) : h('span', { class: 'badc' }, 'no projects'),
-  more ? h('span', { class: 'um-chip' }, '+' + more + ' more') : null);
+// chips naming a limited account's servers, projects and roles
+function accessChips(u, byId, svById) {
+  const chips = [];
+  (u.servers || []).forEach((g) => { const sv = svById[g.server]; if (sv) chips.push(h('span', { class: 'um-chip ua-chip', title: ROLE_NAME[g.role] + ' on every project of ' + sv.name },
+    icon('server'), h('span', { class: 'ua-chip-t' }, sv.name), h('i', {}, g.role))); });
+  (u.access || []).forEach((a) => { const p = byId[a.project]; if (p) chips.push(h('span', { class: 'um-chip ua-chip', title: ROLE_NAME[a.role] + ' on ' + p.name },
+    icon(ROLE_INFO[a.role][1]), h('span', { class: 'ua-chip-t' }, p.name), h('i', {}, a.role))); });
+  const more = chips.length > 6 ? chips.length - 6 : 0;
+  return h('div', { class: 'um-chips' }, chips.length ? chips.slice(0, 6) : h('span', { class: 'badc' }, 'nothing picked'),
+    more ? h('span', { class: 'um-chip' }, '+' + more + ' more') : null);
 }
 let usersClosed = new Set();
 async function pageUsers() {
   const main = shell('users'); if (adminOnly(main)) return;
-  const [users, projects] = await Promise.all([api('GET', '/api/users').catch((e) => { fail(e); return []; }), api('GET', '/api/projects').catch(() => [])]);
+  const [users, projects, servers] = await Promise.all([api('GET', '/api/users').catch((e) => { fail(e); return []; }), api('GET', '/api/projects').catch(() => []), api('GET', '/api/servers').catch(() => [])]);
   projects.sort((a, b) => a.name.localeCompare(b.name));
+  servers.sort((a, b) => (b.local - a.local) || a.name.localeCompare(b.name));
   const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
+  const svById = Object.fromEntries(servers.map((sv) => [sv.id, sv]));
   const methods = [{ id: 'password', label: 'Password' }].concat(boot.providers.map((p) => ({ id: p.id, label: p.name })));
   const invite = () => {
     const f = { login: '', name: '', email: '', role: 'viewer', password: '' };
-    const st = { limited: false, role: 'viewer', access: new Map() };
-    const accessEl = accessEditor(st, projects, () => {});
+    const st = accessState(null);
+    const accessEl = accessEditor(st, projects, servers, () => {});
     const on = new Set([boot.providers.length ? boot.providers[0].id : 'password']);
     const body = h('div', { class: 'stack' });
     const field = (k, label, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'inp', value: f[k], oninput: (e) => { f[k] = e.target.value; } }, attrs || {})));
@@ -4879,14 +4913,14 @@ async function pageUsers() {
       h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + topRole(u) }); a.append(avatarFace(u, a)); return a; })(),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
         roleSel),
-      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Projects'), u.limited ? accessChips(u, byId) : h('div', { class: 'um-chips' }, h('span', { class: 'um-chip' }, icon('projects'), 'All projects', h('i', {}, u.role)))),
+      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Access'), u.limited ? accessChips(u, byId, svById) : h('div', { class: 'um-chips' }, h('span', { class: 'um-chip' }, icon('projects'), 'All projects', h('i', {}, u.role)))),
       h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn),
         u.totp || u.passkeys ? h('div', { class: 'um-chips' },
           u.passkeys ? h('span', { class: 'um-chip ok', title: 'Signs in with a passkey, no code needed' }, icon('key'), u.passkeys === 1 ? '1 passkey' : u.passkeys + ' passkeys') : null,
           u.totp ? h('span', { class: 'um-chip ok', title: 'Asked for an authenticator code after a password or provider sign-in' }, icon('shield'), 'Authenticator app') : null) : null),
       h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
         h('div', { class: 'flex' },
-          me ? null : h('button', { class: 'btn xs', type: 'button', onclick: () => editAccess(u, projects, route) }, icon('projects'), 'Project access'),
+          me ? null : h('button', { class: 'btn xs', type: 'button', onclick: () => editAccess(u, projects, servers, route) }, icon('projects'), 'Access'),
           h('button', { class: 'btn xs', type: 'button', onclick: () => editMethods(u, route) }, icon('shield'), 'Sign-in methods'),
           pwOn ? h('button', { class: 'btn xs ghost', type: 'button', onclick: () => {
             const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
@@ -4914,7 +4948,7 @@ async function pageUsers() {
   main.append(h('div', { class: 'bg-wrap', style: { marginTop: '18px' } },
     group('pending', 'Waiting for first sign-in', 'mail', 'They appear in their role once they sign in', pending, false),
     groups.map(([r, list]) => group(r, ROLE_INFO[r][0], ROLE_INFO[r][1], ROLE_INFO[r][2], list, false)),
-    group('limited', 'Selected projects', 'lock', 'Only the projects they were given, with a role on each', limited, false)));
+    group('limited', 'Selected servers and projects', 'lock', 'Only the servers and projects they were given, with a role on each', limited, false)));
 }
 
 async function githubCard() {
