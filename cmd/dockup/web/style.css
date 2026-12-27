@@ -2567,8 +2567,8 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
 }
 
 /* agent server tag, beside the hub tag's blue */
-.badge.agent { color: #6D28D9; background: #F5F3FF; border-color: #DDD6FE; }
-:root[data-theme="dark"] .badge.agent { color: #C4B5FD; background: #1C1736; border-color: #45367F; }
+.badge.srv-agent { color: #6D28D9; background: #F5F3FF; border-color: #DDD6FE; }
+:root[data-theme="dark"] .badge.srv-agent { color: #C4B5FD; background: #1C1736; border-color: #45367F; }
 
 /* =====================================================================
    Phone layout (860px and narrower). The side panel becomes a drawer,
