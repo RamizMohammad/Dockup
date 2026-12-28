@@ -7,6 +7,7 @@
 - [Adopting running stacks](adopting-stacks.md): bring Compose stacks already running on a server into Dockup without redeploying
 - [Repositories with only a Dockerfile](dockerfile-projects.md): deploy without a compose file, Dockup writes one at deploy time
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
+- [Deploying another branch once](branch-deploys.md): try a branch without changing the project's saved branch
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access

@@ -18,6 +18,7 @@
 | Repository sync | **Sync**: keep a branch of one repository in step with a branch of another (fast-forward only, or mirror), or zip a branch to S3, R2, B2, MinIO and Google Drive keeping the newest copies; on push, on a schedule or by hand ([details](sync.md)) |
 | Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit |
+| Test a branch | **Deploy branch**: deploy another branch of a git project once; the saved branch stays and the next push or deploy returns to it ([details](branch-deploys.md)) |
 | Config diff | Every deploy records its compose file and env; the build page shows what changed since the last good deploy, with secrets fingerprinted, never stored ([details](config-diff.md)) |
 | Failure summary | A failed build shows the failing stage, step, command, exit code and the telling log lines at the top, and in failure alerts ([details](failure-summary.md)) |
 | Cancel | Kills the whole process group, locally or on a remote agent |

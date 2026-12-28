@@ -906,6 +906,17 @@ th { font: 600 11.5px var(--font); text-transform: none; letter-spacing: 0; colo
 .sv-when { font: 12px var(--mono); color: var(--muted); display: flex; gap: 8px; }
 .sv-when b { color: var(--fg-strong); font-weight: 600; }
 .sv-chg { font-size: 11.5px; color: var(--faint); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-family: var(--mono); }
+/* one-off deploy of another branch */
+.br-tag { gap: 4px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.br-tag svg { width: 12px; height: 12px; flex: none; }
+.pc-src .br-tag { flex: none; max-width: 45%; }
+.sv-br { font: 600 10.5px var(--mono); padding: 1px 7px; border-radius: 999px; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.br-pick { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 10px; padding: 4px; margin-top: -4px; }
+.br-opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); cursor: pointer; font-size: 13px; min-width: 0; }
+.br-opt:hover { background: var(--chip); }
+.br-opt.on { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg-strong); }
+.br-opt svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.br-opt .ellip { flex: 1; min-width: 0; }
 .sv-cc { font: 600 10.5px var(--mono); padding: 1px 7px; border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
 .sv-cc.ok { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--fg-strong); }
 .sv-cc.warn { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--fg-strong); }

@@ -316,6 +316,8 @@ const stc = (s) => ({ success: 'okc', failed: 'badc', running: 'runc', queued: '
 const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request' };
 // prTag marks a build of a pull request preview.
 const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pull request preview' }, 'PR #' + b.preview) : null;
+// a one-off deploy of a branch other than the project's saved one
+const branchTag = (b) => b && b.branch ? h('span', { class: 'badge warn br-tag', title: 'One-off deploy of branch ' + b.branch + '. The project\'s saved branch was not changed.' }, icon('branch'), b.branch) : null;
 
 // =====================================================================
 //  state, roles, cleanup
@@ -1631,9 +1633,9 @@ const ACTIONS = {
   deploy: { label: 'Deploy', icon: 'rocket' }, restart: { label: 'Restart', icon: 'refresh' }, pull: { label: 'Pull images', icon: 'download' },
   stop: { label: 'Stop', icon: 'pause' }, down: { label: 'Down (remove containers)', icon: 'stop' },
 };
-async function trigger(pid, action, params, commit, cache) {
-  const b = await api('POST', '/api/projects/' + pid + '/builds', { action, params: params || undefined, commit: commit || undefined, cache: cache || undefined });
-  toast((ACTIONS[action] ? ACTIONS[action].label : action) + (cache === 'off' ? ' without cache' : cache === 'on' ? ' with cache' : '') + ' queued as #' + b.number);
+async function trigger(pid, action, params, commit, cache, branch) {
+  const b = await api('POST', '/api/projects/' + pid + '/builds', { action, params: params || undefined, commit: commit || undefined, cache: cache || undefined, branch: branch || undefined });
+  toast((ACTIONS[action] ? ACTIONS[action].label : action) + (b.branch ? ' of branch ' + b.branch : '') + (cache === 'off' ? ' without cache' : cache === 'on' ? ' with cache' : '') + ' queued as #' + b.number);
   return b;
 }
 // cache: '' follows the project's build cache setting, 'on' or 'off' picks it
@@ -1672,7 +1674,8 @@ function leftTxt(t) {
   const hr = Math.floor(ms / 36e5);
   return hr >= 48 ? Math.floor(hr / 24) + ' days left' : hr >= 1 ? hr + 'h left' : Math.max(1, Math.round(ms / 6e4)) + ' min left';
 }
-const askWhat = (b) => b.action === 'rollback' ? 'Rolls back to ' + short(b.commit) : 'Deploys ' + (b.commit ? short(b.commit) : 'the latest commit of the branch');
+const askWhat = (b) => b.action === 'rollback' ? 'Rolls back to ' + short(b.commit) + (b.branch ? ' (branch ' + b.branch + ')' : '')
+  : 'Deploys ' + (b.commit ? short(b.commit) : b.branch ? 'the latest commit of branch ' + b.branch + ' once, without changing the saved branch' : 'the latest commit of the branch');
 async function approveFlow(b, done) {
   if (!(await confirmDialog('Approve ' + (b.project || 'this deploy') + ' #' + b.number + '?',
     askWhat(b) + ' as soon as the server is free. Requested by ' + (b.by || TRIGGER[b.trigger] || b.trigger) + ' ' + ago(b.queued) + '.', { ok: 'Approve and deploy' }))) return;
@@ -1696,7 +1699,7 @@ function approvalsCard(d, done) {
   const rows = list.map((b) => h('div', { class: 'row-item' },
     h('span', { class: 'dot warn' }),
     h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number),
-      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null),
+      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null, branchTag(b)),
       h('div', { class: 'ri-s' }, (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires))),
     h('div', { class: 'row-actions' }, approveActs(b, null, done))));
   return dashCard('Waiting for approval', 'shield', list.length ? list.length + ' waiting' : 'none', list.length ? 'warn' : 'mute', rows,
@@ -1709,9 +1712,8 @@ function cacheSelect(noCache, value) {
   return h('select', { class: 'inp' }, [['on', 'With cache (faster)'], ['off', 'Without cache (from scratch)']]
     .map(([v, l]) => h('option', { value: v, selected: v === cur }, l + ((v === 'off') === !!noCache ? ' · project default' : ''))));
 }
-function paramsDialog(p, preset, cache) {
-  const inputs = {};
-  const rows = (p.params || []).map((d) => {
+function paramRows(p, preset, inputs) {
+  return (p.params || []).map((d) => {
     let el;
     const val = preset && preset[d.name] !== undefined && preset[d.name] !== '****' ? preset[d.name] : d.default;
     if (d.choices) {
@@ -1723,6 +1725,10 @@ function paramsDialog(p, preset, cache) {
     return h('label', { class: 'f' }, h('span', { class: 'flex' }, h('span', { class: 'mono' }, d.name), d.secret ? h('span', { class: 'badge mute' }, icon('lock'), 'secret') : null),
       el, d.help ? h('span', { class: 'hint' }, d.help) : null);
   });
+}
+function paramsDialog(p, preset, cache) {
+  const inputs = {};
+  const rows = paramRows(p, preset, inputs);
   const cacheEl = cacheSelect(p.noCache, cache);
   rows.push(h('label', { class: 'f' }, h('span', {}, 'Build cache'), cacheEl, h('span', { class: 'hint' }, 'Only for this deploy. Without cache runs docker compose build --no-cache first.')));
   modal({
@@ -1735,12 +1741,56 @@ function paramsDialog(p, preset, cache) {
     } }],
   });
 }
+// canBranch: a project admin may deploy another branch of a git project once
+const canBranch = (p) => !!p && ((p.source && p.source.kind === 'git') || p.kind === 'git') && !p.disabled && canP(p.id, 'admin');
+// branchDialog deploys another branch once. The project's saved branch is
+// not changed: pushes, schedules and the next Deploy use it again.
+async function branchDialog(p0, preset) {
+  let p, info;
+  try { p = await api('GET', '/api/projects/' + p0.id); } catch (e) { return fail(e); }
+  try { info = await api('GET', '/api/projects/' + p0.id + '/branches'); } catch (e) { info = { branches: [], error: e.message }; }
+  const saved = info.saved || p.source.branch || 'main';
+  const all = (info.branches || []).filter((b) => b !== saved);
+  const inp = h('input', { class: 'inp mono', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: all.length ? 'Pick or type a branch' : 'feature/login', value: (preset && preset.branch) || '' });
+  const pick = h('div', { class: 'br-pick' });
+  const drawPick = () => {
+    const q = inp.value.trim().toLowerCase();
+    const shown = all.filter((b) => !q || b.toLowerCase().includes(q)).slice(0, 30);
+    clear(pick).append(...shown.map((b) => h('button', { type: 'button', class: 'br-opt' + (b === inp.value.trim() ? ' on' : ''), onclick: () => { inp.value = b; drawPick(); } }, icon('branch'), h('span', { class: 'mono ellip' }, b),
+      b === info.live ? h('span', { class: 'badge warn' }, 'running now') : null)));
+    if (!shown.length && all.length) pick.append(h('div', { class: 'faint', style: { fontSize: '12px', padding: '6px 2px' } }, 'No branch matches. You can still deploy a branch by its exact name.'));
+  };
+  inp.addEventListener('input', drawPick);
+  drawPick();
+  const inputs = {};
+  const rows = [h('label', { class: 'f' }, h('span', {}, 'Branch'), inp,
+    info.error ? h('span', { class: 'hint' }, 'Could not list the branches (' + info.error + '). Type the branch name.') : null), all.length ? pick : null];
+  rows.push(...paramRows(p, preset && preset.params, inputs));
+  const cacheEl = cacheSelect(p.noCache, preset && preset.cache);
+  rows.push(h('label', { class: 'f' }, h('span', {}, 'Build cache'), cacheEl, h('span', { class: 'hint' }, 'Only for this deploy.')));
+  rows.push(h('div', { class: 'callout info' }, icon('info'), h('div', {}, 'Deploys the latest commit of that branch once. The saved branch stays ', h('b', { class: 'mono' }, saved),
+    ': pushes, schedules and the next normal Deploy go back to it. To keep the new branch, change it in Configure.',
+    p.requireApproval ? ' This project requires approval, so the deploy waits for an admin.' : '')));
+  modal({
+    title: 'Deploy another branch of ' + p.name, sub: 'Try a branch once without changing the project\'s settings.',
+    body: rows,
+    actions: [{ label: 'Cancel', run: () => true }, { label: 'Deploy branch', kind: 'go', icon: 'branch', run: async () => {
+      const br = inp.value.trim();
+      if (!br) throw new Error('Pick or type a branch');
+      if (br === saved) throw new Error(br + ' is the saved branch: use Deploy');
+      const params = {}; for (const k in inputs) params[k] = inputs[k].value;
+      const c = (cacheEl.value === 'off') === !!p.noCache ? '' : cacheEl.value;
+      const b = await trigger(p.id, 'deploy', Object.keys(params).length ? params : null, null, c, br); go('#/builds/' + b.id);
+    } }],
+  });
+}
 function actionMenu(anchor, p) {
   const items = [{ header: p.name }];
   if (canP(p.id, 'operator') && !p.disabled) {
     const flip = cacheFlip(p);
     items.push({ label: 'Deploy', icon: 'rocket', run: () => deployFlow(p) }, { label: flip.label + (p.hasParams ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) });
     if (p.hasParams) items.push({ label: 'Deploy with parameters…', icon: 'sliders', run: () => deployFlow(p) });
+    if (canBranch(p)) items.push({ label: 'Deploy another branch…', icon: 'branch', run: () => branchDialog(p) });
     items.push({ label: 'Restart', icon: 'refresh', run: () => deployFlow(p, 'restart') }, { label: 'Pull images', icon: 'download', run: () => deployFlow(p, 'pull') },
       { label: 'Stop', icon: 'pause', run: () => deployFlow(p, 'stop') }, { label: 'Down', icon: 'stop', danger: true, run: () => deployFlow(p, 'down') }, '-');
   }
@@ -2052,7 +2102,8 @@ function projectCard(p) {
       h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
       p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
       h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
-    h('div', { class: 'pc-src', title: p.source }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, p.source)),
+    h('div', { class: 'pc-src', title: p.source + (p.liveBranch ? '. Running a one-off deploy of branch ' + p.liveBranch : '') }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, p.source),
+      p.liveBranch ? h('span', { class: 'badge warn br-tag' }, icon('branch'), p.liveBranch) : null),
     p.folder ? h('span', { class: 'pc-fold' }, p.folder) : null,
     h('div', { class: 'pc-hist', title: 'Last 12 builds, oldest first' }, histBars(p.history, !!run)),
     h('div', { class: 'pc-foot' },
@@ -2288,8 +2339,10 @@ async function pageProject(id, tab) {
         e.stopPropagation();
         menu(e.currentTarget, [{ header: 'Build cache' },
           { label: 'Deploy ' + (p.noCache ? 'without' : 'with') + ' cache (project default)', icon: 'rocket', run: () => deployFlow(p) },
-          { label: flip.label + ' this once' + (p.params && p.params.length ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) }]);
+          { label: flip.label + ' this once' + (p.params && p.params.length ? '…' : ''), icon: 'layers', run: () => deployFlow(p, 'deploy', flip.cache) }]
+          .concat(canBranch(p) ? ['-', { header: 'Branch' }, { label: 'Deploy another branch once…', icon: 'branch', run: () => branchDialog(p) }] : []));
       } }, icon('down'))));
+    if (canBranch(p)) actions.push(h('button', { class: 'btn', type: 'button', title: 'Deploy another branch once, without changing the saved branch', onclick: () => branchDialog(p) }, icon('branch'), 'Deploy branch'));
     if (p.params && p.params.length) actions.push(h('button', { class: 'btn', type: 'button', onclick: () => paramsDialog(p) }, icon('sliders'), 'With parameters'));
     actions.push(h('button', { class: 'btn', type: 'button', onclick: () => deployFlow(p, 'restart') }, icon('refresh'), 'Restart'),
       h('button', { class: 'btn', type: 'button', onclick: () => deployFlow(p, 'pull') }, icon('download'), 'Pull'),
@@ -2303,9 +2356,14 @@ async function pageProject(id, tab) {
     meta: h('div', {}, h('div', { class: 'meta' },
       h('span', {}, icon(p.source.kind === 'git' ? 'git' : 'folder'), h('b', {}, src)),
       p.cron ? h('span', {}, icon('clock'), p.cron, p.pollScm ? ' (poll git)' : '') : null,
-      p.lastCommit ? h('span', {}, 'deployed ', h('b', {}, short(p.lastCommit))) : null),
+      p.lastCommit ? h('span', {}, 'deployed ', h('b', {}, short(p.lastCommit)), p.liveBranch ? [' from ', h('b', { class: 'mono' }, p.liveBranch)] : null) : null),
     p.desc ? h('div', { class: 'desc' }, p.desc) : null),
     actions: actions }));
+  if (p.liveBranch && p.source.kind === 'git') main.append(h('div', { class: 'callout warn' }, icon('branch'), h('div', { class: 'grow' },
+    h('b', {}, 'Test deploy running from branch ', h('span', { class: 'mono' }, p.liveBranch), '. '),
+    (p.liveBuild ? 'Build #' + p.liveBuild + ' deployed it once. ' : '') + 'The saved branch is still ', h('b', { class: 'mono' }, p.source.branch || 'main'),
+    ': the next push, schedule or Deploy goes back to it. To keep ', h('span', { class: 'mono' }, p.liveBranch), ', change the branch in Configure.'),
+    op ? h('div', { class: 'row-actions' }, h('button', { class: 'btn xs', type: 'button', onclick: () => deployFlow(p) }, icon('rocket'), 'Deploy ' + (p.source.branch || 'main') + ' now')) : null));
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
   waiting.forEach((b) => main.append(h('div', { class: 'callout warn approval-call' }, icon('shield'),
     h('div', { class: 'grow' }, h('b', {}, 'Build #' + b.number + ' is waiting for approval. '), askWhat(Object.assign({ project: p.name }, b)) + '. Requested by ' + (b.by || TRIGGER[b.trigger] || b.trigger) + ' ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires) + '.'),
@@ -2473,8 +2531,8 @@ function stageView(builds, o) {
         (() => {
           const ci = changesInfo(b.changes);
           if (ci) return h('span', { class: 'sv-chg', title: changesTitle(b.changes, ci) }, b.action === 'rollback' ? h('b', {}, 'rollback') : null,
-            short(b.commit), h('span', { class: 'sv-cc ' + ci.tone }, ci.chip));
-          return h('span', { class: 'sv-chg' }, !isDeploy(b) ? h('b', {}, b.action) : null,
+            short(b.commit), h('span', { class: 'sv-cc ' + ci.tone }, ci.chip), b.branch ? h('span', { class: 'sv-br', title: 'One-off deploy of branch ' + b.branch }, b.branch) : null);
+          return h('span', { class: 'sv-chg' }, !isDeploy(b) ? h('b', {}, b.action) : null, b.branch ? h('span', { class: 'sv-br', title: 'One-off deploy of branch ' + b.branch }, b.branch) : null,
             b.commit ? (prev && prev.commit === b.commit ? 'No changes' : short(b.commit)) : (b.by || TRIGGER[b.trigger] || b.trigger));
         })()));
       for (const n of names) {
@@ -2506,14 +2564,15 @@ function historyTable(builds, p) {
       const acts = [h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Console')];
       if (isGit && canP(p.id, 'operator') && b.status === 'success' && b.commit && !p.disabled && b.commit !== p.lastCommit) {
         acts.push(h('button', { class: 'btn xs', type: 'button', title: 'Redeploy commit ' + short(b.commit), onclick: async () => {
-          if (!(await confirmDialog('Roll back ' + p.name + '?', 'Deploys commit ' + short(b.commit) + ' (build #' + b.number + ') again. The branch is not changed; the next normal deploy returns to its head.', { ok: 'Roll back' }))) return;
+          if (!(await confirmDialog('Roll back ' + p.name + '?', 'Deploys commit ' + short(b.commit) + ' (build #' + b.number + (b.branch ? ', branch ' + b.branch : '') + ') again. The saved branch is not changed; the next normal deploy returns to its head.', { ok: 'Roll back' }))) return;
           try { const nb = await trigger(p.id, 'rollback', null, b.commit); go('#/builds/' + nb.id); } catch (e) { fail(e); }
         } }, icon('rollback'), 'Rollback here'));
       }
       return h('tr', {},
         h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
         h('td', {}, badge(b.status)), h('td', { class: 'm' }, b.action),
-        h('td', { class: 'm' }, b.commit ? short(b.commit) : h('span', { class: 'faint' }, '–'), live && b.id === live.id ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Currently deployed commit' }, 'live') : null),
+        h('td', { class: 'm' }, b.commit ? short(b.commit) : h('span', { class: 'faint' }, '–'), live && b.id === live.id ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Currently deployed commit' }, 'live') : null,
+          b.branch ? h('span', { style: { marginLeft: '6px' } }, branchTag(b)) : null),
         h('td', { class: 'nowrap' }, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
         h('td', {}, h('span', { class: 'tag' }, b.server || '?')),
         h('td', { class: 'm nowrap' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
@@ -2781,10 +2840,11 @@ async function pageBuild(id) {
       acts.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { await api('POST', '/api/projects/' + b.projectId + '/previews/' + b.preview + '/deploy'); toast('Preview of PR #' + b.preview + ' queued'); go('#/projects/' + b.projectId + '/previews'); } catch (e) { fail(e); }
       } }, icon('refresh'), 'Redeploy preview'));
-    } else if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.action !== 'poll' && !b.preview) {
+    } else if (!live && canP(b.projectId, 'operator') && project && !project.disabled && b.action !== 'poll' && !b.preview && !(b.branch && b.action === 'deploy' && !canBranch(project))) {
       acts.push(h('button', { class: 'btn', type: 'button', onclick: async () => {
         try {
           const action = b.action === 'rollback' ? 'rollback' : b.action;
+          if (b.branch && action === 'deploy') return branchDialog(project, { branch: b.branch, params: b.params, cache: b.cache });
           if (project.params && project.params.length && action === 'deploy') return paramsDialog(project, b.params);
           const nb = await trigger(project.id, action, null, b.action === 'rollback' ? b.commit : '', b.cache); go('#/builds/' + nb.id);
         } catch (e) { fail(e); }
@@ -2795,7 +2855,7 @@ async function pageBuild(id) {
     if (b.status === 'running') { elapsedTimer = setInterval(() => { el.textContent = dur(buildDur(b)); }, 1000); onCleanup(() => clearInterval(elapsedTimer)); }
     clear(head).append(pageHeader([{ label: 'projects', href: '#/projects' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
       '#' + b.number + ' ' + (b.action === 'deploy' ? '' : b.action), {
-        badge: [badge(b.status), prTag(b)],
+        badge: [badge(b.status), prTag(b), branchTag(b)],
         meta: h('div', { class: 'meta' },
           b.preview ? h('span', {}, icon('branch'), h('a', { href: '#/projects/' + b.projectId + '/previews' }, h('b', {}, 'Preview of pull request #' + b.preview))) : null,
           h('span', {}, 'Trigger: ', h('b', {}, TRIGGER[b.trigger] || b.trigger)), b.by ? h('span', {}, 'By: ', h('b', {}, b.by)) : null,
@@ -2934,6 +2994,8 @@ function configPanel(d, project) {
   const cmp = compareUrl(repo, d.base.commit, d.build.commit);
   const meta = h('div', { class: 'cfg-meta' },
     h('span', {}, 'Compared with ', h('a', { href: '#/builds/' + d.base.id }, '#' + d.base.number), ', the last successful deploy (' + ago(d.base.finished) + ')'),
+    (d.base.branch || '') !== (d.build.branch || '') ? h('span', {}, icon('branch'), ' ', d.build.branch ? 'This deploy ran branch ' : 'This deploy ran the saved branch',
+      d.build.branch ? h('b', { class: 'mono' }, d.build.branch) : null, d.base.branch ? ['; #' + d.base.number + ' ran ', h('b', { class: 'mono' }, d.base.branch)] : '; #' + d.base.number + ' ran the saved branch') : null,
     d.base.commit && d.build.commit ? h('span', { class: 'mono' }, 'commits ',
       cmp && d.base.commit !== d.build.commit ? h('a', { href: cmp, target: '_blank', rel: 'noopener noreferrer' }, short(d.base.commit) + '…' + short(d.build.commit)) : short(d.base.commit) + '…' + short(d.build.commit),
       d.changes && d.changes.count ? ' (' + d.changes.count + ' commit' + (d.changes.count === 1 ? '' : 's') + ')' : d.base.commit === d.build.commit ? ' (same commit)' : '') : null);
@@ -6468,6 +6530,7 @@ const GUIDE = [
     dTable(['Action', 'What happens'], [
       ['**Deploy**', 'Checkout, build and `docker compose up -d`, then the health check and hooks.'],
       ['**Roll back**', 'Redeploys the commit of an earlier successful build (Build control → Rollback here). The branch is not changed; the next normal deploy returns to its head.'],
+      ['**Deploy branch**', 'Deploys another branch of a git project once, for testing (project admins). The saved branch is not changed; the next push, schedule or Deploy goes back to it.'],
       ['**Restart**', 'Restarts the running containers without rebuilding, then runs the health check.'],
       ['**Pull**', 'Fetches newer images.'],
       ['**Stop / Down**', 'Stop keeps the containers; Down removes them (volumes are kept).'],
