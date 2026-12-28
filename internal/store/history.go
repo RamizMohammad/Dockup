@@ -460,6 +460,37 @@ func (s *Store) DeployedCommit(pid, commit string) bool {
 	return n > 0
 }
 
+// DeployedBranch is the one-off branch of the newest successful deploy or
+// rollback of project pid that ran commit, or "" when that deploy used the
+// project's saved branch.
+func (s *Store) DeployedBranch(pid, commit string) string {
+	commit = strings.ToLower(commit)
+	if commit == "" {
+		return ""
+	}
+	var best *Build
+	s.View(func(st *State) {
+		for _, b := range st.Builds {
+			if b.ProjectID == pid && b.Preview == 0 && b.Status == "success" && (b.Action == "deploy" || b.Action == "rollback") && strings.EqualFold(b.Commit, commit) &&
+				(best == nil || b.Number > best.Number) {
+				c := *b
+				best = &c
+			}
+		}
+	})
+	if best != nil || s.history() == nil {
+		if best == nil {
+			return ""
+		}
+		return best.Branch
+	}
+	bs, err := s.history().builds(nil, `SELECT id, data FROM builds WHERE project_id = ? AND status = 'success' AND action IN ('deploy', 'rollback') AND commit_sha = ? AND `+notPreview+` ORDER BY number DESC LIMIT 1`, pid, commit)
+	if err != nil || len(bs) == 0 {
+		return ""
+	}
+	return bs[0].Branch
+}
+
 // LastDeployNumber is the number of the newest successful deploy or rollback
 // of project pid before build number before whose commit starts with
 // prefix, or 0.

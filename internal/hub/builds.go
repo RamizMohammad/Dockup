@@ -166,6 +166,13 @@ func (h *Hub) enqueueWith(pid, action, trigger, by string, params map[string]str
 // enqueueFor queues a build of the project's own stack (preview 0) or of
 // the preview stack of pull request preview.
 func (h *Hub) enqueueFor(pid string, preview int, action, trigger, by string, params map[string]string, commit, cache string) (*store.Build, error) {
+	return h.enqueueBranch(pid, preview, action, trigger, by, params, commit, cache, "")
+}
+
+// enqueueBranch is enqueueFor with a one-off branch for a deploy or rollback
+// of a git project's own stack. The project's saved branch is not changed:
+// "" (or the saved branch itself) deploys the saved branch.
+func (h *Hub) enqueueBranch(pid string, preview int, action, trigger, by string, params map[string]string, commit, cache, branch string) (*store.Build, error) {
 	if to := h.movedTo(); to != "" {
 		return nil, fmt.Errorf("this hub has moved to %s: deploy from there", to)
 	}
@@ -188,6 +195,15 @@ func (h *Hub) enqueueFor(pid string, preview int, action, trigger, by string, pa
 		default:
 			err = errors.New("unknown action")
 			return
+		}
+		if branch != "" {
+			if p.Source.Kind != "git" || preview != 0 || (action != "deploy" && action != "rollback") {
+				err = errors.New("only a deploy of a git project can use another branch")
+				return
+			}
+			if branch == savedBranch(p) {
+				branch = "" // the saved branch: an ordinary deploy
+			}
 		}
 		// validate params against declaration
 		clean, secrets := map[string]string{}, map[string]string{}
@@ -234,7 +250,7 @@ func (h *Hub) enqueueFor(pid string, preview int, action, trigger, by string, pa
 		}
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
-			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview}
+			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview, Branch: branch}
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
 			if p.RequireApproval && preview == 0 { // a preview is not production
@@ -370,6 +386,14 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 	if j.Branch == "" {
 		j.Branch = "main"
 	}
+	switch {
+	case b.Branch != "":
+		j.Branch = b.Branch // a one-off deploy of another branch
+	case b.Preview == 0 && b.Action != "deploy" && b.Action != "rollback" && b.Action != "poll" && p.LiveBranch != "":
+		// restart, pull, stop and down keep the code of the branch that is
+		// running, not the saved branch a deploy would bring back
+		j.Branch = p.LiveBranch
+	}
 	if b.Action == "poll" {
 		j.CheckOnly = true
 	}
@@ -432,6 +456,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 
 func (h *Hub) startBuild(it startItem) {
 	h.logs.Append(it.b.ID, fmt.Sprintf("Started by %s (%s) on %s", orDash(it.b.By), it.b.Trigger, it.sv.Name))
+	if it.b.Branch != "" {
+		h.logs.Append(it.b.ID, fmt.Sprintf("==> one-off deploy of branch %s: the project's saved branch stays %s", it.b.Branch, savedBranch(&it.p)))
+	}
 	job, err := h.jobFor(it.b, it.p)
 	if err == nil && it.b.Preview > 0 {
 		err = h.previewJob(&job, it.b, it.p, it.sv)
@@ -581,9 +608,25 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 			return
 		}
 		if bp.Status == "success" && commit != "" && bp.Preview == 0 {
-			if bp.Action == "poll" {
-				changed = pp.LastCommit != commit
-			} else {
+			switch {
+			case bp.Action == "poll":
+				// while another branch runs, polling still watches the saved one
+				base := pp.LastCommit
+				if pp.LiveBranch != "" {
+					base = pp.SavedCommit
+				}
+				changed = base != commit
+			case bp.Action == "deploy" || bp.Action == "rollback":
+				if bp.Branch != "" {
+					if pp.LiveBranch == "" {
+						pp.SavedCommit = pp.LastCommit
+					}
+					pp.LiveBranch, pp.LiveBuild = bp.Branch, bp.Number
+				} else {
+					pp.LiveBranch, pp.LiveBuild, pp.SavedCommit = "", 0, ""
+				}
+				pp.LastCommit = commit
+			default:
 				pp.LastCommit = commit
 			}
 		}
@@ -793,6 +836,14 @@ func (h *Hub) cronLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// savedBranch is the branch a git project deploys unless told otherwise.
+func savedBranch(p *store.Project) string {
+	if p.Source.Branch == "" {
+		return "main"
+	}
+	return p.Source.Branch
 }
 
 func jobFiles(fs []store.File) []runner.File {

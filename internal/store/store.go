@@ -469,6 +469,13 @@ type Project struct {
 	// Dockerfile deploys a source with a Dockerfile and no compose file:
 	// Dockup writes the compose file at deploy time. Nil or off = compose.
 	Dockerfile *Dockerfile `json:"dockerfile,omitempty"`
+	// LiveBranch is set while the running deploy came from a branch other
+	// than Source.Branch (a one-off "Deploy branch"), by build LiveBuild.
+	// SavedCommit is then the last commit deployed from Source.Branch, which
+	// SCM polling compares with. A deploy of the saved branch clears all three.
+	LiveBranch  string `json:"liveBranch,omitempty"`
+	LiveBuild   int    `json:"liveBuild,omitempty"`
+	SavedCommit string `json:"savedCommit,omitempty"`
 }
 
 // Dockerfile is a project's Dockerfile mode: the compose file Dockup writes
@@ -607,6 +614,7 @@ type Build struct {
 	Trigger   string            `json:"trigger"`
 	By        string            `json:"by"`
 	Commit    string            `json:"commit"`
+	Branch    string            `json:"branch,omitempty"`    // deploys: a one-off branch instead of the project's saved one, "" uses the saved branch
 	Params    map[string]string `json:"params,omitempty"`    // secret parameters hold "****"
 	Cache     string            `json:"cache,omitempty"`     // deploys: "on" or "off" overrides the project's build cache setting, "" uses it
 	SecretEnc string            `json:"secretEnc,omitempty"` // sealed JSON of the secret parameter values

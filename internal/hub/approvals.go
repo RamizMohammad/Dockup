@@ -266,6 +266,9 @@ func (h *Hub) approvalMsg(p store.Project, b store.Build) alertMsg {
 	if b.Action == "rollback" {
 		what = "rollback to " + shortSHA(b.Commit)
 	}
+	if b.Branch != "" && b.Action == "deploy" {
+		what = "one-off deploy of branch " + b.Branch
+	}
 	m.Event, m.Emoji, m.Head = "approval", "✋", n+" needs approval"
 	m.Summary = "A " + what + " of " + p.Name + " is waiting for an admin of the project to approve it in Dockup."
 	m.Reason, m.When = "", time.Now()

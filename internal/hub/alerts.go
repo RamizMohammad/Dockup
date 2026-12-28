@@ -734,6 +734,8 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 		switch {
 		case b.Action == "rollback" && sha != "":
 			m.Emoji, m.Summary = "↩️", in("Rolled back to "+sha+" on "+orWord(server, "the server"))
+		case sha != "" && b.Action == "deploy" && b.Branch != "":
+			m.Summary = in("Deployed " + sha + " from branch " + b.Branch + " (one-off test) to " + orWord(server, "the server"))
 		case sha != "" && (b.Action == "deploy"):
 			m.Summary = in("Deployed " + sha + " to " + orWord(server, "the server"))
 		default:
@@ -767,11 +769,11 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 	}
 	add("Server", server, false, "")
 	if p.Source.Kind == "git" && b.Preview == 0 {
-		br := p.Source.Branch
-		if br == "" {
-			br = "main"
+		if b.Branch != "" {
+			add("Branch", b.Branch+" (one-off, saved branch is "+savedBranch(&p)+")", true, "")
+		} else {
+			add("Branch", savedBranch(&p), true, "")
 		}
-		add("Branch", br, true, "")
 	}
 	if sha != "" {
 		v := sha

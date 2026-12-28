@@ -104,6 +104,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/projects/{id}", h.authProject("admin", h.deleteProject))
 	m.HandleFunc("GET /api/projects/{id}/env", h.authProject("admin", h.getEnv))
 	m.HandleFunc("POST /api/projects/{id}/builds", h.authProject("operator", h.triggerBuild))
+	m.HandleFunc("GET /api/projects/{id}/branches", h.authProject("admin", h.listBranches))
 	m.HandleFunc("PUT /api/projects/{id}/section", h.authProject("operator", h.setProjectSection))
 	m.HandleFunc("GET /api/projects/{id}/logo", h.authProject("viewer", h.getLogo))
 	m.HandleFunc("PUT /api/projects/{id}/logo", h.authProject("admin", h.putLogo))
@@ -437,6 +438,9 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			m := map[string]any{"id": p.ID, "name": p.Name, "folder": p.Folder, "serverId": p.ServerID, "kind": p.Source.Kind,
 				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache,
 				"logo": p.Logo}
+			if p.LiveBranch != "" && p.Source.Kind == "git" {
+				m["liveBranch"] = p.LiveBranch // a one-off deploy of another branch is running
+			}
 			m["section"], m["pinned"] = placeProject(s, p, active, time.Now())
 			m["active"] = active
 			if sv != nil {
@@ -1226,6 +1230,11 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 			s.Projects = append(s.Projects, p)
 		}
 		p.Stack = stack
+		if p.LiveBranch != "" && (in.Source.Kind != "git" || in.Source.Repo != p.Source.Repo || in.Source.Branch == p.LiveBranch) {
+			// the branch on trial became the saved one, or the source changed:
+			// nothing runs off the saved branch any more
+			p.LiveBranch, p.LiveBuild, p.SavedCommit = "", 0, ""
+		}
 		p.Name, p.Desc, p.Folder, p.ServerID, p.Source, p.EnvFile = in.Name, in.Desc, strings.TrimSpace(in.Folder), in.ServerID, in.Source, in.EnvFile
 		p.Files = in.Files
 		p.Params, p.Profiles, p.PreCmd, p.PostCmd = in.Params, in.Profiles, in.PreCmd, in.PostCmd
@@ -1296,7 +1305,8 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 		Action string            `json:"action"`
 		Params map[string]string `json:"params"`
 		Commit string            `json:"commit"`
-		Cache  string            `json:"cache"` // deploy only: "on" | "off" | "" (project setting)
+		Cache  string            `json:"cache"`  // deploy only: "on" | "off" | "" (project setting)
+		Branch string            `json:"branch"` // deploy only: a one-off branch, "" for the saved one
 	}
 	if readJSON(r, &b) != nil {
 		fail(w, 400, "bad request")
@@ -1330,13 +1340,72 @@ func (h *Hub) triggerBuild(w http.ResponseWriter, r *http.Request, u *store.User
 		fail(w, 400, "cache must be on or off")
 		return
 	}
-	bd, err := h.enqueueWith(r.PathValue("id"), b.Action, "manual", u.Login, b.Params, b.Commit, b.Cache)
+	pid := r.PathValue("id")
+	b.Branch = strings.TrimSpace(b.Branch)
+	if b.Branch != "" {
+		if b.Action != "deploy" || b.Commit != "" {
+			fail(w, 400, "only a deploy of the latest commit can pick another branch")
+			return
+		}
+		if len(b.Branch) > 200 || !reBranch.MatchString(b.Branch) || strings.HasPrefix(b.Branch, "-") || strings.HasPrefix(b.Branch, "/") || strings.Contains(b.Branch, "..") ||
+			strings.HasSuffix(b.Branch, "/") || strings.HasSuffix(b.Branch, ".lock") {
+			fail(w, 400, "invalid branch name")
+			return
+		}
+		// changing what code runs is a settings-level choice: operators deploy
+		// the saved branch, project admins may try another one
+		if code, _ := projectGate(u, pid, "admin"); code != 0 {
+			fail(w, 403, "only an admin of this project can deploy another branch")
+			return
+		}
+	}
+	if b.Commit != "" {
+		// going back to a commit goes back to the branch it was deployed from
+		b.Branch = h.db.DeployedBranch(pid, b.Commit)
+	}
+	bd, err := h.enqueueBranch(pid, 0, b.Action, "manual", u.Login, b.Params, b.Commit, b.Cache, b.Branch)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	h.audit(r, u.Login, "build."+b.Action, r.PathValue("id"))
+	target := pid
+	if b.Branch != "" {
+		target += " @ " + b.Branch
+	}
+	h.audit(r, u.Login, "build."+b.Action, target)
 	writeJSON(w, 200, bd)
+}
+
+// listBranches lists the branches of a git project's repository for a
+// one-off deploy, read from the hub with the project's own credentials.
+func (h *Hub) listBranches(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var p store.Project
+	h.db.View(func(s *store.State) {
+		if x := h.projectByID(s, r.PathValue("id")); x != nil {
+			p = *x
+		}
+	})
+	if p.ID == "" {
+		fail(w, 404, "not found")
+		return
+	}
+	if p.Source.Kind != "git" {
+		fail(w, 400, "only a git project has branches")
+		return
+	}
+	out := map[string]any{"saved": savedBranch(&p), "live": p.LiveBranch, "branches": []string{}}
+	tok, ssh, err := h.sourceAuth(p.Source)
+	if err == nil {
+		var bs []string
+		if bs, err = h.local.ListBranches(r.Context(), runner.Job{Repo: p.Source.Repo, GitToken: tok, SSHKey: ssh}); err == nil {
+			out["branches"] = bs
+		}
+	}
+	if err != nil {
+		// the dialog still lets them type a branch name
+		out["error"] = err.Error()
+	}
+	writeJSON(w, 200, out)
 }
 
 // deployedBefore reports whether commit is the result of an earlier

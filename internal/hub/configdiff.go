@@ -70,6 +70,7 @@ type configSide struct {
 	ID       string    `json:"id"`
 	Number   int       `json:"number"`
 	Commit   string    `json:"commit,omitempty"`
+	Branch   string    `json:"branch,omitempty"` // a one-off branch, "" for the saved one
 	Finished time.Time `json:"finished"`
 	File     string    `json:"file"`
 	Cut      bool      `json:"cut,omitempty"`
@@ -112,7 +113,7 @@ type configDiffView struct {
 }
 
 func side(b store.Build) *configSide {
-	return &configSide{ID: b.ID, Number: b.Number, Commit: b.Commit, Finished: b.Finished, File: b.Config.File, Cut: b.Config.Cut}
+	return &configSide{ID: b.ID, Number: b.Number, Commit: b.Commit, Branch: b.Branch, Finished: b.Finished, File: b.Config.File, Cut: b.Config.Cut}
 }
 
 func (h *Hub) loadEnvSnapshot(hash string) (envSnapshot, bool) {

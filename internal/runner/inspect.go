@@ -172,3 +172,47 @@ func GetHostAccess() HostAccess {
 	}
 	return h
 }
+
+// ListBranches lists the repository's branches (git ls-remote --heads) with
+// the job's credentials, sorted by name.
+func (r *Runner) ListBranches(ctx context.Context, j Job) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if envx.PlaintextURL(j.Repo) && !envx.AllowInsecure() {
+		return nil, errors.New("the repository URL uses plain http:// or git://: use https:// or ssh")
+	}
+	m := &masker{out: func(string) {}}
+	m.add(j.GitToken)
+	gitEnv, cleanup, err := r.gitEnv(j, m)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	c := exec.CommandContext(ctx, "git", "ls-remote", "--heads", j.Repo)
+	c.Env = append(buildEnv(nil), gitEnv...)
+	out, err := c.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		for _, x := range m.secrets {
+			msg = strings.ReplaceAll(msg, x, "****")
+		}
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:]
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return nil, errors.New(msg)
+	}
+	var bs []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(l); len(f) == 2 && strings.HasPrefix(f[1], "refs/heads/") {
+			bs = append(bs, strings.TrimPrefix(f[1], "refs/heads/"))
+		}
+	}
+	sort.Strings(bs)
+	return bs, nil
+}
