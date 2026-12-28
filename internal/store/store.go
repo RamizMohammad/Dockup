@@ -338,6 +338,9 @@ type Server struct {
 	// Files is when this server's files (env files, extra files, path-mode
 	// folders) were last saved on the hub, for writing back after a move.
 	Files time.Time `json:"files,omitempty"`
+	// Slots is how many builds may run on this server at once; others wait
+	// in the queue for a free slot. 0 = no limit. SCM polls do not use one.
+	Slots int `json:"slots,omitempty"`
 }
 
 type Credential struct {
@@ -481,6 +484,9 @@ type Project struct {
 	NoAutoRollback bool `json:"noAutoRollback,omitempty"`
 	// TimeoutMins stops a build that runs longer than this (0 = 30).
 	TimeoutMins int `json:"timeoutMins,omitempty"`
+	// After lists the projects whose successful deploys start a deploy of
+	// this one (a deploy chain). Chains never loop: saving refuses a cycle.
+	After []string `json:"after,omitempty"`
 }
 
 // Dockerfile is a project's Dockerfile mode: the compose file Dockup writes
@@ -639,8 +645,10 @@ type Build struct {
 	// rollback build it started, or why it started none.
 	AutoRollback *AutoRollback `json:"autoRollback,omitempty"`
 	// RollbackOf, on an automatic rollback, is the failed build it undoes.
-	RollbackOf   int    `json:"rollbackOf,omitempty"`
-	RollbackOfID string `json:"rollbackOfId,omitempty"`
+	RollbackOf   int       `json:"rollbackOf,omitempty"`
+	RollbackOfID string    `json:"rollbackOfId,omitempty"`
+	Wait         string    `json:"wait,omitempty"`  // queued builds: why it has not started yet, such as no free build slot
+	Chain        *ChainRef `json:"chain,omitempty"` // deploys started by a deploy chain: the deploy that started it
 }
 
 // AutoRollback is the automatic rollback after a failed deploy.
@@ -649,6 +657,15 @@ type AutoRollback struct {
 	ID     string `json:"id,omitempty"`     // its id
 	Commit string `json:"commit,omitempty"` // the last good commit it deploys
 	Note   string `json:"note,omitempty"`   // why no rollback was started
+}
+
+// ChainRef names the successful deploy of another project that started a
+// chained deploy. Depth counts the deploys before it in the chain.
+type ChainRef struct {
+	Project string `json:"project"` // project ID
+	Name    string `json:"name"`
+	Build   int    `json:"build"`
+	Depth   int    `json:"depth"`
 }
 
 // ConfigRef names the snapshots of a deploy's compose file and env in the

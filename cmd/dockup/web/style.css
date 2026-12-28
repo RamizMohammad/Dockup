@@ -2830,3 +2830,8 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
 .df-compose { min-height: 220px; font: 12px/1.5 var(--mono); white-space: pre; }
 .df-compose.ro { background: var(--chip); color: var(--muted); }
 .df-view { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--chip); font: 12px/1.55 var(--mono); white-space: pre; overflow-x: auto; }
+
+/* deploy chain picker in the project editor */
+.chain-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; }
+.chain-list .check { padding: 8px 10px; }
+.chain-list .check input:disabled + div { opacity: .55; }

@@ -79,6 +79,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/servers/{id}/stacks", h.auth("admin", h.listStacks))
 	m.HandleFunc("POST /api/servers/{id}/stacks/adopt", h.auth("admin", h.adoptStack))
 	m.HandleFunc("POST /api/servers/{id}/moved/dismiss", h.auth("admin", h.dismissMoved))
+	m.HandleFunc("PUT /api/servers/{id}/slots", h.auth("admin", h.setServerSlots))
 	m.HandleFunc("GET /api/credentials", h.authProjectAdmin(h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
 	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
@@ -232,6 +233,9 @@ type serverView struct {
 	Files     time.Time    `json:"files,omitempty"`  // server files saved on the hub
 	FilePaths int          `json:"filePaths"`        // paths of this server a backup collects
 	Unpack    *unpackState `json:"unpack,omitempty"` // latest write-back of saved files
+
+	Slots    int `json:"slots"`    // builds that may run at once, 0 = no limit
+	SlotWait int `json:"slotWait"` // queued builds waiting for a free slot
 }
 
 // serverViews lists the servers u may see: every server, or for a limited
@@ -258,7 +262,11 @@ func (h *Hub) serverViews(u *store.User) []serverView {
 					v.Projects++
 				}
 			}
+			v.Slots = sv.Slots
 			for _, b := range s.Builds {
+				if b.ServerID == sv.ID && b.Status == "queued" && b.Wait != "" && sees(vis, b.ProjectID) {
+					v.SlotWait++
+				}
 				if b.ServerID == sv.ID && b.Status == "running" && b.Action != "poll" && sees(vis, b.ProjectID) {
 					if p := h.projectByID(s, b.ProjectID); p != nil {
 						v.Running = append(v.Running, fmt.Sprintf("%s #%d", p.Name, b.Number))
@@ -438,6 +446,17 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			m := map[string]any{"id": p.ID, "name": p.Name, "folder": p.Folder, "serverId": p.ServerID, "kind": p.Source.Kind,
 				"disabled": p.Disabled, "cron": p.Cron, "history": hist, "source": src, "trigger": trig, "hasParams": len(p.Params) > 0, "noCache": p.NoCache,
 				"logo": p.Logo}
+			if len(p.After) > 0 {
+				var after []string
+				for _, a := range p.After {
+					if sees(vis, a) {
+						after = append(after, a)
+					}
+				}
+				if len(after) > 0 {
+					m["after"] = after // deploy chain: the projects this one deploys after
+				}
+			}
 			if p.LiveBranch != "" && p.Source.Kind == "git" {
 				m["liveBranch"] = p.LiveBranch // a one-off deploy of another branch is running
 			}
@@ -825,6 +844,9 @@ type projectView struct {
 	ScaleStatus *runner.ScaleStatus `json:"scaleStatus,omitempty"`
 	// ComposeText is the compose file a Dockerfile-mode project deploys with
 	ComposeText string `json:"composeText,omitempty"`
+	// AfterHidden counts the projects this one deploys after that the
+	// caller cannot see; they are left out of After and kept on save.
+	AfterHidden int `json:"afterHidden,omitempty"`
 }
 
 // view is what a user may see of a project. Only admins (who can edit it)
@@ -837,6 +859,16 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 	v.Project.Params = append([]store.Param{}, p.Params...)
 	admin := u.Can(p.ID, "admin")
 	v.Project.Alerts = alertView(p.Alerts, admin)
+	if u.Limited && len(p.After) > 0 {
+		v.Project.After = nil
+		for _, id := range p.After {
+			if u.ProjectRole(id) != "" {
+				v.Project.After = append(v.Project.After, id)
+			} else {
+				v.AfterHidden++
+			}
+		}
+	}
 	if p.Previews != nil {
 		pc := *p.Previews
 		pc.EnvEnc = "" // the sealed preview env never leaves the hub
@@ -958,6 +990,9 @@ type projectInput struct {
 
 	AutoRollback *bool `json:"autoRollback"` // nil keeps the saved choice
 	TimeoutMins  int   `json:"timeoutMins"`  // 0 = the default
+	// After is the projects to deploy after (a deploy chain); nil keeps
+	// the saved list.
+	After *[]string `json:"after"`
 }
 
 var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -1232,9 +1267,16 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 			err = aerr
 			return
 		}
+		after := p.After
+		if in.After != nil {
+			if after, err = cleanAfter(s, u, p, p.After, *in.After); err != nil {
+				return
+			}
+		}
 		if id == "" {
 			s.Projects = append(s.Projects, p)
 		}
+		p.After = after
 		p.Stack = stack
 		if p.LiveBranch != "" && (in.Source.Kind != "git" || in.Source.Repo != p.Source.Repo || in.Source.Branch == p.LiveBranch) {
 			// the branch on trial became the saved one, or the source changed:
@@ -1286,6 +1328,7 @@ func (h *Hub) deleteProject(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.Projects = out
 		if name != "" {
 			dropAccess(s, id)
+			dropChainLinks(s, id)
 			pv := s.Previews[:0]
 			for _, x := range s.Previews {
 				if x.ProjectID != id {

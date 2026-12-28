@@ -173,6 +173,12 @@ func (h *Hub) enqueueFor(pid string, preview int, action, trigger, by string, pa
 // of a git project's own stack. The project's saved branch is not changed:
 // "" (or the saved branch itself) deploys the saved branch.
 func (h *Hub) enqueueBranch(pid string, preview int, action, trigger, by string, params map[string]string, commit, cache, branch string) (*store.Build, error) {
+	return h.enqueueChain(pid, preview, action, trigger, by, params, commit, cache, branch, nil)
+}
+
+// enqueueChain is enqueueBranch for a deploy that a deploy chain started:
+// chain names the successful deploy of the project before it.
+func (h *Hub) enqueueChain(pid string, preview int, action, trigger, by string, params map[string]string, commit, cache, branch string, chain *store.ChainRef) (*store.Build, error) {
 	if to := h.movedTo(); to != "" {
 		return nil, fmt.Errorf("this hub has moved to %s: deploy from there", to)
 	}
@@ -250,7 +256,7 @@ func (h *Hub) enqueueBranch(pid string, preview int, action, trigger, by string,
 		}
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
-			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview, Branch: branch}
+			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview, Branch: branch, Chain: chain}
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
 			// a preview is not production, and an automatic rollback only
@@ -288,6 +294,10 @@ func (h *Hub) pumpLoop(ctx context.Context) {
 	}
 }
 
+// usesSlot reports whether a build takes one of its server's build slots.
+// SCM polls only ask git whether the branch moved, so they never wait.
+func usesSlot(b *store.Build) bool { return b.Action != "poll" }
+
 type startItem struct {
 	b  store.Build
 	p  store.Project
@@ -308,13 +318,27 @@ func (h *Hub) pump() {
 	h.db.Mutate(func(s *store.State) bool {
 		// one build at a time per stack: the project's own, or one preview
 		busy := map[string]bool{}
+		used := map[string]int{} // build slots in use per server
 		for _, b := range s.Builds {
 			if b.Status == "running" {
 				busy[stackKey(b)] = true
+				if usesSlot(b) {
+					used[b.ServerID]++
+				}
+			}
+		}
+		changed := false
+		wait := func(b *store.Build, why string) {
+			if b.Wait != why {
+				b.Wait, changed = why, true
 			}
 		}
 		for _, b := range s.Builds {
-			if b.Status != "queued" || busy[stackKey(b)] {
+			if b.Status != "queued" {
+				continue
+			}
+			if busy[stackKey(b)] {
+				wait(b, "")
 				continue
 			}
 			p, sv := h.projectByID(s, b.ProjectID), h.serverByID(s, b.ServerID)
@@ -324,20 +348,29 @@ func (h *Hub) pump() {
 				continue
 			}
 			if hold[sv.ID] {
+				wait(b, "")
 				continue // the agent is restarting on a new version
 			}
 			if !sv.Local && !online[sv.ID] {
+				wait(b, "")
 				if time.Since(b.Queued) > 5*time.Minute {
 					b.Status, b.Finished, b.Reason = "failed", time.Now(), "server "+sv.Name+" offline for 5 minutes"
 					timedOut = append(timedOut, b.ID)
 				}
 				continue
 			}
-			b.Status, b.Started = "running", time.Now()
+			if sv.Slots > 0 && usesSlot(b) && used[sv.ID] >= sv.Slots {
+				wait(b, fmt.Sprintf("waiting for a build slot on %s (%d of %d in use)", sv.Name, used[sv.ID], sv.Slots))
+				continue
+			}
+			b.Status, b.Started, b.Wait = "running", time.Now(), ""
 			busy[stackKey(b)] = true
+			if usesSlot(b) {
+				used[sv.ID]++
+			}
 			start = append(start, startItem{*b, *p, *sv})
 		}
-		return len(start) > 0 || len(timedOut) > 0
+		return len(start) > 0 || len(timedOut) > 0 || changed
 	})
 	for _, id := range timedOut {
 		h.logs.Append(id, "==> failed: server offline, or project/server removed")
@@ -459,6 +492,9 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 
 func (h *Hub) startBuild(it startItem) {
 	h.logs.Append(it.b.ID, fmt.Sprintf("Started by %s (%s) on %s", orDash(it.b.By), it.b.Trigger, it.sv.Name))
+	if c := it.b.Chain; c != nil {
+		h.logs.Append(it.b.ID, fmt.Sprintf("==> deploy chain: started because %s #%d deployed successfully", c.Name, c.Build))
+	}
 	if it.b.Branch != "" {
 		h.logs.Append(it.b.ID, fmt.Sprintf("==> one-off deploy of branch %s: the project's saved branch stays %s", it.b.Branch, savedBranch(&it.p)))
 	}
@@ -661,6 +697,7 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		h.logs.Append(id, "==> FAILED: "+errStr)
 	case b.Action != "poll":
 		h.logs.Append(id, "==> SUCCESS")
+		h.runChains(b, p)
 	}
 	h.logs.Close(id)
 	if b.Status == "failed" {

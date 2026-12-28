@@ -313,7 +313,10 @@ function dot(status) {
   return h('span', { class: 'dot ' + c });
 }
 const stc = (s) => ({ success: 'okc', failed: 'badc', running: 'runc', queued: 'warnc' }[s] || 'mute');
-const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request', 'auto-rollback': 'auto rollback' };
+const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request', 'auto-rollback': 'auto rollback', chain: 'deploy chain' };
+// waitTxt says why a queued build has not started: no free build slot on
+// its server, or the usual wait for the server.
+const waitTxt = (b) => b.wait ? b.wait.charAt(0).toUpperCase() + b.wait.slice(1) : 'Waiting for ' + (b.server || 'server');
 // prTag marks a build of a pull request preview.
 const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pull request preview' }, 'PR #' + b.preview) : null;
 // a one-off deploy of a branch other than the project's saved one
@@ -2209,7 +2212,7 @@ function queueCard(d) {
   const rows = q.map((b) => h('div', { class: 'row-item' },
     h('span', { class: 'dot ' + (b.status === 'running' ? 'run pulse' : 'warn') }),
     h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number)),
-      h('div', { class: 'ri-s' }, b.status === 'awaiting' ? 'Waiting for approval · ' + ago(b.queued) : b.status === 'queued' ? 'Waiting for ' + (b.server || 'server') + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
+      h('div', { class: 'ri-s' }, b.status === 'awaiting' ? 'Waiting for approval · ' + ago(b.queued) : b.status === 'queued' ? waitTxt(b) + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
     canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
   return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
     ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/builds' }, 'Builds & logs →'));
@@ -2447,6 +2450,17 @@ function projectConfig(p) {
   const s = p.source || {};
   const params = p.params || [];
   const files = p.files || [];
+  // deploy chain: the projects this one deploys after, and the ones after it
+  const chainRows = (p) => {
+    const all = summary ? summary.projects : [];
+    const link = (x) => h('a', { href: '#/projects/' + x.id }, x.name);
+    const join = (xs) => xs.flatMap((x, i) => i ? [', ', link(x)] : [link(x)]);
+    const before = (p.after || []).map((id) => all.find((x) => x.id === id)).filter(Boolean);
+    const after = all.filter((x) => (x.after || []).includes(p.id));
+    const hid = p.afterHidden ? (before.length ? ' and ' : '') + p.afterHidden + ' hidden project' + (p.afterHidden > 1 ? 's' : '') : '';
+    return [before.length || hid ? row('Deploys after', h('span', {}, join(before), hid)) : row('Deploys after', 'no other project'),
+      after.length ? row('Then deploys', h('span', {}, join(after))) : null];
+  };
   return h('div', { class: 'stack' },
     h('div', { class: 'grid g3 cfg-grid' },
       card('git', 'Source', [row('Type', s.kind === 'git' ? 'Git repository' : 'Path on the server'),
@@ -2468,7 +2482,9 @@ function projectConfig(p) {
         row('Auto rollback', p.noAutoRollback ? 'off' : p.healthUrl && (p.source || {}).kind === 'git' ? 'on' : 'on, needs a health check and a git source'), row('Deploy timeout', (p.timeoutMins || 30) + ' min'),
         row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
-        row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled'),
+        row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron),
+        chainRows(p),
+        row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled'),
         row('Approval', p.requireApproval ? 'required · expires after ' + (p.approvalHours || 24) + 'h' + (p.selfApprove ? ' · self-approval allowed' : ' · by another admin') : 'not required')], 'triggers'),
       card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
         row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (canP(p.id, 'admin') ? 'off' : 'hidden')),
@@ -2860,6 +2876,7 @@ async function pageBuild(id) {
         meta: h('div', { class: 'meta' },
           b.preview ? h('span', {}, icon('branch'), h('a', { href: '#/projects/' + b.projectId + '/previews' }, h('b', {}, 'Preview of pull request #' + b.preview))) : null,
           h('span', {}, 'Trigger: ', h('b', {}, TRIGGER[b.trigger] || b.trigger)), b.by ? h('span', {}, 'By: ', h('b', {}, b.by)) : null,
+          b.chain ? h('span', {}, icon('link'), 'After ', h('a', { href: '#/projects/' + b.chain.project }, h('b', {}, b.chain.name + ' #' + b.chain.build))) : null,
           h('span', {}, icon('server'), h('b', {}, b.server || '?')), b.commit ? h('span', { title: b.changes && b.changes.subject ? b.changes.subject : b.commit }, icon('git'), h('b', {}, short(b.commit)),
             b.changes && b.changes.subject ? h('span', { class: 'head-subj' }, ' ' + b.changes.subject) : null) : null,
           h('span', {}, icon('clock'), el), h('span', { title: fmtDate(b.queued) }, 'queued ', ago(b.queued)),
@@ -2888,7 +2905,9 @@ async function pageBuild(id) {
     if (b.rollbackOf) reasonEl.append(h('div', { class: 'callout info' }, icon('history'), h('div', {},
       h('b', {}, 'Automatic rollback. '), 'Started because ', b.rollbackOfId ? h('a', { href: '#/builds/' + b.rollbackOfId }, 'build #' + b.rollbackOf) : 'build #' + b.rollbackOf,
       ' failed. It skips approval and is never rolled back itself.')));
-    if (b.status === 'queued') reasonEl.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, 'Waiting: another build of this project is running, or the server is offline (queued builds fail after 5 minutes offline).')));
+    if (b.status === 'queued') reasonEl.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, b.wait
+      ? [h('b', {}, waitTxt(b) + '. '), 'It starts when another build on that server finishes. An admin can change the server’s build slots on the Servers page.']
+      : 'Waiting: another build of this project is running, or the server is offline (queued builds fail after 5 minutes offline).')));
     if (b.status === 'awaiting') reasonEl.append(h('div', { class: 'callout warn' }, icon('shield'), h('div', {},
       h('b', {}, 'Waiting for approval. '), (b.project || 'This project') + ' requires an admin of the project to approve every deploy and rollback. ' + askWhat(b) + ' once approved. The request expires ' + fmtDate(b.approval && b.approval.expires) + ' (' + leftTxt(b.approval && b.approval.expires) + ').',
       canApprove(b, project) ? null : h('div', { class: 'hint', style: { marginTop: '6px' } }, approvalWhy(b, project)))));
@@ -3140,6 +3159,7 @@ function projectInput(p) {
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
     requireApproval: !!p.requireApproval, selfApprove: !!p.selfApprove, approvalHours: p.approvalHours || 0,
     autoRollback: !p.noAutoRollback, timeoutMins: p.timeoutMins || 0,
+    after: (p.after || []).slice(),
     alerts: (p.alerts || []).map(alertInputOf),
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
     dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}) };
@@ -3838,12 +3858,29 @@ async function pageEdit(id) {
     }, 300);
   };
   previewCron();
-  const trig = section('triggers', 'Triggers & Scheduling', 'Webhooks, schedules, git polling and approvals.',
+  // deploy chains: this project deploys by itself after the chosen ones succeed
+  const chainOthers = (summary ? summary.projects : []).filter((x) => !p || x.id !== p.id).sort((a, b) => a.name.localeCompare(b.name));
+  const chainNames = (ids) => ids.map((id) => (chainOthers.find((x) => x.id === id) || {}).name).filter(Boolean);
+  const chainThen = p ? chainOthers.filter((x) => (x.after || []).includes(p.id)) : [];
+  const chainBox = h('div', { class: 'chain-list' }, chainOthers.length ? chainOthers.map((x) => {
+    const loop = chainThen.some((y) => y.id === x.id);
+    return h('label', { class: 'check', title: loop ? x.name + ' already deploys after this project' : '' },
+      h('input', { type: 'checkbox', checked: f.after.includes(x.id), disabled: loop && !f.after.includes(x.id), onchange: (e) => {
+        f.after = e.target.checked ? f.after.concat(x.id) : f.after.filter((y) => y !== x.id); markDirty();
+      } }),
+      h('div', {}, h('b', {}, x.name), h('span', { class: 'hint' }, loop ? 'Deploys after this project, so it cannot be picked' : (x.server || ''))));
+  }) : h('div', { class: 'hint' }, 'There are no other projects to deploy after yet.'));
+  const trig = section('triggers', 'Triggers & Scheduling', 'Webhooks, schedules, git polling, deploy chains and approvals.',
     p ? h('label', { class: 'f' }, 'Webhook endpoint', h('div', { class: 'code-box' }, h('code', {}, p.webhookUrl), copyBtn(p.webhookUrl, 'Webhook URL')),
       h('span', { class: 'hint' }, 'Secret and setup instructions are on the project’s ', h('a', { href: '#/projects/' + p.id + '/webhook' }, 'Webhook & API'), ' tab.'))
       : h('div', { class: 'hint' }, 'A webhook URL and secret are generated when the project is created.'),
     h('label', { class: 'f' }, 'Schedule (cron, 5 fields, server time)', inp('cron', { mono: true, placeholder: '0 3 * * *', after: previewCron }), cronPrev),
     chk('pollScm', 'Poll git: only build if the branch changed', 'With a schedule on a git project, checks the remote head first and deploys only when it moved.'),
+    h('div', { class: 'ed-subh' }, 'Deploy chain'),
+    h('div', { class: 'hint' }, 'Deploy this project by itself after any of these projects deploys successfully. Rollbacks, previews, one-off branch deploys and failed deploys do not start it. The chained deploy still waits for this project’s approval and build slots.'),
+    chainBox,
+    p && p.afterHidden ? h('div', { class: 'hint' }, 'Also deploys after ' + p.afterHidden + ' project' + (p.afterHidden > 1 ? 's' : '') + ' you cannot see. Saving keeps ' + (p.afterHidden > 1 ? 'them' : 'it') + '.') : null,
+    chainThen.length ? h('div', { class: 'hint' }, 'After this project deploys, Dockup deploys: ' + chainThen.map((x) => x.name).join(', ') + '.') : null,
     h('div', { class: 'ed-subh' }, 'Production approvals'),
     chk('requireApproval', 'Require approval before every deploy', 'Deploys and rollbacks from pushes, schedules, the Deploy button and re-runs wait until an admin of this project approves them. Every alert channel and JSON webhook of the project is told when one is waiting. Restart, stop, down and pull still run at once.'),
     h('div', { class: 'grid g2' },
@@ -3954,7 +3991,7 @@ async function pageEdit(id) {
     env: () => [f.envFile ? 'server .env' : null, envRows ? plural(envRows.filter((r) => !r.comment && r.k).length, 'variable') : p && p.hasEnv ? 'encrypted variables' : null,
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
     steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
-    triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : '') + (f.requireApproval ? ' · approval required' : ''),
+    triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : '') + (f.after.length ? ' · after ' + chainNames(f.after).join(', ') : '') + (f.requireApproval ? ' · approval required' : ''),
     alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',
     danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
@@ -3964,7 +4001,7 @@ async function pageEdit(id) {
     source: () => (f.source.kind === 'git' ? (f.source.repo || '').trim() : (f.source.path || '').trim()) ? 'done' : 'req',
     env: () => f.envFile || f.files.length || f.params.length || f.profiles || envRows || (p && p.hasEnv) ? 'done' : 'opt',
     steps: () => f.healthUrl || f.preCmd || f.postCmd ? 'done' : 'opt',
-    triggers: () => f.cron || f.requireApproval ? 'done' : 'opt',
+    triggers: () => f.cron || f.requireApproval || f.after.length ? 'done' : 'opt',
     alerts: () => f.notifyUrls.length || f.alerts.length ? 'done' : 'opt',
     check: () => checkState,
   };
@@ -4353,9 +4390,20 @@ async function pageServers() {
   api('GET', '/api/settings/agents').then((r) => { autoBox.checked = !!r.autoUpdate; }).catch(() => autoLbl.remove());
   main.querySelector('.ph .actions') ? main.querySelector('.ph .actions').prepend(autoLbl) : main.querySelector('.ph').append(h('div', { class: 'actions' }, autoLbl));
   if (can('admin') && /[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/servers'); setTimeout(addServerFlow, 0); }
-  const actions = (s) => can('admin') && !s.local ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
+  // build slots: how many builds may run on the server at once
+  const setSlots = async (s) => {
+    const v = await promptDialog('Build slots on ' + s.name, 'How many builds may run on this server at once. More wait in the queue, oldest first, and start when one finishes. Leave empty or 0 for no limit. Git polls never wait for a slot.',
+      { label: 'Builds at once', value: s.slots ? String(s.slots) : '', placeholder: 'no limit', required: false, max: 3 });
+    if (v === null) return;
+    const n = v === '' ? 0 : Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 64) { fail(new Error('Enter a whole number from 0 to 64')); return; }
+    try { await api('PUT', '/api/servers/' + s.id + '/slots', { slots: n }); toast(n ? s.name + ' runs up to ' + n + ' build' + (n > 1 ? 's' : '') + ' at once' : s.name + ' has no build limit'); load(); } catch (x) { fail(x); }
+  };
+  const actions = (s) => can('admin') ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
     e.stopPropagation();
+    if (s.local) { menu(e.currentTarget, [{ header: s.name }, { label: 'Build slots…', icon: 'builds', run: () => setSlots(s) }]); return; }
     menu(e.currentTarget, [{ header: s.name },
+      { label: 'Build slots…', icon: 'builds', run: () => setSlots(s) },
       s.canUpdate ? { label: 'Update agent to ' + boot.version, icon: 'download', run: () => updateAgent(s) } : null,
       { label: 'Move to another machine', icon: 'rocket', run: () => moveServerFlow(s, load) },
       s.filePaths ? { label: 'Save server files now', icon: 'file', run: () => saveServerFiles(s, load) } : null,
@@ -4415,6 +4463,7 @@ async function pageServers() {
           fact('Docker engine', s.docker ? vTag(s.docker) : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
           fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
           fact('Projects', String(s.projects)),
+          fact('Build slots', s.slots ? s.slots + ' at once' + (s.slotWait ? ' · ' + s.slotWait + ' waiting' : '') : 'no limit', s.slotWait ? 'warnc' : ''),
           fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
         updateRow(s), movedRow(s, load),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
