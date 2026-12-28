@@ -40,6 +40,14 @@ func effTriggers(p *store.Project) (*repocfg.Triggers, bool) {
 	return p.Triggers, false
 }
 
+// fileRepo is the dockup.yml p reads, when it reads one.
+func fileRepo(p *store.Project) *store.RepoFile {
+	if rc := p.RepoConfig; rc != nil && rc.Enabled {
+		return p.RepoFile
+	}
+	return nil
+}
+
 // push is what a push webhook says, whatever git host sent it.
 type push struct {
 	Ref      string
@@ -238,7 +246,7 @@ func (h *Hub) saveRepoFile(id, commit string, rf *runner.RepoFile) {
 		if f, err := repocfg.Parse([]byte(rf.Text)); err != nil {
 			nf.Err = cut(err.Error(), 600)
 		} else {
-			nf.Triggers = f.Triggers
+			nf.Triggers, nf.Timeout, nf.Rollback = f.Triggers, f.Timeout, f.Rollback
 		}
 	}
 	h.db.Update(func(s *store.State) {
@@ -247,7 +255,8 @@ func (h *Hub) saveRepoFile(id, commit string, rf *runner.RepoFile) {
 			return
 		}
 		if rf.Name != "" && nf.Err != "" && p.RepoFile != nil {
-			nf.Triggers = p.RepoFile.Triggers // a broken file keeps the last good rules
+			// a broken file keeps the last good rules
+			nf.Triggers, nf.Timeout, nf.Rollback = p.RepoFile.Triggers, p.RepoFile.Timeout, p.RepoFile.Rollback
 		}
 		p.RepoFile = nf
 	})

@@ -551,6 +551,8 @@ type RepoFile struct {
 	Applied  []string  `json:"applied,omitempty"`
 	Ignored  []string  `json:"ignored,omitempty"`
 	Triggers *Triggers `json:"triggers,omitempty"`
+	Timeout  *int      `json:"timeout,omitempty"`  // minutes, from the last good file
+	Rollback *bool     `json:"rollback,omitempty"` // auto rollback, from the last good file
 }
 
 // Skip is a push that reached the project but did not deploy because of its

@@ -299,6 +299,12 @@ type File struct {
 	Health   *Health   `yaml:"health"`
 	Hooks    *Hooks    `yaml:"hooks"`
 	Build    *Build    `yaml:"build"`
+	// Timeout stops a build that runs longer, in minutes (0 = Dockup's
+	// default). Rollback turns going back to the last good deploy after a
+	// failed health check on or off. The hub applies both from the next
+	// build after the file is read.
+	Timeout  *int  `yaml:"timeout"`
+	Rollback *bool `yaml:"rollback"`
 }
 
 // Health is the health check after a deploy. An empty url turns it off.
@@ -416,6 +422,9 @@ func (f *File) Check() error {
 			return errors.New("health.timeout: must be between 0 and 3600 seconds")
 		}
 	}
+	if f.Timeout != nil && (*f.Timeout < 0 || *f.Timeout > 1440) {
+		return errors.New("timeout: must be between 0 and 1440 minutes")
+	}
 	if h := f.Hooks; h != nil {
 		for k, v := range map[string]*string{"hooks.pre": h.Pre, "hooks.post": h.Post} {
 			if v != nil && (len(*v) > maxHookSize || strings.ContainsRune(*v, 0)) {
@@ -443,5 +452,7 @@ func (f *File) Sets() []string {
 	add(f.Hooks != nil && f.Hooks.Post != nil, "post-deploy hook")
 	add(f.Build != nil && f.Build.NoCache != nil, "build cache")
 	add(f.Build != nil && f.Build.Pull != nil, "image pull")
+	add(f.Timeout != nil, "deploy timeout")
+	add(f.Rollback != nil, "auto rollback")
 	return out
 }

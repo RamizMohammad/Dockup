@@ -103,3 +103,13 @@ build:
 		}
 	}
 }
+
+func TestParseTimeoutRollback(t *testing.T) {
+	f, err := Parse([]byte("timeout: 45\nrollback: false\n"))
+	if err != nil || *f.Timeout != 45 || *f.Rollback {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if _, err := Parse([]byte("timeout: 5000\n")); err == nil {
+		t.Fatal("a timeout over a day is accepted")
+	}
+}

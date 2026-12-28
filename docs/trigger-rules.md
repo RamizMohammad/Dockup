@@ -63,6 +63,8 @@ hooks:                           # only if the project allows hooks from the fil
 build:
   pull: true
   no_cache: false
+timeout: 45                      # minutes a build may run (0 = Dockup's default)
+rollback: true                   # go back to the last good deploy if the health check fails
 ```
 
 ### Precedence
@@ -95,7 +97,11 @@ of a tag. A one-off branch deploy, a rollback or a preview never changes them.
 The project's Configuration tab shows which build read the file, what it set
 and what it ignored, and admins can open the file there.
 
+`timeout` and `rollback` are applied by the hub, so like the trigger rules they
+take effect from the next build after a deploy reads the file.
+
 ### Not covered yet
 
-Deploy timeouts, rollback on a failed health check, build slots and deploy
-chains are being added separately; the file does not set them yet.
+Registry logins and hook secrets stay in Dockup (they are secrets). Build slots
+are a server setting, and deploy chains link projects, so the file does not
+set them.

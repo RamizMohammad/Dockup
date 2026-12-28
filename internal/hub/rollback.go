@@ -32,6 +32,9 @@ const (
 // deployTimeout is how long a build of p may run.
 func deployTimeout(p *store.Project) time.Duration {
 	n := p.TimeoutMins
+	if rf := fileRepo(p); rf != nil && rf.Timeout != nil {
+		n = *rf.Timeout // dockup.yml
+	}
 	if n <= 0 {
 		n = defaultTimeoutMins
 	}
@@ -135,7 +138,11 @@ func rollbackWanted(b store.Build) bool {
 // records on b what it did. p is the project as it is after b finished;
 // forced says b's runner never stopped after its timeout.
 func (h *Hub) autoRollback(b *store.Build, p store.Project, forced bool) {
-	if p.NoAutoRollback || !rollbackWanted(*b) {
+	off := p.NoAutoRollback
+	if rf := fileRepo(&p); rf != nil && rf.Rollback != nil {
+		off = !*rf.Rollback // dockup.yml
+	}
+	if off || !rollbackWanted(*b) {
 		return
 	}
 	commit := p.LastCommit

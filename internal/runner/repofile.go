@@ -125,6 +125,12 @@ func readRepoFile(j *Job, dir string, composeFile *string, m *masker) (*RepoFile
 	if f.Triggers != nil {
 		applied("trigger rules")
 	}
+	if f.Timeout != nil {
+		applied("deploy timeout")
+	}
+	if f.Rollback != nil {
+		applied("auto rollback")
+	}
 	if len(rf.Applied) == 0 {
 		m.log("==> " + rf.Name + " sets nothing: the project's settings apply")
 	} else {
