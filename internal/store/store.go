@@ -346,7 +346,7 @@ type Server struct {
 type Credential struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
-	Kind    string    `json:"kind"` // git-token | ssh-key | secret-text | telegram | discord | slack | email
+	Kind    string    `json:"kind"` // git-token | ssh-key | secret-text | telegram | discord | slack | email | s3 | gdrive | registry
 	Enc     string    `json:"enc"`
 	Hint    string    `json:"hint"` // non-secret fingerprint shown in the UI
 	Created time.Time `json:"created"`
@@ -358,6 +358,29 @@ type Credential struct {
 	// Storage is the non-secret part of a storage credential (s3, gdrive).
 	// Its keys are sealed in Enc as JSON.
 	Storage *Storage `json:"storage,omitempty"`
+	// Registry is the non-secret part of a registry credential: the
+	// registry, who signs in and the servers that log in with it. Its
+	// password (or, for ECR, secret access key) is sealed in Enc as JSON.
+	Registry *Registry `json:"registry,omitempty"`
+}
+
+// Registry is a Docker registry login. Deploys on the servers it names (or
+// every server) and on the projects that pick it pull with it, without a
+// docker login on the server.
+type Registry struct {
+	Provider   string   `json:"provider"`             // dockerhub | ghcr | ecr | generic
+	Host       string   `json:"host"`                 // registry host, e.g. ghcr.io or 1234.dkr.ecr.eu-west-1.amazonaws.com
+	Username   string   `json:"username"`             // ecr: access key ID
+	Region     string   `json:"region,omitempty"`     // ecr
+	AllServers bool     `json:"allServers,omitempty"` // every server logs in with it
+	Servers    []string `json:"servers,omitempty"`    // server IDs that log in with it
+}
+
+// HookSecret hands a saved secret-text credential to the pre- and
+// post-deploy commands as an environment variable, masked in the log.
+type HookSecret struct {
+	Name         string `json:"name"` // environment variable
+	CredentialID string `json:"credentialId"`
 }
 
 // Storage is where a storage credential connects: the endpoint and region
@@ -459,6 +482,12 @@ type Project struct {
 	// beside state.json under logos/; empty shows the default icon.
 	Logo     string `json:"logo,omitempty"`
 	LogoType string `json:"logoType,omitempty"` // image/png, image/jpeg, image/gif, image/webp or image/svg+xml
+
+	// HookSecrets are saved secrets the hooks get as env, masked in logs.
+	HookSecrets []HookSecret `json:"hookSecrets,omitempty"`
+	// Registries are registry credentials the project's deploys log in
+	// with, beside those set up for its server.
+	Registries []string `json:"registries,omitempty"`
 	// RequireApproval makes every deploy and rollback wait until an admin
 	// of the project approves it. SelfApprove lets the person who started a
 	// deploy approve it too. ApprovalHours is how long a request waits

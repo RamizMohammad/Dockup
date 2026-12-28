@@ -10,6 +10,7 @@
 - [Deploying another branch once](branch-deploys.md): try a branch without changing the project's saved branch
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
+- [Private registries and hook secrets](registries-and-secrets.md): pull private images without docker login, and give hooks saved secrets
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
 - [Build slots and deploy chains](slots-and-chains.md): cap builds per server, deploy one project after another
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them

@@ -86,6 +86,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/credentials/{id}", h.auth("admin", h.deleteCred))
 	m.HandleFunc("POST /api/credentials/test", h.auth("admin", h.testCred))
 	m.HandleFunc("POST /api/credentials/probe", h.auth("admin", h.probeStorage))
+	m.HandleFunc("POST /api/credentials/registry-check", h.auth("admin", h.checkRegistry))
 	m.HandleFunc("GET /api/syncs", h.auth("viewer", h.listSyncs))
 	m.HandleFunc("POST /api/syncs", h.auth("admin", h.saveSync))
 	m.HandleFunc("POST /api/syncs/check", h.auth("admin", h.checkSync))
@@ -632,14 +633,14 @@ func (h *Hub) listCreds(w http.ResponseWriter, r *http.Request, u *store.User) {
 			lr := reachOf(s, u)
 			for _, c := range s.Credentials {
 				if lr.creds[c.ID] {
-					out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "hint": c.Hint, "notify": notifyView(c), "storage": c.Storage})
+					out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "hint": c.Hint, "notify": notifyView(c), "storage": c.Storage, "registry": c.Registry})
 				}
 			}
 			return
 		}
 		for _, c := range s.Credentials {
 			out = append(out, map[string]any{"id": c.ID, "name": c.Name, "kind": c.Kind, "created": c.Created, "hint": c.Hint,
-				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "notify": notifyView(c), "storage": c.Storage})
+				"used": c.Used, "usedBy": c.UsedBy, "projects": credUsers(s, c), "servers": regUsers(s, c), "notify": notifyView(c), "storage": c.Storage, "registry": c.Registry})
 		}
 	})
 	writeJSON(w, 200, out)
@@ -650,7 +651,7 @@ func (h *Hub) listCreds(w http.ResponseWriter, r *http.Request, u *store.User) {
 func credUsers(s *store.State, c *store.Credential) []string {
 	var used []string
 	for _, p := range s.Projects {
-		hit := p.Source.CredentialID == c.ID
+		hit := p.Source.CredentialID == c.ID || projectCredUse(p, c.ID)
 		for _, a := range p.Alerts {
 			for _, id := range a.CredIDs {
 				hit = hit || id == c.ID
@@ -684,6 +685,10 @@ func (h *Hub) fillCred(b credInput, c, prev *store.Credential) error {
 		c.Notify = &store.Notify{ChatIDs: a.ChatIDs, Channels: a.Channels, Email: a.Email}
 	case store.StorageKinds[b.Kind]:
 		return h.storageCred(b, c, prev)
+	case b.Kind == "registry":
+		return h.registryCred(b, c, prev)
+	case b.Kind == "secret-text":
+		return h.secretCred(b, c, prev)
 	case b.Kind == "git-token" || b.Kind == "ssh-key":
 		if b.Secret == "" && prev != nil {
 			return nil
@@ -696,7 +701,7 @@ func (h *Hub) fillCred(b credInput, c, prev *store.Credential) error {
 		}
 		c.Enc, c.Hint = h.db.Seal(b.Secret), credHint(b.Kind, b.Secret)
 	default:
-		return errors.New("kind must be git-token, ssh-key, telegram, discord, slack, email, s3 or gdrive")
+		return errors.New("kind must be git-token, ssh-key, secret-text, registry, telegram, discord, slack, email, s3 or gdrive")
 	}
 	return nil
 }
@@ -775,6 +780,7 @@ func (h *Hub) updateCred(w http.ResponseWriter, r *http.Request, u *store.User) 
 			return
 		}
 		c.Name, c.Enc, c.Hint, c.Notify, c.Storage = next.Name, next.Enc, next.Hint, next.Notify, next.Storage
+		c.Registry = next.Registry
 	})
 	if err != nil {
 		fail(w, 400, err.Error())
@@ -983,6 +989,9 @@ type projectInput struct {
 	RegenWebhook bool              `json:"regenWebhook"`
 	Scale        *store.Scale      `json:"scale"`
 	Dockerfile   *store.Dockerfile `json:"dockerfile"`
+
+	Registries  []string           `json:"registries"`
+	HookSecrets []store.HookSecret `json:"hookSecrets"`
 
 	RequireApproval bool `json:"requireApproval"`
 	SelfApprove     bool `json:"selfApprove"`
@@ -1262,6 +1271,9 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 				return
 			}
 		}
+		if err = checkProjectCreds(s, &in); err != nil {
+			return
+		}
 		alerts, aerr := resolveAlerts(s, in.Alerts)
 		if aerr != nil {
 			err = aerr
@@ -1290,6 +1302,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.Alerts = alerts
 		p.Scale = in.Scale
 		p.Dockerfile = in.Dockerfile
+		p.Registries, p.HookSecrets = in.Registries, in.HookSecrets
 		p.RequireApproval, p.SelfApprove, p.ApprovalHours = in.RequireApproval, in.SelfApprove, in.ApprovalHours
 		if in.AutoRollback != nil {
 			p.NoAutoRollback = !*in.AutoRollback

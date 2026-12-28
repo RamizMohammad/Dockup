@@ -407,6 +407,9 @@ type credInput struct {
 	// Storage is an s3 or gdrive credential: where it connects, and new keys
 	// (nil keeps the saved ones).
 	Storage *storageInput `json:"storage"`
+	// Registry is a registry credential: where and who signs in, and the
+	// servers that log in with it. The password comes in Secret.
+	Registry *registryInput `json:"registry"`
 }
 
 // storageInput is the form of a storage credential.

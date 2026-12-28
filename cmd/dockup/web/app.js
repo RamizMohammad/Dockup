@@ -3161,6 +3161,7 @@ function projectInput(p) {
     autoRollback: !p.noAutoRollback, timeoutMins: p.timeoutMins || 0,
     after: (p.after || []).slice(),
     alerts: (p.alerts || []).map(alertInputOf),
+    registries: (p.registries || []).slice(), hookSecrets: (p.hookSecrets || []).map((x) => Object.assign({}, x)),
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
     dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}) };
 }
@@ -3610,7 +3611,7 @@ async function pageEdit(id) {
 
   // --- source
   const srcBody = h('div', { class: 'stack' });
-  const gitCreds = () => creds.filter((c) => !isNotify(c.kind));
+  const gitCreds = () => creds.filter((c) => isGitKind(c.kind));
   const credSel = () => h('select', { class: 'inp', onchange: (e) => { f.source.credentialId = e.target.value; markDirty(); } },
     h('option', { value: '' }, 'None (public repository)'), gitCreds().map((c) => h('option', { value: c.id, selected: c.id === f.source.credentialId }, c.name + ' (' + (c.kind === 'ssh-key' ? 'SSH key' : 'access token') + ')')));
   const drawSrc = () => {
@@ -3841,7 +3842,8 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'Deploy timeout (minutes)', inp('timeoutMins', { type: 'number', min: '0', max: '1440', placeholder: '30' }),
         h('span', { class: 'hint' }, 'A build that runs longer is stopped and fails, so a hung pull, build or hook stops holding up the queue. Empty = 30.'))),
     h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'),
-      h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))));
+      h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))),
+    deployLogins(f, () => creds, () => servers, markDirty));
 
   // --- triggers
   const cronPrev = h('div', { class: 'hint' });
@@ -3990,7 +3992,8 @@ async function pageEdit(id) {
       : ((f.source.path || '').trim() || 'No path yet'),
     env: () => [f.envFile ? 'server .env' : null, envRows ? plural(envRows.filter((r) => !r.comment && r.k).length, 'variable') : p && p.hasEnv ? 'encrypted variables' : null,
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
-    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null].filter(Boolean).join(' · '),
+    steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null,
+      f.registries.length ? plural(f.registries.length, 'registry login') : null, f.hookSecrets.length ? plural(f.hookSecrets.length, 'hook secret') : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : '') + (f.after.length ? ' · after ' + chainNames(f.after).join(', ') : '') + (f.requireApproval ? ' · approval required' : ''),
     alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',
@@ -4532,6 +4535,45 @@ function railPage(items, opts) {
   return { el, open, refresh };
 }
 
+// deployLogins is the project form's part for registry logins and the
+// saved secrets its hooks get. creds() and servers() read the form's lists.
+function deployLogins(f, creds, servers, markDirty) {
+  const box = h('div', { class: 'stack' });
+  const addCred = (kind, done) => credModal({ kind, fixed: true, onSaved: async (id) => {
+    try { const l = await api('GET', '/api/credentials'); creds().splice(0, creds().length, ...l); } catch (e) { fail(e); }
+    done(id); markDirty(); draw();
+  } });
+  const draw = () => {
+    clear(box);
+    const regs = creds().filter((c) => c.kind === 'registry'), secs = creds().filter((c) => c.kind === 'secret-text');
+    const srv = servers().find((x) => x.id === f.serverId);
+    const wide = regs.filter((c) => c.registry && (c.registry.allServers || (c.registry.servers || []).includes(f.serverId)) && !f.registries.includes(c.id));
+    const regPick = regs.length ? multiPick(regs.map((c) => ({ v: c.id, t: c.name, sub: (c.registry || {}).host || '' })), f.registries, () => markDirty(),
+      { placeholder: 'None picked', add: can('admin') ? { label: 'Add a registry login', run: () => addCred('registry', (id) => { if (id && !f.registries.includes(id)) f.registries.push(id); }) } : null })
+      : h('div', { class: 'al-nocred' }, icon('image'), h('span', { class: 'grow' }, can('admin') ? 'No registry login saved yet.' : 'None of your projects uses a registry login yet. Ask a hub admin.'),
+        can('admin') ? h('button', { type: 'button', class: 'btn sm', onclick: () => addCred('registry', (id) => { if (id) f.registries.push(id); }) }, icon('plus'), 'Add registry login') : null);
+    box.append(nfD('Registry logins', regPick, wide.length
+      ? 'Deploys on ' + (srv ? srv.name : 'this server') + ' already log in with ' + wide.map((c) => c.name).join(', ') + '. Pick more for this project only; for the same registry, the project’s own login wins.'
+      : 'Deploys pull and build with these logins, without a docker login on the server. Set up the login once under Credentials for every server instead, if many projects need it.'));
+    const rows = h('div', { class: 'stack', style: { gap: '6px' } });
+    f.hookSecrets.forEach((x, i) => {
+      const name = h('input', { class: 'inp mono sm', value: x.name || '', placeholder: 'SENTRY_AUTH_TOKEN', spellcheck: 'false', autocomplete: 'off',
+        oninput: (e) => { x.name = e.target.value.trim(); markDirty(); } });
+      const sel = h('select', { class: 'inp sm', onchange: (e) => {
+        if (e.target.value === 'new') { e.target.value = x.credentialId || ''; addCred('secret-text', (id) => { if (id) x.credentialId = id; }); return; }
+        x.credentialId = e.target.value; markDirty();
+      } }, h('option', { value: '' }, secs.length ? 'Pick a saved secret' : 'No saved secret yet'),
+      secs.map((c) => h('option', { value: c.id, selected: c.id === x.credentialId }, c.name)), can('admin') ? h('option', { value: 'new' }, '+ Add a secret…') : null);
+      rows.append(h('div', { class: 'kv' }, name, h('span', { class: 'eq' }, '='), sel, h('span'),
+        h('button', { type: 'button', class: 'icon-btn', title: 'Remove', onclick: () => { f.hookSecrets.splice(i, 1); markDirty(); draw(); } }, icon('x'))));
+    });
+    rows.append(h('div', {}, h('button', { type: 'button', class: 'btn sm', onclick: () => { f.hookSecrets.push({ name: '', credentialId: '' }); markDirty(); draw(); } }, icon('plus'), 'Add hook secret')));
+    box.append(nfD('Hook secrets', rows, 'The pre- and post-deploy commands get each one as an environment variable, like $SENTRY_AUTH_TOKEN. Compose and the containers do not. The value is masked in the log.'));
+  };
+  draw();
+  return box;
+}
+
 // ---------- credentials: git access and alert channels ----------
 // Notification credentials hold a Telegram bot, Discord or Slack webhooks, or
 // an email account. Project alerts pick them from a dropdown.
@@ -4544,11 +4586,15 @@ const CRED_KINDS = {
   email: { t: 'Email', ic: 'mail', d: 'An app password or your own SMTP host.' },
   s3: { t: 'S3 storage', ic: 'box', d: 'Amazon S3 or an S3-compatible service (R2, B2, MinIO…), for code archives from Sync.' },
   gdrive: { t: 'Google Drive', ic: 'google', d: 'A service account or an OAuth refresh token, for code archives from Sync.' },
+  registry: { t: 'Registry login', ic: 'image', d: 'Docker Hub, GitHub, Amazon ECR or your own registry, so servers pull private images.' },
+  'secret-text': { t: 'Secret text', ic: 'variables', d: 'One secret value, such as an API key, for pre- and post-deploy commands.' },
 };
 const isNotify = (k) => !!ALERT_KINDS[k];
 const isStorage = (k) => k === 's3' || k === 'gdrive';
+const isDeploySecret = (k) => k === 'registry' || k === 'secret-text';
+const isGitKind = (k) => k === 'git-token' || k === 'ssh-key' || k === 'secret-text';
 const credIc = (k, big) => isNotify(k) ? h('span', { class: 'al-ic k-' + k + (big ? ' big' : '') }, icon(CRED_KINDS[k].ic))
-  : isStorage(k) ? h('span', { class: 'cr-ic st' }, icon(CRED_KINDS[k].ic))
+  : isStorage(k) || isDeploySecret(k) ? h('span', { class: 'cr-ic st' }, icon(CRED_KINDS[k].ic))
     : h('span', { class: 'cr-ic ' + (k === 'ssh-key' ? 'ssh' : 'tok') }, icon(k === 'ssh-key' ? 'lock' : 'key'));
 // storageDraft is the form of an s3 or gdrive credential. Saved keys stay on
 // the hub: keys null keeps them.
@@ -4591,6 +4637,44 @@ function storageForm(d) {
         nfL('Client secret', nfSecret(k, 'clientSecret', 'GOCSPX-…')),
         nfL('Refresh token', nfSecret(k, 'refreshToken', '1//0g…'), null, 'full'))),
     d.mode === 'service' ? 'Paste the whole JSON key file from Google Cloud → IAM → Service accounts → Keys.' : ''));
+  };
+  draw();
+  return box;
+}
+// registryDraft is the form of a registry credential. The password stays
+// on the hub: an empty secret keeps it.
+const REG_PROVIDERS = [['dockerhub', 'Docker Hub', 'box'], ['ghcr', 'GitHub', 'github'], ['ecr', 'Amazon ECR', 'server'], ['generic', 'Other registry', 'globe']];
+function registryDraft(cur) {
+  const r = (cur && cur.registry) || {};
+  return { id: cur ? cur.id : '', saved: !!cur, provider: r.provider || 'dockerhub', host: r.host && r.provider !== 'dockerhub' && r.provider !== 'ghcr' ? r.host : '',
+    username: r.username || '', region: r.region || '', allServers: !!r.allServers, servers: (r.servers || []).slice(), secret: '' };
+}
+const registryPayload = (name, d) => ({ id: d.id, name, kind: 'registry', secret: d.secret,
+  registry: { provider: d.provider, host: d.host, username: d.username, region: d.region, allServers: d.allServers, servers: d.allServers ? [] : d.servers } });
+function registryForm(d) {
+  const box = h('div', { class: 'stack' });
+  let servers = null;
+  api('GET', '/api/servers').then((l) => { servers = l; draw(); }).catch(() => { servers = []; draw(); });
+  const txt = (k, ph) => h('input', { class: 'inp mono', value: d[k] || '', placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { d[k] = e.target.value.trim(); } });
+  const draw = () => {
+    clear(box);
+    const P = d.provider;
+    const user = P === 'ecr' ? nfL(nfReq('Access key ID'), txt('username', 'AKIA…'), 'An IAM key with ecr:GetAuthorizationToken and pull rights. Dockup trades it for a 12-hour registry password before each deploy.')
+      : nfL(nfReq(P === 'ghcr' ? 'GitHub user name' : 'User name'), txt('username', P === 'ghcr' ? 'your-github-login' : 'deploy-bot'));
+    const pw = nfL(d.saved ? (P === 'ecr' ? 'New secret access key' : 'New password or token') : nfReq(P === 'ecr' ? 'Secret access key' : P === 'generic' ? 'Password or token' : 'Access token'),
+      nfSecret(d, 'secret', d.saved ? 'Leave empty to keep the saved one' : P === 'ghcr' ? 'ghp_… with read:packages' : P === 'dockerhub' ? 'dckr_pat_… (read-only)' : '••••••••'),
+      P === 'ghcr' ? 'A classic personal access token with read:packages.' : P === 'dockerhub' ? 'A Docker Hub personal access token with Read-only access.' : null);
+    const where = servers === null ? h('span', { class: 'hint' }, icon('loader', 'spin'), ' Loading servers…')
+      : h('div', { class: 'stack', style: { gap: '6px' } },
+        h('label', { class: 'al-ev' }, h('input', { type: 'checkbox', checked: d.allServers, onchange: (e) => { d.allServers = e.target.checked; draw(); } }), h('span', {}, 'Every server')),
+        d.allServers ? null : servers.map((sv) => h('label', { class: 'al-ev' }, h('input', { type: 'checkbox', checked: d.servers.includes(sv.id),
+          onchange: (e) => { d.servers = e.target.checked ? d.servers.concat(sv.id) : d.servers.filter((x) => x !== sv.id); } }), h('span', {}, sv.name + (sv.local ? ' (hub)' : '')))));
+    box.append(nfD('Registry', h('div', { class: 'seg' }, REG_PROVIDERS.map(([v, l, ic]) => h('button', { type: 'button', class: P === v ? 'on' : '', onclick: () => { d.provider = v; draw(); } }, icon(ic), l)))),
+      h('div', { class: 'fgrid' },
+        P === 'ecr' ? nfL(nfReq('Registry'), txt('host', '123456789012.dkr.ecr.eu-west-1.amazonaws.com'), 'The part of the image name before the first slash.', 'full')
+          : P === 'generic' ? nfL(nfReq('Registry host'), txt('host', 'registry.example.com:5000'), 'The part of the image name before the first slash. Over https.', 'full') : null,
+        user, pw,
+        nfD('Log in on', where, 'Deploys on these servers pull with this login. A project can also pick it under Build Steps, for its own deploys only.', 'full')));
   };
   draw();
   return box;
@@ -4719,7 +4803,20 @@ function credModal(o) {
   const secret = h('textarea', { class: 'inp mono', rows: '5', spellcheck: 'false', autocomplete: 'off' });
   const seg = cur || o.fixed ? null : h('div', { class: 'seg cr-kinds' });
   const form = h('div', { class: 'stack' });
-  const payload = () => isNotify(kind) ? notifyPayload(name.value.trim(), draft(kind)) : isStorage(kind) ? storagePayload(name.value.trim(), draft(kind)) : { name: name.value.trim(), kind, secret: secret.value };
+  const reg = registryDraft(cur && cur.kind === 'registry' ? cur : null);
+  const payload = () => isNotify(kind) ? notifyPayload(name.value.trim(), draft(kind)) : isStorage(kind) ? storagePayload(name.value.trim(), draft(kind))
+    : kind === 'registry' ? registryPayload(name.value.trim(), reg) : { name: name.value.trim(), kind, secret: secret.value };
+  const checkRow = () => {
+    const st = h('span', { class: 'al-status' });
+    const b = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      b.disabled = true;
+      clear(st).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Signing in…'));
+      try { await api('POST', '/api/credentials/registry-check', payload()); clear(st).append(h('span', { class: 'okc' }, icon('check'), ' The registry took the login.')); }
+      catch (e) { clear(st).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); }
+      finally { b.disabled = false; }
+    } }, icon('shield'), 'Check login');
+    return h('div', { class: 'cr-test' }, b, st, h('span', { class: 'hint' }, 'Signs in from the hub. Nothing is pulled.'));
+  };
   const testRow = () => {
     const st = h('span', { class: 'al-status' });
     const b = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
@@ -4733,13 +4830,15 @@ function credModal(o) {
   };
   const draw = () => {
     if (seg) clear(seg).append(Object.entries(CRED_KINDS).map(([k, K]) => h('button', { type: 'button', class: kind === k ? 'on' : '', onclick: () => { kind = k; draw(); } }, icon(K.ic), K.t)));
-    name.placeholder = { 'git-token': 'github-deploy-token', 'ssh-key': 'github-deploy-key', telegram: 'Ops Telegram bot', discord: 'Team Discord', slack: 'Deploys on Slack', email: 'Team email', s3: 'Backups bucket', gdrive: 'Team Drive' }[kind];
+    name.placeholder = { 'git-token': 'github-deploy-token', 'ssh-key': 'github-deploy-key', telegram: 'Ops Telegram bot', discord: 'Team Discord', slack: 'Deploys on Slack', email: 'Team email', s3: 'Backups bucket', gdrive: 'Team Drive', registry: 'ghcr-pull', 'secret-text': 'sentry-auth-token' }[kind];
     clear(form);
     if (isNotify(kind)) { form.append(notifyForm(draft(kind)), testRow()); return; }
     if (isStorage(kind)) { form.append(storageForm(draft(kind)), h('div', { class: 'hint' }, 'Check it against a bucket or folder from the sync it is used in (Check connections).')); return; }
-    secret.placeholder = cur ? 'Leave empty to keep the saved secret' : kind === 'ssh-key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…' : 'ghp_… / glpat-…';
+    if (kind === 'registry') { form.append(registryForm(reg), checkRow()); return; }
+    secret.placeholder = cur ? 'Leave empty to keep the saved secret' : kind === 'ssh-key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…' : kind === 'secret-text' ? 'the secret value' : 'ghp_… / glpat-…';
     form.append(nfL(cur ? 'New secret' : nfReq('Secret'), secret), h('div', { class: 'hint' }, kind === 'ssh-key'
       ? 'Use a read-only deploy key. Host keys are trusted on first use (accept-new).'
+      : kind === 'secret-text' ? 'Pick it under a project’s Build Steps as a hook secret: the pre- and post-deploy commands get it as an environment variable, and it is masked in the log.'
       : 'Sent as HTTP basic auth to the repository host only. Use a read-only, fine-grained token (a sync target needs write access).'));
   };
   draw();
@@ -4802,9 +4901,10 @@ async function pageCredentials() {
   const main = shell('credentials'); if (adminOnly(main)) return;
   const list = await api('GET', '/api/credentials').catch((e) => { fail(e); return []; });
   const add = (kind) => credModal({ kind });
-  const used = (c) => (c.projects || []).length > 0;
+  const usesOf = (c) => (c.projects || []).concat(c.servers || []);
+  const used = (c) => usesOf(c).length > 0;
   const idle = (c) => used(c) && !isZero(c.used) && Date.now() - new Date(c.used) > 90 * 864e5;
-  const stN = list.filter((c) => isStorage(c.kind)).length, gitN = list.filter((c) => !isNotify(c.kind) && !isStorage(c.kind)).length, alertN = list.length - gitN - stN, unused = list.filter((c) => !used(c)).length, stale = list.filter(idle).length;
+  const stN = list.filter((c) => isStorage(c.kind)).length, depN = list.filter((c) => isDeploySecret(c.kind)).length, gitN = list.filter((c) => !isNotify(c.kind) && !isStorage(c.kind) && !isDeploySecret(c.kind)).length, alertN = list.length - gitN - stN - depN, unused = list.filter((c) => !used(c)).length, stale = list.filter(idle).length;
   main.append(pageHeader([{ label: 'admin' }, { label: 'credentials' }], 'Credentials', { sub: 'Encrypted secrets for private repositories and for build alerts. Never shown again after saving.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: () => add() }, icon('plus'), 'Add credential')] }));
   if (!list.length) {
@@ -4814,24 +4914,26 @@ async function pageCredentials() {
     return;
   }
   main.append(h('div', { class: 'grid g4' },
-    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') }),
+    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') + (depN ? ' · ' + depN + ' for deploys' : '') }),
     kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
     kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
     kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
-  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['unused', 'Unused', 'alert', unused]];
+  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['deploy', 'Registries & secrets', 'image', depN], ['unused', 'Unused', 'alert', unused]];
   const test = async (c, btn) => {
     btn.disabled = true;
     try { await api('POST', '/api/credentials/test', { id: c.id, name: c.name, kind: c.kind, notify: c.notify, keys: null }); toast('Test sent to ' + c.name); }
     catch (e) { fail(e); } finally { btn.disabled = false; }
   };
   const card = (c) => {
-    const K = CRED_KINDS[c.kind] || { t: c.kind }, nt = isNotify(c.kind), projs = c.projects || [];
+    const K = CRED_KINDS[c.kind] || { t: c.kind }, nt = isNotify(c.kind), projs = usesOf(c);
     // two facts in the same place on every card, so the cards line up
     const hint = c.hint || '', cut = hint.lastIndexOf('SHA256:');
     const pre = cut > 0 ? hint.slice(0, cut).trim() : '', fpv = cut >= 0 ? hint.slice(cut) : hint;
-    const stg = c.storage || {};
-    const facts = nt ? [['Sends to', credSummary(c) || 'Not set yet', false], ['Key', hint || 'Saved on the hub', true]]
+    const stg = c.storage || {}, rg = c.registry || {};
+    const facts = c.kind === 'registry' ? [['Registry', rg.host || '–', true], ['Signs in as', rg.provider === 'ecr' ? hint.replace(/^Amazon ECR · /, '') : rg.username || '–', true]]
+      : c.kind === 'secret-text' ? [['Used as', 'Hook secret or token', false], ['Fingerprint', fpv || 'none', true]]
+      : nt ? [['Sends to', credSummary(c) || 'Not set yet', false], ['Key', hint || 'Saved on the hub', true]]
       : c.kind === 's3' ? [['Endpoint', stg.endpoint ? stg.endpoint.replace(/^https?:\/\//, '') : 'Amazon S3' + (stg.region ? ' · ' + stg.region : ''), true], ['Access key', hint || 'Saved on the hub', true]]
       : c.kind === 'gdrive' ? [['Signs in with', stg.mode === 'oauth' ? 'OAuth refresh token' : 'Service account', false], ['Account', stg.account || hint || 'Saved on the hub', true]]
       : c.kind === 'ssh-key' ? [['Format', pre ? pre.toUpperCase() + ' private key' : 'Private key', false], ['Fingerprint', fpv || 'none', true]]
@@ -4845,7 +4947,7 @@ async function pageCredentials() {
     const shown = projs.slice(0, CR_CHIPS), more = projs.length - shown.length;
     return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
       h('div', { class: 'cr-top' }, credIc(c.kind),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : isStorage(c.kind) ? K.t + ' for Sync' : K.t + ' alerts')),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : isStorage(c.kind) ? K.t + ' for Sync' : isDeploySecret(c.kind) ? K.t + ' for deploys' : K.t + ' alerts')),
         used(c) ? (idle(c) ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
       h('dl', { class: 'cr-fp' }, facts.map(([k, v, mono]) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', { class: mono ? 'm' : '', title: v }, v)))),
       h('div', { class: 'cr-uses' },
@@ -4853,7 +4955,8 @@ async function pageCredentials() {
         h('div', { class: 'cr-chips' }, projs.length ? [
           shown.map((n) => h('span', { class: 'cr-chip', title: n }, n)),
           more > 0 ? h('button', { type: 'button', class: 'cr-chip more', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'See all ' + projs.length + ' projects', onclick: (e) => credUsesPop(e.currentTarget, c) }, '+' + more + ' more') : null,
-        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : isStorage(c.kind) ? 'Pick it as a destination of a sync.' : 'Pick it under a project’s Source & Compose, or in a sync.'))),
+        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : isStorage(c.kind) ? 'Pick it as a destination of a sync.'
+          : c.kind === 'registry' ? 'Pick the servers it logs in on, or pick it under a project’s Build Steps.' : c.kind === 'secret-text' ? 'Pick it under a project’s Build Steps, as a hook secret.' : 'Pick it under a project’s Source & Compose, or in a sync.'))),
       h('div', { class: 'cr-foot' },
         h('div', { class: 'cr-meta' },
           h('div', { class: 'cr-ml', title: isZero(c.used) ? '' : fmtDate(c.used) + (by ? ' · ' + by : '') }, icon(nt ? 'send' : 'history'), h('span', { class: 'cr-mt' }, last), by ? h('span', { class: 'cr-mby' }, by) : null),
@@ -4868,10 +4971,10 @@ async function pageCredentials() {
   };
   const draw = () => {
     clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
-    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind) && !isStorage(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'storage' && isStorage(c.kind)) || (credFilter === 'unused' && !used(c)));
+    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind) && !isStorage(c.kind) && !isDeploySecret(c.kind)) || (credFilter === 'deploy' && isDeploySecret(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'storage' && isStorage(c.kind)) || (credFilter === 'unused' && !used(c)));
     clear(grid).append(rows.map(card), credFilter !== 'unused'
-      ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : credFilter === 'storage' ? 's3' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
-        h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : credFilter === 'storage' ? 'S3 or Google Drive' : 'Git access, an alert channel or storage')) : null);
+      ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : credFilter === 'storage' ? 's3' : credFilter === 'deploy' ? 'registry' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
+        h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : credFilter === 'storage' ? 'S3 or Google Drive' : credFilter === 'deploy' ? 'A registry login or a secret for hooks' : 'Git access, an alert channel, storage or a registry')) : null);
     if (!rows.length) grid.append(h('div', { class: 'faint' }, 'Nothing here.'));
   };
   draw();

@@ -59,6 +59,12 @@ type Job struct {
 	Scale          *Scale            `json:"scale,omitempty"`      // load balancer + autoscaling (preview), nil = off
 	Preview        *Preview          `json:"preview,omitempty"`    // pull request preview stack, nil = the project's own stack
 	ConfigKey      string            `json:"configKey,omitempty"`  // deploys: key for the config snapshot's fingerprints, "" = no snapshot
+
+	// Registries are the logins compose pulls and builds with, through a
+	// docker config of the run's own. HookEnv goes to the hooks only. Both
+	// are masked in the log.
+	Registries []RegistryAuth    `json:"registries,omitempty"`
+	HookEnv    map[string]string `json:"hookEnv,omitempty"`
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -255,6 +261,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 	for _, n := range j.SecretParams {
 		m.add(j.Params[n])
 	}
+	maskLogins(j, m)
 	defer func() {
 		if p := recover(); p != nil {
 			res.Err = fmt.Sprint("internal error: ", p)
@@ -280,6 +287,12 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 	started := time.Now()
 	dir, composeFile, commit := j.Path, j.ComposeFile, ""
 	env := buildEnv(j.Params)
+	if dc, cleanup, err := dockerConfig(j, env, m); err != nil {
+		return "", err
+	} else if dc != "" {
+		defer cleanup()
+		env = append(env, "DOCKER_CONFIG="+dc)
+	}
 	if j.Preview != nil && j.Action == "down" {
 		if err := r.previewDown(ctx, j, env, m); err != nil {
 			return "", err
@@ -570,7 +583,7 @@ func (r *Runner) deploy(ctx context.Context, j Job, dir, cdir, full, commit stri
 	if j.PreCmd != "" && (j.Action == "deploy" || j.Action == "rollback") {
 		m.begin("pre-deploy")
 		m.log("==> pre-deploy command")
-		if err := r.stream(ctx, cdir, env, m, "sh", "-c", j.PreCmd); err != nil {
+		if err := r.stream(ctx, cdir, hookEnv(env, j), m, "sh", "-c", j.PreCmd); err != nil {
 			return commit, fmt.Errorf("pre command: %w", err)
 		}
 	}
@@ -654,7 +667,7 @@ func (r *Runner) deploy(ctx context.Context, j Job, dir, cdir, full, commit stri
 	if j.PostCmd != "" && (j.Action == "deploy" || j.Action == "rollback") {
 		m.begin("post-deploy")
 		m.log("==> post-deploy command")
-		if err := r.stream(ctx, cdir, env, m, "sh", "-c", j.PostCmd); err != nil {
+		if err := r.stream(ctx, cdir, hookEnv(env, j), m, "sh", "-c", j.PostCmd); err != nil {
 			return commit, fmt.Errorf("post command: %w", err)
 		}
 	}

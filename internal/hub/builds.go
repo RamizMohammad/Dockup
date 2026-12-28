@@ -499,6 +499,9 @@ func (h *Hub) startBuild(it startItem) {
 		h.logs.Append(it.b.ID, fmt.Sprintf("==> one-off deploy of branch %s: the project's saved branch stays %s", it.b.Branch, savedBranch(&it.p)))
 	}
 	job, err := h.jobFor(it.b, it.p)
+	if err == nil {
+		err = h.jobLogins(&job, it)
+	}
 	if err == nil && it.b.Preview > 0 {
 		err = h.previewJob(&job, it.b, it.p, it.sv)
 	}

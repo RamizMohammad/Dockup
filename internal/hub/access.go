@@ -168,6 +168,12 @@ func reachOf(s *store.State, u *store.User) limitedReach {
 				lr.creds[id] = true
 			}
 		}
+		for _, id := range p.Registries {
+			lr.creds[id] = true
+		}
+		for _, x := range p.HookSecrets {
+			lr.creds[x.CredentialID] = true
+		}
 	}
 	return lr
 }
@@ -193,6 +199,16 @@ func checkReach(s *store.State, u *store.User, in *projectInput) error {
 			if !lr.creds[id] {
 				return errors.New("you can only use the saved notification credentials your projects already use: ask an admin to add another")
 			}
+		}
+	}
+	for _, id := range in.Registries {
+		if !lr.creds[id] {
+			return errors.New("you can only use the registry logins your projects already use: ask an admin to add another")
+		}
+	}
+	for _, x := range in.HookSecrets {
+		if !lr.creds[x.CredentialID] {
+			return errors.New("you can only use the saved secrets your projects already use: ask an admin to add another")
 		}
 	}
 	return nil
