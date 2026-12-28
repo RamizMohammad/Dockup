@@ -321,6 +321,20 @@ const waitTxt = (b) => b.wait ? b.wait.charAt(0).toUpperCase() + b.wait.slice(1)
 const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pull request preview' }, 'PR #' + b.preview) : null;
 // a one-off deploy of a branch other than the project's saved one
 const branchTag = (b) => b && b.branch ? h('span', { class: 'badge warn br-tag', title: 'One-off deploy of branch ' + b.branch + '. The project\'s saved branch was not changed.' }, icon('branch'), b.branch) : null;
+// a deploy of a tag that the project's trigger rules let through
+const tagTag = (b) => b && b.tag ? h('span', { class: 'badge ok br-tag', title: 'Deploy of tag ' + b.tag + (b.tagCommit ? ' (' + short(b.tagCommit) + ')' : '') }, icon('tag'), b.tag) : null;
+// effTrig: the trigger rules in force, and whether dockup.yml set them
+const effTrig = (p) => p.repoConfig && p.repoConfig.enabled && p.repoFile && p.repoFile.triggers ? { t: p.repoFile.triggers, file: true } : { t: p.triggers || null, file: false };
+function trigDesc(t, branch) {
+  const tags = t && (t.tags || []).length ? 'tags ' + t.tags.join(', ') : 'any tag';
+  if (t && t.on === 'tags') return tags + ' only';
+  if (t && t.on === 'both') return 'pushes to ' + branch + ' and ' + tags;
+  return 'pushes to ' + branch;
+}
+function pathDesc(t) {
+  if (!t || (!(t.paths || []).length && !(t.ignore || []).length)) return 'every changed file counts';
+  return [(t.paths || []).length ? 'only ' + t.paths.join(', ') : null, (t.ignore || []).length ? 'never ' + t.ignore.join(', ') : null].filter(Boolean).join(' · ');
+}
 
 // =====================================================================
 //  state, roles, cleanup
@@ -1678,7 +1692,7 @@ function leftTxt(t) {
   return hr >= 48 ? Math.floor(hr / 24) + ' days left' : hr >= 1 ? hr + 'h left' : Math.max(1, Math.round(ms / 6e4)) + ' min left';
 }
 const askWhat = (b) => b.action === 'rollback' ? 'Rolls back to ' + short(b.commit) + (b.branch ? ' (branch ' + b.branch + ')' : '')
-  : 'Deploys ' + (b.commit ? short(b.commit) : b.branch ? 'the latest commit of branch ' + b.branch + ' once, without changing the saved branch' : 'the latest commit of the branch');
+  : 'Deploys ' + (b.tag ? 'tag ' + b.tag : b.commit ? short(b.commit) : b.branch ? 'the latest commit of branch ' + b.branch + ' once, without changing the saved branch' : 'the latest commit of the branch');
 async function approveFlow(b, done) {
   if (!(await confirmDialog('Approve ' + (b.project || 'this deploy') + ' #' + b.number + '?',
     askWhat(b) + ' as soon as the server is free. Requested by ' + (b.by || TRIGGER[b.trigger] || b.trigger) + ' ' + ago(b.queued) + '.', { ok: 'Approve and deploy' }))) return;
@@ -1702,7 +1716,7 @@ function approvalsCard(d, done) {
   const rows = list.map((b) => h('div', { class: 'row-item' },
     h('span', { class: 'dot warn' }),
     h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number),
-      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null, branchTag(b)),
+      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null, branchTag(b), tagTag(b)),
       h('div', { class: 'ri-s' }, (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires))),
     h('div', { class: 'row-actions' }, approveActs(b, null, done))));
   return dashCard('Waiting for approval', 'shield', list.length ? list.length + ' waiting' : 'none', list.length ? 'warn' : 'mute', rows,
@@ -2224,6 +2238,18 @@ function recentCard(d, limit) {
     recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], h('a', { href: '#/builds' }, 'All builds →'));
 }
 
+// skippedCard lists pushes that trigger rules (tags, changed paths) turned away.
+function skippedCard(d) {
+  const list = d.skipped || [];
+  const via = { webhook: 'webhook', github: 'GitHub', poll: 'git poll' };
+  const rows = list.map((x) => h('div', { class: 'row-item' },
+    h('span', { class: 'dot mute' }),
+    h('a', { class: 'ri-main', href: '#/projects/' + x.projectId + '/config' }, h('div', { class: 'ri-t' }, h('b', {}, x.project), h('span', { class: 'm faint' }, refName(x.ref)), x.commit ? h('span', { class: 'm faint' }, short(x.commit)) : null),
+      h('div', { class: 'ri-s', title: x.reason }, x.reason + ' · ' + (via[x.via] || x.via) + ' · ' + ago(x.time)))));
+  return dashCard('Skipped pushes', 'skipped', list.length ? list.length + ' recent' : null, 'mute', rows,
+    ['check', 'No skipped pushes', 'Pushes that a project\'s tag or path rules do not deploy show up here, with the reason.'], null);
+}
+
 // Activity: what is running right now and what just shipped, live.
 async function pageActivity() {
   const main = shell('activity');
@@ -2233,6 +2259,7 @@ async function pageActivity() {
   const draw = () => {
     if (!summary) return;
     clear(slot).append(queueCard(summary), recentCard(summary, 12));
+    if ((summary.skipped || []).length) slot.append(skippedCard(summary));
     if ((summary.approvals || []).length) slot.prepend(approvalsCard(summary, async () => { await refreshSummary(); refreshNav(); draw(); }));
   };
   await refreshSummary(); refreshNav(); draw();
@@ -2368,6 +2395,9 @@ async function pageProject(id, tab) {
     ': the next push, schedule or Deploy goes back to it. To keep ', h('span', { class: 'mono' }, p.liveBranch), ', change the branch in Configure.'),
     op ? h('div', { class: 'row-actions' }, h('button', { class: 'btn xs', type: 'button', onclick: () => deployFlow(p) }, icon('rocket'), 'Deploy ' + (p.source.branch || 'main') + ' now')) : null));
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
+  if (p.repoConfig && p.repoConfig.enabled && p.repoFile && p.repoFile.err) main.append(h('div', { class: 'callout warn' }, icon('file'), h('div', { class: 'grow' },
+    h('b', {}, (p.repoFile.name || 'dockup.yml') + ' has a mistake. '), p.repoFile.err + '. Deploys fail until it is fixed in the repository' +
+    (p.repoFile.triggers ? '; pushes still follow the trigger rules of the last good file.' : '.'))));
   waiting.forEach((b) => main.append(h('div', { class: 'callout warn approval-call' }, icon('shield'),
     h('div', { class: 'grow' }, h('b', {}, 'Build #' + b.number + ' is waiting for approval. '), askWhat(Object.assign({ project: p.name }, b)) + '. Requested by ' + (b.by || TRIGGER[b.trigger] || b.trigger) + ' ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires) + '.'),
     h('div', { class: 'row-actions' }, h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Details'), approveActs(Object.assign({ project: p.name }, b), p, () => route())))));
@@ -2440,6 +2470,9 @@ function buildControl(p, builds) {
     h('div', { class: 'bc-body' }, historyTable(builds, p)));
 }
 
+// refName shows refs/heads/main as main and refs/tags/v1 as tag v1.
+const refName = (r) => (r || '').startsWith('refs/tags/') ? 'tag ' + r.slice(10) : (r || '').replace(/^refs\/heads\//, '') || 'push';
+
 // projectConfig: the project's settings, read-only, grouped the way the
 // editor groups them. Non-admins get the redacted view the API sends.
 function projectConfig(p) {
@@ -2461,6 +2494,9 @@ function projectConfig(p) {
     return [before.length || hid ? row('Deploys after', h('span', {}, join(before), hid)) : row('Deploys after', 'no other project'),
       after.length ? row('Then deploys', h('span', {}, join(after))) : null];
   };
+  const et = effTrig(p);
+  const rf = p.repoFile, rc = p.repoConfig || {};
+  const skips = p.skips || [];
   return h('div', { class: 'stack' },
     h('div', { class: 'grid g3 cfg-grid' },
       card('git', 'Source', [row('Type', s.kind === 'git' ? 'Git repository' : 'Path on the server'),
@@ -2481,7 +2517,8 @@ function projectConfig(p) {
       card('shield', 'Checks & hooks', [row('Health check', p.healthUrl || 'off', true), row('Health timeout', p.healthUrl ? (p.healthSecs || 60) + 's' : '–'),
         row('Auto rollback', p.noAutoRollback ? 'off' : p.healthUrl && (p.source || {}).kind === 'git' ? 'on' : 'on, needs a health check and a git source'), row('Deploy timeout', (p.timeoutMins || 30) + ' min'),
         row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
-      card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
+      card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + trigDesc(et.t, s.branch || 'main') + (et.file ? ' (dockup.yml)' : '') : 'manual or API'),
+        s.kind === 'git' ? row('Changed paths', pathDesc(et.t) + (et.file && et.t && (et.t.paths || et.t.ignore) ? ' (dockup.yml)' : '')) : null,
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron),
         chainRows(p),
         row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled'),
@@ -2490,7 +2527,16 @@ function projectConfig(p) {
         row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (canP(p.id, 'admin') ? 'off' : 'hidden')),
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
       card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
-        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env')));
+        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env'),
+      card('file', 'dockup.yml', [row('Read from the source', rc.enabled ? 'yes' + (rc.hooks ? ', hooks allowed' : ', hooks not allowed') : 'no: only the settings here apply'),
+        rc.enabled ? row('Last read', rf ? (rf.name || 'no file in the source') + ' · build #' + rf.build + (rf.commit ? ' · ' + short(rf.commit) : '') + ' · ' + ago(rf.read) : 'not yet: the next deploy reads it') : null,
+        rc.enabled && rf && rf.err ? row('Mistake', h('span', { class: 'badc' }, rf.err)) : null,
+        rc.enabled && rf && (rf.applied || []).length ? row('It sets', rf.applied.join(', ')) : null,
+        rc.enabled && rf && (rf.ignored || []).length ? row('Ignored', rf.ignored.join('; ')) : null,
+        rc.enabled && rf && rf.text ? h('details', { style: { gridColumn: '1 / -1' } }, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, 'Show the file'),
+          h('pre', { class: 'mono', style: { whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' } }, rf.text)) : null], 'source'),
+      card('skipped', 'Skipped pushes', skips.length ? skips.slice(0, 6).map((x) => row(ago(x.time), refName(x.ref) + ': ' + x.reason))
+        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'None. Pushes the trigger rules turn away are listed here with the reason.')], 'triggers')));
 }
 
 // stageView is the Jenkins-style pipeline grid: one row per build (newest
@@ -2589,7 +2635,7 @@ function historyTable(builds, p) {
         h('td', {}, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
         h('td', {}, badge(b.status)), h('td', { class: 'm' }, b.action),
         h('td', { class: 'm' }, b.commit ? short(b.commit) : h('span', { class: 'faint' }, '–'), live && b.id === live.id ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Currently deployed commit' }, 'live') : null,
-          b.branch ? h('span', { style: { marginLeft: '6px' } }, branchTag(b)) : null),
+          b.branch ? h('span', { style: { marginLeft: '6px' } }, branchTag(b)) : null, b.tag ? h('span', { style: { marginLeft: '6px' } }, tagTag(b)) : null),
         h('td', { class: 'nowrap' }, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
         h('td', {}, h('span', { class: 'tag' }, b.server || '?')),
         h('td', { class: 'm nowrap' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
@@ -2602,7 +2648,7 @@ function webhookPanel(p) {
   const tokUrl = p.webhookUrl + '?token=' + p.webhook;
   const curl = `curl -X POST -H "Authorization: Bearer dk_YOUR_TOKEN" -H "Content-Type: application/json" \\\n  -d '{"action":"deploy"}' ${location.origin}/api/projects/${p.id}/builds`;
   return h('div', { class: 'grid g2', style: { alignItems: 'start' } },
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('webhook'), 'Git webhook'), h('div', { class: 'sub' }, 'Pushes to ' + (p.source.branch || 'the branch') + ' deploy automatically.'))),
+    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('webhook'), 'Git webhook'), h('div', { class: 'sub' }, 'Deploys on ' + trigDesc(effTrig(p).t, p.source.branch || 'main') + (effTrig(p).t && ((effTrig(p).t.paths || []).length || (effTrig(p).t.ignore || []).length) ? ', within the path rules' : '') + '.'))),
       h('div', { class: 'card-b stack' },
         h('label', { class: 'f' }, 'Payload URL', h('div', { class: 'code-box' }, h('code', {}, p.webhookUrl), copyBtn(p.webhookUrl, 'Webhook URL'))),
         h('label', { class: 'f' }, 'Secret', h('div', { class: 'code-box' }, h('code', {}, '•'.repeat(16)), copyBtn(p.webhook, 'Webhook secret'))),
@@ -2872,7 +2918,7 @@ async function pageBuild(id) {
     if (b.status === 'running') { elapsedTimer = setInterval(() => { el.textContent = dur(buildDur(b)); }, 1000); onCleanup(() => clearInterval(elapsedTimer)); }
     clear(head).append(pageHeader([{ label: 'projects', href: '#/projects' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
       '#' + b.number + ' ' + (b.action === 'deploy' ? '' : b.action), {
-        badge: [badge(b.status), prTag(b), branchTag(b)],
+        badge: [badge(b.status), prTag(b), branchTag(b), tagTag(b)],
         meta: h('div', { class: 'meta' },
           b.preview ? h('span', {}, icon('branch'), h('a', { href: '#/projects/' + b.projectId + '/previews' }, h('b', {}, 'Preview of pull request #' + b.preview))) : null,
           h('span', {}, 'Trigger: ', h('b', {}, TRIGGER[b.trigger] || b.trigger)), b.by ? h('span', {}, 'By: ', h('b', {}, b.by)) : null,
@@ -3163,7 +3209,9 @@ function projectInput(p) {
     alerts: (p.alerts || []).map(alertInputOf),
     registries: (p.registries || []).slice(), hookSecrets: (p.hookSecrets || []).map((x) => Object.assign({}, x)),
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
-    dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}) };
+    dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}),
+    triggers: Object.assign({ on: '', tags: [], paths: [], ignore: [] }, p.triggers || {}),
+    repoConfig: Object.assign({ enabled: false, hooks: false }, p.repoConfig || {}) };
 }
 // generatedCompose is the compose file Dockup writes for a Dockerfile-only
 // source. It mirrors DockerfileSpec.Compose in internal/runner/dockerfile.go:
@@ -3732,7 +3780,16 @@ async function pageEdit(id) {
     return box;
   };
   drawSrc();
-  const source = section('source', 'Source & Compose', 'Where Dockup gets your compose file.', srcBody);
+  // dockup.yml: settings kept in the repository, like a Jenkinsfile
+  const repoBox = h('div', { class: 'stack', style: { gap: '8px' } },
+    h('div', { class: 'ed-subh' }, 'dockup.yml in the source'),
+    chk('repoConfig.enabled', 'Read dockup.yml from the source', 'Each deploy reads dockup.yml (or .dockup.yml) at the top of the repository or folder. The compose file, profiles, health check, build options and trigger rules it sets replace the ones set here; what it leaves out keeps these settings. It can never change the server, env, credentials, access or approvals. A mistake in the file fails the deploy and names the line.'),
+    chk('repoConfig.hooks', 'Let dockup.yml set the pre and post deploy commands', 'Hooks run on the server with Docker access. Turn this on only if everyone who can push to the branch may run commands there.'),
+    h('details', {}, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, 'Example dockup.yml'),
+      h('pre', { class: 'mono', style: { fontSize: '12px', margin: '6px 0 0', whiteSpace: 'pre' } }, 'version: 1\ncompose: deploy/compose.yaml\nprofiles: [web, worker]\ntriggers:\n  on: tags        # branch | tags | both\n  tags: [v*]\n  ignore: [docs/**, "*.md"]\nhealth:\n  url: http://web:3000/healthz\n  timeout: 90\nhooks:\n  pre: ./scripts/migrate.sh\nbuild:\n  pull: true\n  no_cache: false')),
+    p && p.repoFile && p.repoConfig && p.repoConfig.enabled ? h('div', { class: 'hint' }, 'Last read by build #' + p.repoFile.build + ': ' +
+      (p.repoFile.err ? 'mistake: ' + p.repoFile.err : !p.repoFile.name ? 'the source has no dockup.yml.' : (p.repoFile.applied || []).length ? 'sets ' + p.repoFile.applied.join(', ') + '.' : 'sets nothing.')) : null);
+  const source = section('source', 'Source & Compose', 'Where Dockup gets your compose file.', srcBody, repoBox);
 
   // --- environment
   const envSlot = h('div');
@@ -3846,6 +3903,15 @@ async function pageEdit(id) {
     deployLogins(f, () => creds, () => servers, markDirty));
 
   // --- triggers
+  const trigOn = h('select', { class: 'inp', onchange: () => { f.triggers.on = trigOn.value; markDirty(); } },
+    [['', 'Pushes to the branch'], ['tags', 'Tags only'], ['both', 'Pushes to the branch and tags']].map(([v, l]) => h('option', { value: v, selected: (f.triggers.on || '') === v }, l)));
+  // listInp edits one list of the trigger rules: a line each, or comma separated
+  const listInp = (k, ph, lines) => {
+    const el = h(lines ? 'textarea' : 'input', { class: 'inp mono', rows: lines ? '3' : null, placeholder: ph, spellcheck: 'false', autocomplete: 'off' });
+    el.value = (f.triggers[k] || []).join(lines ? '\n' : ', ');
+    el.addEventListener('input', () => { f.triggers[k] = el.value.split(lines ? /\n/ : /,/).map((x) => x.trim()).filter(Boolean); markDirty(); });
+    return el;
+  };
   const cronPrev = h('div', { class: 'hint' });
   let cronT = null;
   const previewCron = () => {
@@ -3878,6 +3944,16 @@ async function pageEdit(id) {
       : h('div', { class: 'hint' }, 'A webhook URL and secret are generated when the project is created.'),
     h('label', { class: 'f' }, 'Schedule (cron, 5 fields, server time)', inp('cron', { mono: true, placeholder: '0 3 * * *', after: previewCron }), cronPrev),
     chk('pollScm', 'Poll git: only build if the branch changed', 'With a schedule on a git project, checks the remote head first and deploys only when it moved.'),
+    h('div', { class: 'ed-subh' }, 'Trigger rules for pushes'),
+    p && effTrig(p).file ? h('div', { class: 'callout info' }, icon('file'), h('div', {}, 'dockup.yml in the repository sets trigger rules (read by build #' + p.repoFile.build + '). They replace the rules below until the file drops them: ',
+      h('b', {}, trigDesc(p.repoFile.triggers, f.source.branch || 'main')), ', ' + pathDesc(p.repoFile.triggers) + '.')) : null,
+    h('div', { class: 'fgrid' },
+      h('label', { class: 'f' }, 'Deploy on', trigOn, h('span', { class: 'hint' }, 'Tags: GitHub and Gitea send them with pushes; in GitLab also tick Tag push events. With tags only, schedules and git polling do not deploy the branch.')),
+      h('label', { class: 'f' }, h('span', {}, 'Tag patterns ', h('span', { class: 'hint' }, '(comma separated, empty = any tag)')), listInp('tags', 'v*, release-*', false))),
+    h('div', { class: 'fgrid' },
+      h('label', { class: 'f' }, h('span', {}, 'Only when these paths change ', h('span', { class: 'hint' }, '(one per line)')), listInp('paths', 'src/**\ncompose.yaml', true)),
+      h('label', { class: 'f' }, h('span', {}, 'Never for these paths ', h('span', { class: 'hint' }, '(one per line)')), listInp('ignore', 'docs/**\n*.md', true))),
+    h('div', { class: 'hint' }, 'Patterns work like .gitignore: *.md matches at any depth, docs/** everything under docs, a pattern with a slash starts at the repository root. A push whose changed files all fall outside the rules is skipped and listed under Skipped pushes with the reason. Pushes that change dockup.yml always deploy, and so do pushes too large to list every file. Tags, schedules, Deploy and the API ignore path rules.'),
     h('div', { class: 'ed-subh' }, 'Deploy chain'),
     h('div', { class: 'hint' }, 'Deploy this project by itself after any of these projects deploys successfully. Rollbacks, previews, one-off branch deploys and failed deploys do not start it. The chained deploy still waits for this project’s approval and build slots.'),
     chainBox,
@@ -3994,7 +4070,7 @@ async function pageEdit(id) {
       f.files.length ? plural(f.files.length, 'file') : null, f.params.length ? plural(f.params.length, 'parameter') : null, f.profiles ? 'profiles ' + f.profiles : null].filter(Boolean).join(' · ') || 'Nothing set',
     steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null,
       f.registries.length ? plural(f.registries.length, 'registry login') : null, f.hookSecrets.length ? plural(f.hookSecrets.length, 'hook secret') : null].filter(Boolean).join(' · '),
-    triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on push' : '') + (f.after.length ? ' · after ' + chainNames(f.after).join(', ') : '') + (f.requireApproval ? ' · approval required' : ''),
+    triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on ' + trigDesc(f.triggers, f.source.branch || 'main') + ((f.triggers.paths || []).length || (f.triggers.ignore || []).length ? ' · path rules' : '') : '') + (f.after.length ? ' · after ' + chainNames(f.after).join(', ') : '') + (f.requireApproval ? ' · approval required' : ''),
     alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
     check: () => lastCheck || 'Not run yet',
     danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
@@ -4004,7 +4080,7 @@ async function pageEdit(id) {
     source: () => (f.source.kind === 'git' ? (f.source.repo || '').trim() : (f.source.path || '').trim()) ? 'done' : 'req',
     env: () => f.envFile || f.files.length || f.params.length || f.profiles || envRows || (p && p.hasEnv) ? 'done' : 'opt',
     steps: () => f.healthUrl || f.preCmd || f.postCmd ? 'done' : 'opt',
-    triggers: () => f.cron || f.requireApproval || f.after.length ? 'done' : 'opt',
+    triggers: () => f.cron || f.requireApproval || f.after.length || f.triggers.on || (f.triggers.paths || []).length || (f.triggers.ignore || []).length ? 'done' : 'opt',
     alerts: () => f.notifyUrls.length || f.alerts.length ? 'done' : 'opt',
     check: () => checkState,
   };
