@@ -3,6 +3,7 @@ module github.com/RamizMohammad/dockup
 go 1.26.0
 
 require (
+	go.yaml.in/yaml/v3 v3.0.6
 	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 )

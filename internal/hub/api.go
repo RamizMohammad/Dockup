@@ -388,6 +388,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 	stats := map[string]int{"running": 0, "queued": 0, "awaiting": 0, "today": 0, "projects": 0, "servers": 0, "online": 0}
 	var week []map[string]int
 	var approvals []approvalView
+	var skipped []skipView
 	// the last 7 days and each project's last deploy can be older than the
 	// builds kept in memory: read them from the history first, outside the lock
 	now := time.Now()
@@ -527,6 +528,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		sections = sectionViews(s)
 		week = days
 		approvals = h.approvalViews(s, u)
+		skipped = skipViews(s, vis, 10)
 	})
 	if projects == nil {
 		projects = []map[string]any{}
@@ -538,7 +540,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		}
 	}
 	stats["servers"], stats["online"] = len(servers), online
-	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week, "approvals": approvals})
+	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week, "approvals": approvals, "skipped": skipped})
 }
 
 func (h *Hub) listServers(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -897,6 +899,11 @@ func (h *Hub) view(p *store.Project, u *store.User, r *http.Request) projectView
 		return v
 	}
 	v.Project.Source.Repo = redactURL(p.Source.Repo)
+	if p.RepoFile != nil { // dockup.yml can hold hook commands, which only admins see
+		rf := *p.RepoFile
+		rf.Text = ""
+		v.Project.RepoFile = &rf
+	}
 	v.Project.PreCmd, v.Project.PostCmd, v.Project.EnvFile = redacted(p.PreCmd), redacted(p.PostCmd), redacted(p.EnvFile)
 	v.Project.NotifyURLs = nil
 	v.Project.Files = append([]store.File{}, p.Files...)
@@ -1002,6 +1009,9 @@ type projectInput struct {
 	// After is the projects to deploy after (a deploy chain); nil keeps
 	// the saved list.
 	After *[]string `json:"after"`
+
+	Triggers   *store.Triggers   `json:"triggers"`
+	RepoConfig *store.RepoConfig `json:"repoConfig"`
 }
 
 var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -1194,6 +1204,12 @@ func validate(in *projectInput) error {
 	if in.NotifyOn == "" {
 		in.NotifyOn = "always"
 	}
+	if err := validTriggers(&in.Triggers); err != nil {
+		return err
+	}
+	if in.RepoConfig != nil && !in.RepoConfig.Enabled {
+		in.RepoConfig = nil
+	}
 	return shapeAlerts(in.Alerts)
 }
 
@@ -1290,6 +1306,7 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		}
 		p.After = after
 		p.Stack = stack
+		oldSrc := p.Source
 		if p.LiveBranch != "" && (in.Source.Kind != "git" || in.Source.Repo != p.Source.Repo || in.Source.Branch == p.LiveBranch) {
 			// the branch on trial became the saved one, or the source changed:
 			// nothing runs off the saved branch any more
@@ -1315,6 +1332,12 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		if in.RegenWebhook {
 			p.Webhook = store.NewSecret(16)
 		}
+		// trigger rules and dockup.yml; what the file said is forgotten when
+		// it is turned off or the source changes
+		if in.RepoConfig == nil || in.Source.Kind != oldSrc.Kind || in.Source.Repo != oldSrc.Repo || in.Source.Path != oldSrc.Path {
+			p.RepoFile = nil
+		}
+		p.Triggers, p.RepoConfig = in.Triggers, in.RepoConfig
 		saved = *p
 	})
 	if err != nil {
@@ -1664,10 +1687,11 @@ func (h *Hub) cancel(w http.ResponseWriter, r *http.Request, u *store.User) {
 // POST /hooks/{id}: GitHub/Gitea (HMAC), GitLab (X-Gitlab-Token) or ?token=
 func (h *Hub) webhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var secret, branch, kind string
+	var secret, kind string
+	var proj store.Project
 	h.db.View(func(s *store.State) {
 		if p := h.projectByID(s, id); p != nil {
-			secret, branch, kind = p.Webhook, p.Source.Branch, p.Source.Kind
+			secret, kind, proj = p.Webhook, p.Source.Kind, *p
 		}
 	})
 	if secret == "" { // unknown project: answer before reading any of the body
@@ -1694,19 +1718,28 @@ func (h *Hub) webhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"ok": "pong"})
 		return
 	}
-	var payload struct {
-		Ref string `json:"ref"`
-	}
-	json.Unmarshal(body, &payload)
-	if kind == "git" && payload.Ref != "" && payload.Ref != "refs/heads/"+branch {
-		writeJSON(w, 200, map[string]string{"skipped": "other branch"})
-		return
+	// a call without a ref (curl, CI) deploys the branch; a push goes
+	// through the project's trigger rules
+	ps := parsePush(body)
+	d := decision{Deploy: true}
+	if kind == "git" && ps.Ref != "" {
+		if d = decide(&proj, ps); !d.Deploy {
+			if d.Skip == "" {
+				writeJSON(w, 200, map[string]string{"skipped": "other branch"})
+				return
+			}
+			if !proj.Disabled {
+				h.recordSkip(id, ps, "webhook", d.Skip)
+			}
+			writeJSON(w, 200, map[string]string{"skipped": d.Skip})
+			return
+		}
 	}
 	if on, why := h.paused(); on {
 		fail(w, 503, pausedMsg(why))
 		return
 	}
-	b, err := h.enqueue(id, "deploy", "webhook", "", nil, "")
+	b, err := h.queuePush(id, "webhook", "", d, ps)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return

@@ -640,37 +640,52 @@ func (h *Hub) githubHook(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad payload")
 		return
 	}
-	if pl.Deleted || !strings.HasPrefix(pl.Ref, "refs/heads/") {
-		writeJSON(w, 200, map[string]string{"skipped": "not a branch push"})
+	branch, isBranch := strings.CutPrefix(pl.Ref, "refs/heads/")
+	if pl.Deleted || !isBranch && !strings.HasPrefix(pl.Ref, "refs/tags/") {
+		writeJSON(w, 200, map[string]string{"skipped": "not a branch or tag push"})
 		return
 	}
-	branch := strings.TrimPrefix(pl.Ref, "refs/heads/")
-	var ids []string
+	ps := parsePush(body)
+	type hit struct {
+		id string
+		d  decision
+	}
+	var hits []hit
+	var skips []hit
 	h.db.View(func(s *store.State) {
 		for _, p := range s.Projects {
 			if p.Disabled || p.Source.Kind != "git" || p.Source.Installation != pl.Installation.ID {
 				continue
 			}
 			owner, name, ok := h.ghRepo(p.Source.Repo)
-			pb := p.Source.Branch
-			if pb == "" {
-				pb = "main"
+			if !ok || !strings.EqualFold(owner+"/"+name, pl.Repo.FullName) {
+				continue
 			}
-			if ok && strings.EqualFold(owner+"/"+name, pl.Repo.FullName) && pb == branch {
-				ids = append(ids, p.ID)
+			// the trigger rules decide: the branch, tags and changed paths
+			if d := decide(p, ps); d.Deploy {
+				hits = append(hits, hit{p.ID, d})
+			} else if d.Skip != "" {
+				skips = append(skips, hit{p.ID, d})
 			}
 		}
 	})
-	if on, why := h.paused(); on && (len(ids) > 0 || len(h.syncsFor(pl.Repo.FullName, branch)) > 0) {
+	for _, x := range skips {
+		h.recordSkip(x.id, ps, "github", x.d.Skip)
+	}
+	if on, why := h.paused(); on && (len(hits) > 0 || isBranch && len(h.syncsFor(pl.Repo.FullName, branch)) > 0) {
 		fail(w, 503, pausedMsg(why))
 		return
 	}
 	queued := []int{}
-	for _, id := range ids {
-		if b, err := h.enqueue(id, "deploy", "webhook", "github", nil, ""); err == nil {
+	for _, x := range hits {
+		if b, err := h.queuePush(x.id, "webhook", "github", x.d, ps); err == nil {
 			queued = append(queued, b.Number)
 		}
 	}
+	if !isBranch {
+		writeJSON(w, 200, map[string]any{"ok": true, "queued": len(queued), "skipped": len(skips)})
+		return
+	}
 	synced := h.pushedSyncs(pl.Repo.FullName, branch)
-	writeJSON(w, 200, map[string]any{"ok": true, "queued": len(queued), "syncs": synced})
+	writeJSON(w, 200, map[string]any{"ok": true, "queued": len(queued), "skipped": len(skips), "syncs": synced})
 }

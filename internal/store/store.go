@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/RamizMohammad/dockup/internal/envx"
+	"github.com/RamizMohammad/dockup/internal/repocfg"
 )
 
 type User struct {
@@ -516,6 +517,50 @@ type Project struct {
 	// After lists the projects whose successful deploys start a deploy of
 	// this one (a deploy chain). Chains never loop: saving refuses a cycle.
 	After []string `json:"after,omitempty"`
+	// Triggers narrow which webhook pushes deploy (tags, changed paths).
+	// Nil deploys every push to the branch. Rules in dockup.yml replace them.
+	Triggers *Triggers `json:"triggers,omitempty"`
+	// RepoConfig lets a dockup.yml in the source set some of the settings.
+	RepoConfig *RepoConfig `json:"repoConfig,omitempty"`
+	// RepoFile is what the last deploy that read dockup.yml found.
+	RepoFile *RepoFile `json:"repoFile,omitempty"`
+	// Skips are the newest pushes the trigger rules did not deploy.
+	Skips []Skip `json:"skips,omitempty"`
+}
+
+// Triggers are a project's trigger rules; see repocfg.Triggers.
+type Triggers = repocfg.Triggers
+
+// RepoConfig is whether a project reads dockup.yml, and whether the file
+// may set the pre and post deploy commands (they run on the server).
+type RepoConfig struct {
+	Enabled bool `json:"enabled"`
+	Hooks   bool `json:"hooks,omitempty"`
+}
+
+// RepoFile records the dockup.yml read by deploy Build of Commit: its name
+// ("" = the source had none), text, mistake and what it set. Triggers are
+// the rules of the last file that read without a mistake.
+type RepoFile struct {
+	Name     string    `json:"name,omitempty"`
+	Build    int       `json:"build"`
+	Commit   string    `json:"commit,omitempty"`
+	Read     time.Time `json:"read"`
+	Err      string    `json:"err,omitempty"`
+	Text     string    `json:"text,omitempty"`
+	Applied  []string  `json:"applied,omitempty"`
+	Ignored  []string  `json:"ignored,omitempty"`
+	Triggers *Triggers `json:"triggers,omitempty"`
+}
+
+// Skip is a push that reached the project but did not deploy because of its
+// trigger rules.
+type Skip struct {
+	Time   time.Time `json:"time"`
+	Ref    string    `json:"ref"`              // refs/heads/main, refs/tags/v1.2
+	Commit string    `json:"commit,omitempty"` // the pushed commit, when known
+	Via    string    `json:"via"`              // webhook | github | poll
+	Reason string    `json:"reason"`
 }
 
 // Dockerfile is a project's Dockerfile mode: the compose file Dockup writes
@@ -655,6 +700,8 @@ type Build struct {
 	By        string            `json:"by"`
 	Commit    string            `json:"commit"`
 	Branch    string            `json:"branch,omitempty"`    // deploys: a one-off branch instead of the project's saved one, "" uses the saved branch
+	Tag       string            `json:"tag,omitempty"`       // deploys: a tag push that the trigger rules deploy
+	TagCommit string            `json:"tagCommit,omitempty"` // the commit the tag pointed to when it was pushed, when the push said
 	Params    map[string]string `json:"params,omitempty"`    // secret parameters hold "****"
 	Cache     string            `json:"cache,omitempty"`     // deploys: "on" or "off" overrides the project's build cache setting, "" uses it
 	SecretEnc string            `json:"secretEnc,omitempty"` // sealed JSON of the secret parameter values

@@ -202,6 +202,16 @@ func (h *Hub) enqueueChain(pid string, preview int, action, trigger, by string, 
 			err = errors.New("unknown action")
 			return
 		}
+		// a tag push the trigger rules deploy comes as branch refs/tags/<tag>,
+		// with the commit the tag pointed to (old agents deploy that commit)
+		tag, tagCommit := "", ""
+		if t, ok := strings.CutPrefix(branch, "refs/tags/"); ok {
+			tag, tagCommit, branch, commit = t, commit, "", ""
+			if p.Source.Kind != "git" || preview != 0 || action != "deploy" || !runner.ValidTag(tag) {
+				err = errors.New("only a deploy of a git project can use a tag")
+				return
+			}
+		}
 		if branch != "" {
 			if p.Source.Kind != "git" || preview != 0 || (action != "deploy" && action != "rollback") {
 				err = errors.New("only a deploy of a git project can use another branch")
@@ -245,9 +255,9 @@ func (h *Hub) enqueueChain(pid string, preview int, action, trigger, by string, 
 			}
 		}
 		// automatic triggers coalesce: one pending deploy is enough
-		if trigger != "manual" && action == "deploy" {
+		if trigger != "manual" && action == "deploy" && tag == "" {
 			for _, x := range s.Builds {
-				if x.ProjectID == pid && x.Preview == preview && (x.Status == "queued" || x.Status == "awaiting") && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" {
+				if x.ProjectID == pid && x.Preview == preview && (x.Status == "queued" || x.Status == "awaiting") && x.Action == "deploy" && x.Trigger != "manual" && x.Commit == "" && x.Tag == "" {
 					c := publicBuild(x)
 					out = &c
 					return
@@ -257,6 +267,7 @@ func (h *Hub) enqueueChain(pid string, preview int, action, trigger, by string, 
 		s.NextNum[pid]++
 		b := &store.Build{ID: store.NewID(), ProjectID: pid, Number: s.NextNum[pid], Action: action, Status: "queued",
 			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview, Branch: branch, Chain: chain}
+		b.Tag, b.TagCommit = tag, tagCommit
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
 			// a preview is not production, and an automatic rollback only
@@ -448,6 +459,21 @@ func (h *Hub) jobFor(b store.Build, p store.Project) (runner.Job, error) {
 		j.Commit = b.Commit
 		j.Action = "deploy"
 	}
+	if t, _ := effTriggers(&p); !t.OnBranch() && b.Preview == 0 && p.LastCommit != "" && p.Source.Kind == "git" &&
+		(b.Action == "restart" || b.Action == "pull" || b.Action == "stop" || b.Action == "down") {
+		// a project that deploys only tags keeps the code of the tag that runs,
+		// not the head of the branch
+		j.Commit = p.LastCommit
+	}
+	if b.Tag != "" {
+		j.Tag = b.Tag
+		if b.TagCommit != "" {
+			j.Commit = b.TagCommit // what was pushed; also lets an older agent deploy it
+		}
+	}
+	if rc := p.RepoConfig; rc != nil && rc.Enabled && b.Preview == 0 && (j.Action == "deploy" || j.Action == "restart") {
+		j.RepoConfig = &runner.RepoConfig{Hooks: rc.Hooks, KeepCache: b.Cache != ""}
+	}
 	if sc := p.Scale; sc != nil && sc.Enabled && j.Action == "deploy" {
 		j.Scale = &runner.Scale{Service: sc.Service, Port: sc.Port, Publish: sc.Publish, Max: sc.Max, CPUUp: sc.CPUUp, CPUDown: sc.CPUDown}
 	}
@@ -498,6 +524,9 @@ func (h *Hub) startBuild(it startItem) {
 	if it.b.Branch != "" {
 		h.logs.Append(it.b.ID, fmt.Sprintf("==> one-off deploy of branch %s: the project's saved branch stays %s", it.b.Branch, savedBranch(&it.p)))
 	}
+	if it.b.Tag != "" {
+		h.logs.Append(it.b.ID, "==> deploy of tag "+it.b.Tag)
+	}
 	job, err := h.jobFor(it.b, it.p)
 	if err == nil {
 		err = h.jobLogins(&job, it)
@@ -522,6 +551,7 @@ func (h *Hub) startBuild(it startItem) {
 			h.mu.Unlock()
 			cancel()
 			h.saveConfig(it.b.ID, res.Config)
+			h.saveRepoFile(it.b.ID, res.Commit, res.Repo)
 			h.finish(it.b.ID, res.Commit, res.Err, res.Changes)
 		}()
 		return
@@ -713,7 +743,13 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	if b.Action == "poll" {
 		if b.Status == "success" {
 			h.dropBuild(id)
-			if changed {
+			if t, fromFile := effTriggers(&p); changed && !t.OnBranch() {
+				why := "the branch has new commits, but the project deploys on " + t.Describe(savedBranch(&p))
+				if fromFile {
+					why += " (rules from dockup.yml)"
+				}
+				h.recordSkip(p.ID, push{Ref: "refs/heads/" + savedBranch(&p), Commit: b.Commit}, "poll", why)
+			} else if changed {
 				// polls always run with the declared defaults, and b.Params only
 				// holds "****" for secret ones: let the deploy use the defaults too
 				h.enqueue(p.ID, "deploy", "scm", "", nil, "")

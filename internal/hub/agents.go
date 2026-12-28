@@ -275,6 +275,7 @@ func (h *Hub) agentDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.saveConfig(res.BuildID, res.Config)
+	h.saveRepoFile(res.BuildID, res.Commit, res.Repo)
 	h.finish(res.BuildID, res.Commit, res.Err, res.Changes)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

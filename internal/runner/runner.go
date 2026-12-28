@@ -65,6 +65,8 @@ type Job struct {
 	// are masked in the log.
 	Registries []RegistryAuth    `json:"registries,omitempty"`
 	HookEnv    map[string]string `json:"hookEnv,omitempty"`
+	Tag        string            `json:"tag,omitempty"`        // git deploys: deploy this tag instead of the branch head
+	RepoConfig *RepoConfig       `json:"repoConfig,omitempty"` // read dockup.yml from the source, nil = do not
 }
 
 // File is copied from Src on the server to Dest, relative to the compose
@@ -75,10 +77,11 @@ type File struct {
 }
 
 type Result struct {
-	Commit  string   `json:"commit"`
-	Err     string   `json:"err"`
-	Changes *Changes `json:"changes,omitempty"`
-	Config  *Config  `json:"config,omitempty"` // deploys: the compose file and env it ran with
+	Commit  string    `json:"commit"`
+	Err     string    `json:"err"`
+	Changes *Changes  `json:"changes,omitempty"`
+	Config  *Config   `json:"config,omitempty"`   // deploys: the compose file and env it ran with
+	Repo    *RepoFile `json:"repoFile,omitempty"` // the dockup.yml that was read, when the job asked for it
 }
 
 // Changes describes the deployed commit and how it relates to the commit of
@@ -144,7 +147,8 @@ type masker struct {
 	secrets []string
 	out     func(string)
 	stage   string
-	config  *Config // the run's config snapshot, once taken
+	config  *Config   // the run's config snapshot, once taken
+	repo    *RepoFile // the dockup.yml that was read, once read
 }
 
 func (m *masker) add(v string) {
@@ -276,7 +280,7 @@ func (r *Runner) Run(ctx context.Context, j Job, logf func(string)) (res Result)
 		}
 	}()
 	commit, err := r.run(ctx, j, m, &res.Changes)
-	res.Commit, res.Config = commit, m.config
+	res.Commit, res.Config, res.Repo = commit, m.config, m.repo
 	if err != nil {
 		res.Err = err.Error()
 	}
@@ -371,6 +375,16 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 			}
 		}
 		target := "origin/" + j.Branch
+		if j.Tag != "" && j.Preview == nil {
+			if !ValidTag(j.Tag) {
+				return "", fmt.Errorf("invalid tag name %q", j.Tag)
+			}
+			m.log("==> fetching tag " + j.Tag)
+			if err := r.stream(ctx, dir, append(env, gitEnv...), m, "git", "fetch", "--force", "origin", "+refs/tags/"+j.Tag+":refs/tags/"+j.Tag); err != nil {
+				return "", fmt.Errorf("git fetch tag %s: %w", j.Tag, err)
+			}
+			target = "refs/tags/" + j.Tag + "^{commit}"
+		}
 		if j.Preview != nil {
 			if target, err = r.previewFetch(ctx, dir, append(env, gitEnv...), j, m); err != nil {
 				return "", err
@@ -419,6 +433,13 @@ func (r *Runner) run(ctx context.Context, j Job, m *masker, changes **Changes) (
 		}
 		if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
 			composeFile, dir = filepath.Base(dir), filepath.Dir(dir)
+		}
+	}
+	if j.RepoConfig != nil && j.Preview == nil && (j.Action == "deploy" || j.Action == "restart") {
+		rf, err := readRepoFile(&j, dir, &composeFile, m)
+		m.repo = rf
+		if err != nil {
+			return commit, err
 		}
 	}
 	full, cdir, projDir := "", "", j.ProjectDir
