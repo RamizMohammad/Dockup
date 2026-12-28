@@ -623,7 +623,19 @@ func countWord(n int, w string) string {
 var stageLabel = map[string]string{"checkout": "Checkout", "prepare": "Prepare", "pre-deploy": "Pre hook", "pull": "Pull", "build": "Build",
 	"up": "Compose up", "restart": "Restart", "stop": "Stop", "down": "Down", "scale": "Load balancer", "health": "Health check", "post-deploy": "Post hook"}
 
-var triggerLabel = map[string]string{"manual": "Manual", "webhook": "Git push", "schedule": "Schedule", "scm": "New commits (git poll)"}
+var triggerLabel = map[string]string{"manual": "Manual", "webhook": "Git push", "schedule": "Schedule", "scm": "New commits (git poll)", triggerRollback: "Automatic rollback"}
+
+// lastStage names the stage b reached last, as alerts write it.
+func lastStage(b store.Build) string {
+	if len(b.Stages) == 0 {
+		return ""
+	}
+	n := b.Stages[len(b.Stages)-1].Name
+	if l := stageLabel[n]; l != "" {
+		return l
+	}
+	return n
+}
 
 var reRepoWeb = regexp.MustCompile(`^(?:https://(?:[^@/]+@)?|ssh://git@|git@)(github\.com|gitlab\.com|bitbucket\.org)[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
@@ -715,6 +727,13 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 			m.Summary += " at " + p.HealthURL
 		}
 		m.Summary += "."
+	case ev["failed"] && b.TimedOut:
+		m.Event, m.Emoji, m.Head = "failed", "⏱️", n+" timed out"
+		m.Summary = "Stopped by the deploy timeout of " + minutesText(deployTimeout(&p))
+		if st := lastStage(b); st != "" {
+			m.Summary += " during the " + st + " stage"
+		}
+		m.Summary += "."
 	case ev["failed"]:
 		m.Event, m.Emoji, m.Head = "failed", "❌", n+" failed"
 		if failedAt != "" {
@@ -729,9 +748,15 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 	case ev["recovered"]:
 		m.Event, m.Emoji, m.Head = "recovered", "💚", n+" is back to green"
 		m.Summary = in("The last build failed; this one " + verb + " cleanly")
+		if b.RollbackOf > 0 && sha != "" {
+			m.Emoji, m.Head = "↩️", n+" rolled back"
+			m.Summary = in("Rolled back automatically to " + sha + " on " + orWord(server, "the server") + " after build #" + strconv.Itoa(b.RollbackOf) + " failed")
+		}
 	case ev["success"]:
 		m.Event, m.Emoji, m.Head = "success", "✅", n+" "+verb
 		switch {
+		case b.Action == "rollback" && sha != "" && b.RollbackOf > 0:
+			m.Emoji, m.Summary = "↩️", in("Rolled back automatically to "+sha+" on "+orWord(server, "the server")+" after build #"+strconv.Itoa(b.RollbackOf)+" failed")
 		case b.Action == "rollback" && sha != "":
 			m.Emoji, m.Summary = "↩️", in("Rolled back to "+sha+" on "+orWord(server, "the server"))
 		case sha != "" && b.Action == "deploy" && b.Branch != "":
@@ -755,6 +780,17 @@ func (h *Hub) buildMsg(p store.Project, b store.Build, ev map[string]bool) alert
 		m.Summary = "Someone stopped the " + b.Action + " before it finished."
 		if b.By != "" {
 			m.Summary = b.By + " stopped the " + b.Action + " before it finished."
+		}
+	}
+
+	if b.Status == "failed" {
+		switch ar := b.AutoRollback; {
+		case b.RollbackOf > 0:
+			m.Summary += " This was the automatic rollback of build #" + strconv.Itoa(b.RollbackOf) + ", so Dockup will not roll back again: the stack needs a look."
+		case ar != nil && ar.Build > 0:
+			m.Summary += " Rolling back automatically to " + shortSHA(ar.Commit) + ", the last good deploy (build #" + strconv.Itoa(ar.Build) + ")."
+		case ar != nil && ar.Note != "":
+			m.Summary += " " + ar.Note
 		}
 	}
 

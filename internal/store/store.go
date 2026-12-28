@@ -476,6 +476,11 @@ type Project struct {
 	LiveBranch  string `json:"liveBranch,omitempty"`
 	LiveBuild   int    `json:"liveBuild,omitempty"`
 	SavedCommit string `json:"savedCommit,omitempty"`
+	// NoAutoRollback turns off going back to the last good deploy when a
+	// deploy fails its health check. Off by default, so rollback is on.
+	NoAutoRollback bool `json:"noAutoRollback,omitempty"`
+	// TimeoutMins stops a build that runs longer than this (0 = 30).
+	TimeoutMins int `json:"timeoutMins,omitempty"`
 }
 
 // Dockerfile is a project's Dockerfile mode: the compose file Dockup writes
@@ -629,6 +634,21 @@ type Build struct {
 	Preview   int               `json:"preview,omitempty"`  // pull request number of a preview build, 0 for the project's own stack
 	Config    *ConfigRef        `json:"config,omitempty"`   // deploys: the compose file and env snapshots it ran with
 	Failure   *Failure          `json:"failure,omitempty"`  // failed builds: the likely cause, read from the log
+	TimedOut  bool              `json:"timedOut,omitempty"` // stopped by the project's deploy timeout
+	// AutoRollback, on a failed deploy, says what Dockup did about it: the
+	// rollback build it started, or why it started none.
+	AutoRollback *AutoRollback `json:"autoRollback,omitempty"`
+	// RollbackOf, on an automatic rollback, is the failed build it undoes.
+	RollbackOf   int    `json:"rollbackOf,omitempty"`
+	RollbackOfID string `json:"rollbackOfId,omitempty"`
+}
+
+// AutoRollback is the automatic rollback after a failed deploy.
+type AutoRollback struct {
+	Build  int    `json:"build,omitempty"`  // number of the rollback build, 0 = none started
+	ID     string `json:"id,omitempty"`     // its id
+	Commit string `json:"commit,omitempty"` // the last good commit it deploys
+	Note   string `json:"note,omitempty"`   // why no rollback was started
 }
 
 // ConfigRef names the snapshots of a deploy's compose file and env in the

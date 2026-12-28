@@ -253,7 +253,9 @@ func (h *Hub) enqueueBranch(pid string, preview int, action, trigger, by string,
 			Trigger: trigger, By: by, Params: clean, SecretEnc: sealed, ServerID: p.ServerID, Queued: time.Now(), Commit: commit, Preview: preview, Branch: branch}
 		if action == "deploy" || action == "rollback" {
 			b.Cache = cache
-			if p.RequireApproval && preview == 0 { // a preview is not production
+			// a preview is not production, and an automatic rollback only
+			// brings back code that already ran
+			if p.RequireApproval && preview == 0 && trigger != triggerRollback {
 				b.Status = "awaiting"
 				b.Approval = &store.Approval{State: "pending", Expires: b.Queued.Add(approvalWait(p))}
 				ask, askP = true, *p
@@ -280,6 +282,7 @@ func (h *Hub) pumpLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			h.checkTimeouts()
 			h.pump()
 		}
 	}
@@ -551,7 +554,14 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	h.mu.Lock()
 	cancelled := h.cancelReq[id]
 	delete(h.cancelReq, id)
+	mark, timedOut := h.timedOut[id]
+	delete(h.timedOut, id)
 	h.mu.Unlock()
+	// a build that still finished cleanly after its stop keeps its result
+	timedOut = timedOut && !cancelled && errStr != ""
+	if timedOut {
+		errStr = timeoutReason(mark.limit)
+	}
 
 	// the build that deployed the previous commit may be older than what
 	// stays in memory: look in the history first, outside the lock
@@ -584,6 +594,7 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 		default:
 			bp.Status = "success"
 		}
+		bp.TimedOut = timedOut
 		for i := range bp.Stages { // close stages a lost runner never reported
 			if bp.Stages[i].End.IsZero() {
 				bp.Stages[i].End = bp.Finished
@@ -654,6 +665,9 @@ func (h *Hub) finish(id, commit, errStr string, rc *runner.Changes) {
 	h.logs.Close(id)
 	if b.Status == "failed" {
 		h.addFailure(&b)
+	}
+	if b.Status == "failed" && b.Preview == 0 && b.Action != "poll" {
+		h.autoRollback(&b, p, mark.forced)
 	}
 
 	if b.Action == "poll" {
@@ -768,6 +782,15 @@ func (h *Hub) notify(p store.Project, b store.Build, prev string) {
 	}
 	if b.Failure != nil {
 		payload["failure"] = b.Failure
+	}
+	if b.TimedOut {
+		payload["timedOut"] = true
+	}
+	if b.AutoRollback != nil {
+		payload["autoRollback"] = b.AutoRollback
+	}
+	if b.RollbackOf > 0 {
+		payload["rollbackOf"] = b.RollbackOf
 	}
 	if b.Changes != nil {
 		payload["changes"] = b.Changes

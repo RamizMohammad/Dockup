@@ -52,6 +52,7 @@ type Hub struct {
 	mu        sync.Mutex
 	running   map[string]context.CancelFunc // local builds
 	cancelReq map[string]bool
+	timedOut  map[string]timeoutMark // running builds stopped by their deploy timeout
 	cronSeen  string
 	agents    map[string]*agentConn
 	logs      *logHub
@@ -94,6 +95,7 @@ func New(cfg Config) (*Hub, error) {
 		local:     &runner.Runner{WorkDir: cfg.DataDir + "/work"},
 		running:   map[string]context.CancelFunc{},
 		cancelReq: map[string]bool{},
+		timedOut:  map[string]timeoutMark{},
 		agents:    map[string]*agentConn{},
 		logs:      newLogHub(db),
 		logins:    map[string]*loginBucket{},

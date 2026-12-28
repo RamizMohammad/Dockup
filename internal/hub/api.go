@@ -955,6 +955,9 @@ type projectInput struct {
 	RequireApproval bool `json:"requireApproval"`
 	SelfApprove     bool `json:"selfApprove"`
 	ApprovalHours   int  `json:"approvalHours"`
+
+	AutoRollback *bool `json:"autoRollback"` // nil keeps the saved choice
+	TimeoutMins  int   `json:"timeoutMins"`  // 0 = the default
 }
 
 var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -1130,6 +1133,9 @@ func validate(in *projectInput) error {
 	if in.HealthSecs < 0 || in.HealthSecs > 3600 {
 		return errors.New("health timeout must be between 0 and 3600 seconds")
 	}
+	if in.TimeoutMins < 0 || in.TimeoutMins > maxTimeoutMins {
+		return fmt.Errorf("deploy timeout must be between 0 and %d minutes", maxTimeoutMins)
+	}
 	if in.Keep < 0 || in.Keep > 1000 {
 		return errors.New("retention must be between 0 and 1000 builds")
 	}
@@ -1243,6 +1249,10 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		p.Scale = in.Scale
 		p.Dockerfile = in.Dockerfile
 		p.RequireApproval, p.SelfApprove, p.ApprovalHours = in.RequireApproval, in.SelfApprove, in.ApprovalHours
+		if in.AutoRollback != nil {
+			p.NoAutoRollback = !*in.AutoRollback
+		}
+		p.TimeoutMins = in.TimeoutMins
 		p.NotifyURLs, p.NotifyOn, p.Keep, p.NoCache, p.Pull, p.Disabled = in.NotifyURLs, in.NotifyOn, in.Keep, in.NoCache, in.Pull, in.Disabled
 		if in.Env != nil {
 			p.EnvEnc = h.db.Seal(strings.TrimSpace(*in.Env))
