@@ -1,18 +1,22 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/RamizMohammad/dockup/internal/envx"
+	"github.com/RamizMohammad/dockup/internal/repocfg"
 )
 
 // reCompose matches compose files, including variants such as
@@ -215,4 +219,106 @@ func (r *Runner) ListBranches(ctx context.Context, j Job) ([]string, error) {
 	}
 	sort.Strings(bs)
 	return bs, nil
+}
+
+// RepoFileAt is the project file fetched from a repository by FetchRepoFile.
+type RepoFileAt struct {
+	Name   string `json:"name"`   // .dockup/dockup.yml, or "" when the branch has none
+	Text   string `json:"text"`   // its contents
+	Commit string `json:"commit"` // the commit it was read at
+}
+
+// FetchRepoFile reads the project file (.dockup/dockup.yml, or one of the
+// older names) from the head of the job's branch, without a checkout: a
+// blobless, depth-1 clone into a temporary folder that only downloads the
+// file itself. A file that is a link, too large or not a file is refused.
+func (r *Runner) FetchRepoFile(ctx context.Context, j Job) (*RepoFileAt, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if envx.PlaintextURL(j.Repo) && !envx.AllowInsecure() {
+		return nil, errors.New("the repository URL uses plain http:// or git://: use https:// or ssh")
+	}
+	m := &masker{out: func(string) {}}
+	m.add(j.GitToken)
+	gitEnv, cleanup, err := r.gitEnv(j, m)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	env := append(buildEnv(nil), gitEnv...)
+	// stdout only: fetching the file's blob on demand prints to stderr
+	run := func(dir string, args ...string) (string, error) {
+		c := exec.CommandContext(ctx, "git", args...)
+		c.Dir, c.Env = dir, env
+		var stderr bytes.Buffer
+		c.Stderr = &stderr
+		out, err := c.Output()
+		if err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			for _, x := range m.secrets {
+				msg = strings.ReplaceAll(msg, x, "****")
+			}
+			if i := strings.LastIndex(msg, "\n"); i >= 0 {
+				msg = msg[i+1:]
+			}
+			if len(msg) > 300 {
+				msg = msg[:300]
+			}
+			if msg == "" {
+				msg = err.Error()
+			}
+			return "", errors.New(msg)
+		}
+		return string(out), nil
+	}
+	tmp, err := os.MkdirTemp("", "dockup-file")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	dst := filepath.Join(tmp, "repo")
+	base := []string{"clone", "--quiet", "--depth", "1", "--no-checkout"}
+	if j.Branch != "" {
+		base = append(base, "--branch", j.Branch)
+	}
+	if _, err := run("", append(append(append([]string{}, base...), "--filter=blob:none"), j.Repo, dst)...); err != nil {
+		os.RemoveAll(dst) // servers without partial clone: a plain shallow clone
+		if _, err := run("", append(append([]string{}, base...), j.Repo, dst)...); err != nil {
+			return nil, err
+		}
+	}
+	out := &RepoFileAt{}
+	if c, err := run(dst, "rev-parse", "HEAD"); err == nil {
+		out.Commit = strings.TrimSpace(c)
+	}
+	for _, n := range repocfg.Names {
+		ls, err := run(dst, "ls-tree", "HEAD", "--", n)
+		if err != nil || strings.TrimSpace(ls) == "" {
+			continue
+		}
+		// <mode> <type> <object>\t<path>
+		f := strings.Fields(ls)
+		if len(f) < 3 || f[1] != "blob" || (f[0] != "100644" && f[0] != "100755") {
+			return nil, fmt.Errorf("%s is not a plain file (a link or a folder)", n)
+		}
+		if d := filepath.Dir(n); d != "." {
+			if dl, err := run(dst, "ls-tree", "HEAD", "--", d); err != nil || !strings.HasPrefix(strings.TrimSpace(dl), "040000 tree") {
+				return nil, fmt.Errorf("%s is not a folder", d)
+			}
+		}
+		size, err := run(dst, "cat-file", "-s", f[2])
+		if err != nil {
+			return nil, err
+		}
+		if sz, _ := strconv.Atoi(strings.TrimSpace(size)); sz > repocfg.MaxSize {
+			return nil, fmt.Errorf("%s is larger than %d KB", n, repocfg.MaxSize>>10)
+		}
+		text, err := run(dst, "cat-file", "blob", f[2])
+		if err != nil {
+			return nil, err
+		}
+		out.Name, out.Text = n, strings.ToValidUTF8(text, "?")
+		return out, nil
+	}
+	return out, nil
 }

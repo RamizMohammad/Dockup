@@ -41,10 +41,22 @@ func ValidTag(tag string) bool {
 func readRepoFile(j *Job, dir string, composeFile *string, m *masker) (*RepoFile, error) {
 	rf := &RepoFile{}
 	var raw []byte
+	var other []string
 	for _, n := range repocfg.Names {
 		p := filepath.Join(dir, n)
+		if d := filepath.Dir(n); d != "." {
+			// the .dockup folder must be a real folder in the source, not a
+			// link that leads somewhere else on the server
+			if fi, err := os.Lstat(filepath.Join(dir, d)); err != nil || !fi.IsDir() {
+				continue
+			}
+		}
 		fi, err := os.Lstat(p)
 		if err != nil {
+			continue
+		}
+		if rf.Name != "" {
+			other = append(other, n)
 			continue
 		}
 		rf.Name = n
@@ -55,11 +67,13 @@ func readRepoFile(j *Job, dir string, composeFile *string, m *masker) (*RepoFile
 		} else if raw, err = os.ReadFile(p); err != nil {
 			rf.Err = err.Error()
 		}
-		break
 	}
 	if rf.Name == "" {
-		m.log("==> no dockup.yml in the source: the project's settings apply")
+		m.log("==> no .dockup/dockup.yml or dockup.yml in the source: the project's settings apply")
 		return rf, nil
+	}
+	if len(other) > 0 {
+		m.log("==> using " + rf.Name + "; also found " + strings.Join(other, ", ") + ", which is not read")
 	}
 	if rf.Err != "" {
 		return rf, fmt.Errorf("%s: %s", rf.Name, rf.Err)
@@ -130,6 +144,9 @@ func readRepoFile(j *Job, dir string, composeFile *string, m *masker) (*RepoFile
 	}
 	if f.Rollback != nil {
 		applied("auto rollback")
+	}
+	if keys := f.Project.Keys(); len(keys) > 0 {
+		ignored("project: " + strings.Join(keys, ", ") + " (project settings are only used by an upload or \"Load from git\" in Dockup)")
 	}
 	if len(rf.Applied) == 0 {
 		m.log("==> " + rf.Name + " sets nothing: the project's settings apply")

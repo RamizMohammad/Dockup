@@ -19,8 +19,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Names are the file names looked for at the top of the source, in order.
-var Names = []string{"dockup.yml", "dockup.yaml", ".dockup.yml", ".dockup.yaml"}
+// Dir is the folder at the top of the source that holds the project's file.
+const Dir = ".dockup"
+
+// Names are the files looked for at the top of the source, in order: the
+// file in the .dockup folder first, then the older places at the top.
+var Names = []string{Dir + "/dockup.yml", Dir + "/dockup.yaml", "dockup.yml", "dockup.yaml", ".dockup.yml", ".dockup.yaml"}
 
 // MaxSize is the largest file read.
 const MaxSize = 16 << 10
@@ -305,6 +309,11 @@ type File struct {
 	// build after the file is read.
 	Timeout  *int  `yaml:"timeout"`
 	Rollback *bool `yaml:"rollback"`
+	// Project holds the settings that stay in Dockup (name, server, source,
+	// env, credentials, approvals...). A deploy never reads them: only an
+	// upload of the file or "Load from git" in the project form uses them,
+	// and the form shows them for review before anything is saved.
+	Project *Project `yaml:"project"`
 }
 
 // Health is the health check after a deploy. An empty url turns it off.
@@ -353,10 +362,37 @@ func Parse(data []byte) (*File, error) {
 		return nil, err
 	}
 	f.Triggers = Normalize(f.Triggers)
-	if f.Triggers == nil && hasKey(data, "triggers") {
-		f.Triggers = &Triggers{} // present but empty: the file's rules are "every push"
+	if f.Triggers == nil && hasKey(data, "triggers") && !blankKey(data, "triggers") {
+		f.Triggers = &Triggers{} // triggers: {} sets the file's rules to "every push"
 	}
 	return &f, nil
+}
+
+// blankKey reports whether the top-level key of data holds only keys with
+// no value (a fill-in-the-blanks section that was not filled in), which
+// changes nothing. A bare "triggers:" still means every push.
+func blankKey(data []byte, key string) bool {
+	var n yaml.Node
+	if yaml.Unmarshal(data, &n) != nil || len(n.Content) == 0 || n.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	m := n.Content[0].Content
+	for i := 0; i+1 < len(m); i += 2 {
+		if m[i].Value != key {
+			continue
+		}
+		v := m[i+1]
+		if v.Kind != yaml.MappingNode || len(v.Content) == 0 {
+			return false
+		}
+		for j := 1; j < len(v.Content); j += 2 {
+			if c := v.Content[j]; c.Kind != yaml.ScalarNode || c.Tag != "!!null" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // hasKey reports whether the top-level mapping of data has key.
@@ -408,6 +444,9 @@ func (f *File) Check() error {
 		}
 	}
 	if err := f.Triggers.Check(); err != nil {
+		return err
+	}
+	if err := f.Project.Check(); err != nil {
 		return err
 	}
 	if h := f.Health; h != nil {
