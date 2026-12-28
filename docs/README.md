@@ -9,6 +9,7 @@
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click
 - [Deploying another branch once](branch-deploys.md): try a branch without changing the project's saved branch
 - [Trigger rules and dockup.yml](trigger-rules.md): deploy only on tags or when some paths change, and keep settings in the repository
+- [Project templates and the .dockup folder](config-templates.md): download a fill-in-the-blanks template, upload it, or load .dockup/dockup.yml from git
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Private registries and hook secrets](registries-and-secrets.md): pull private images without docker login, and give hooks saved secrets

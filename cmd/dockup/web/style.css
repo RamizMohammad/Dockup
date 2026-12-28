@@ -2835,3 +2835,28 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
 .chain-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; }
 .chain-list .check { padding: 8px 10px; }
 .chain-list .check input:disabled + div { opacity: .55; }
+
+/* project template: the fill-in-the-blanks sheet, the change list */
+.tpl-wrap { max-height: 46vh; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel-2); padding: 6px 0; }
+.tpl-sheet { display: grid; font-size: 12.5px; }
+.tpl-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 3px 12px 3px 4px; min-height: 24px; }
+.tpl-row.grp { margin-top: 4px; }
+.tpl-row.grp .tpl-k { font-weight: 600; color: var(--fg-strong); }
+.tpl-k { color: var(--muted); white-space: nowrap; }
+.tpl-v { color: var(--fg-strong); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-blank { display: inline-block; width: 150px; height: 1em; border-bottom: 1.5px dashed var(--line-2); transform: translateY(-2px); }
+.tpl-h { color: var(--muted); font-size: 11.5px; flex: 1 1 220px; min-width: 0; }
+.tpl-git { font-size: 10.5px; padding: 0 6px; gap: 3px; }
+.tpl-git svg { width: 11px; height: 11px; }
+.tpl-in { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; border: 1px dashed var(--line-2); border-radius: var(--r); }
+.tpl-in .grow { display: grid; gap: 2px; min-width: 220px; }
+.tpl-diff { display: grid; gap: 2px; max-height: 46vh; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--r); padding: 6px 10px; font-size: 12.5px; }
+.tpl-drow { display: grid; grid-template-columns: minmax(150px, 34%) 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.tpl-drow:last-child { border-bottom: 0; }
+.tpl-drow > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.tpl-from { text-decoration: line-through; }
+.tpl-note { margin-bottom: 14px; align-items: center; }
+@media (max-width: 640px) {
+  .tpl-drow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .tpl-blank { width: 90px; }
+}

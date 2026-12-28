@@ -23,7 +23,8 @@
 | Deploy timeout | Per project (default 30 minutes): a hung build is stopped and fails, so the queue moves on |
 | Test a branch | **Deploy branch**: deploy another branch of a git project once; the saved branch stays and the next push or deploy returns to it ([details](branch-deploys.md)) |
 | Trigger rules | Deploy only on tags that match a pattern, or skip pushes that only change some paths (`docs/**`); skipped pushes are listed with the reason ([details](trigger-rules.md)) |
-| Settings in the repo | An optional `dockup.yml` sets the compose file, profiles, health check, hooks, build options and trigger rules, like a Jenkinsfile; checked strictly, with the line of any mistake ([details](trigger-rules.md#dockupyml)) |
+| Settings in the repo | An optional `.dockup/dockup.yml` sets the compose file, profiles, health check, hooks, build options and trigger rules, like a Jenkinsfile; checked strictly, with the line of any mistake ([details](trigger-rules.md#dockupyml)) |
+| Project templates | Download a project as a fill-in-the-blanks file, edit it on your machine and upload it, or load `.dockup/dockup.yml` from git; every change is listed before you save, secrets are never in the file ([details](config-templates.md)) |
 | Config diff | Every deploy records its compose file and env; the build page shows what changed since the last good deploy, with secrets fingerprinted, never stored ([details](config-diff.md)) |
 | Failure summary | A failed build shows the failing stage, step, command, exit code and the telling log lines at the top, and in failure alerts ([details](failure-summary.md)) |
 | Cancel | Kills the whole process group, locally or on a remote agent |

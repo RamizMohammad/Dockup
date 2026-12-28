@@ -23,7 +23,7 @@ repository root.
   **Skipped pushes** on the Activity page and on the project's Configuration
   tab, with the reason ("no changed file counts under the path rules: docs/a.md").
 - A tag deploy checks out that tag. The build shows the tag next to its number.
-- Pushes that change `dockup.yml` always deploy, so new settings are read.
+- Pushes that change `.dockup/dockup.yml` (or `dockup.yml`) always deploy, so new settings are read.
 - If a push does not list every changed file (a new branch, a force push, or
   more commits than the git host sends), it deploys: the rules cannot be checked.
 - Path rules only apply to branch pushes. Tags, **Deploy**, the API and
@@ -40,10 +40,15 @@ commit the tag pointed to when the git host says which one.
 
 ## dockup.yml
 
-Turn it on under **Configure > Source & Compose > dockup.yml in the source**.
-Each deploy then reads `dockup.yml` (or `dockup.yaml`, `.dockup.yml`,
-`.dockup.yaml`) at the top of the repository, or of the folder for a path
-project, right after the checkout.
+Turn it on under **Configure > Source & Compose > .dockup/dockup.yml in the source**.
+Each deploy then reads `.dockup/dockup.yml` (or `.dockup/dockup.yaml`) in the
+repository, or in the folder for a path project, right after the checkout.
+Without a `.dockup` folder it reads `dockup.yml` (or `dockup.yaml`,
+`.dockup.yml`, `.dockup.yaml`) at the top, as before.
+
+The same file can also hold a `project:` section with the rest of the
+project's settings, so it doubles as a template to upload or to load from git.
+A deploy ignores that section. See [Project templates](config-templates.md).
 
 ```yaml
 version: 1

@@ -2150,7 +2150,7 @@ async function pageDashboard() {
   const filterInp = h('input', { class: 'inp sm flt', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' });
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
-    actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, apSlot, statsSlot,
   h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
     h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, sortSelect(() => drawTable()), h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
@@ -2302,7 +2302,7 @@ async function pageProjects() {
   const filterInp = h('input', { class: 'inp flt', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
   main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
-    actions: can('admin') ? [h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   h('div', { class: 'filters' }, filterInp, sortSelect(() => draw(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
     h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
   draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
@@ -2528,7 +2528,8 @@ function projectConfig(p) {
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
       card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
         : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env'),
-      card('file', 'dockup.yml', [row('Read from the source', rc.enabled ? 'yes' + (rc.hooks ? ', hooks allowed' : ', hooks not allowed') : 'no: only the settings here apply'),
+      card('file', '.dockup/dockup.yml', [row('Read from the source', rc.enabled ? 'yes' + (rc.hooks ? ', hooks allowed' : ', hooks not allowed') : 'no: only the settings here apply'),
+        canP(p.id, 'admin') ? row('Template', h('a', { href: '/api/projects/' + p.id + '/template?download=1', download: '' }, icon('download'), 'Download this project as a file')) : null,
         rc.enabled ? row('Last read', rf ? (rf.name || 'no file in the source') + ' · build #' + rf.build + (rf.commit ? ' · ' + short(rf.commit) : '') + ' · ' + ago(rf.read) : 'not yet: the next deploy reads it') : null,
         rc.enabled && rf && rf.err ? row('Mistake', h('span', { class: 'badc' }, rf.err)) : null,
         rc.enabled && rf && (rf.applied || []).length ? row('It sets', rf.applied.join(', ')) : null,
@@ -3492,6 +3493,99 @@ async function prepLogo(file) {
 }
 const blobDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not preview the logo')); r.readAsDataURL(blob); });
 
+// Project templates: the whole project as one file (dockup.yml with a
+// project: section). Download it blank or filled in, edit it on your own
+// machine and upload it, or load .dockup/dockup.yml from the repository.
+// Nothing is saved here: the file fills in the form, the changes are listed,
+// and the project is saved with the usual Save. See docs/config-templates.md.
+let pendingImport = null; // { key, form, env, changes, warnings, from } for the next pageEdit
+function tplFields(fields) {
+  return h('div', { class: 'tpl-sheet' }, fields.map((x) => {
+    const blank = !x.group && x.value === '';
+    return h('div', { class: 'tpl-row' + (x.group ? ' grp' : ''), style: { paddingLeft: (x.depth * 18 + 4) + 'px' } },
+      h('span', { class: 'tpl-k mono' }, x.label + ':'),
+      x.group ? null : blank ? h('span', { class: 'tpl-blank', 'aria-label': 'blank' }) : h('span', { class: 'tpl-v mono', title: x.value }, x.value),
+      x.deploy && x.depth === 0 ? h('span', { class: 'badge mute tpl-git', title: 'A deploy reads this from .dockup/dockup.yml when the project allows it' }, icon('git'), 'git') : null,
+      x.hint ? h('span', { class: 'tpl-h' }, x.hint.split('\n')[0]) : null);
+  }));
+}
+function saveText(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }));
+  const a = h('a', { href: url, download: name, style: { display: 'none' } });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+// templateDialog: ctx = { project: saved project or null, form: () => current
+// form, env: () => env text when loaded in the editor (else null), key }.
+function templateDialog(ctx) {
+  const isNew = !ctx.project;
+  let blank = isNew, cur = null, busyNow = false;
+  const body = h('div', { class: 'stack' });
+  const dlg = modal({ title: 'Project template', wide: true,
+    sub: 'The whole project as one file. Fill in the blanks on your own machine and upload it, or keep it in the repository as .dockup/dockup.yml and load it from there.',
+    body, actions: [{ label: 'Close', run: () => true }] });
+  const req = (extra) => Object.assign({ project: ctx.project ? ctx.project.id : '', form: ctx.form(), env: ctx.env() }, extra);
+  const errBox = h('div');
+  const showErr = (e) => { clear(errBox).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, e.message || String(e)))); };
+  const sheet = h('div', { class: 'tpl-wrap' }, h('div', { class: 'faint' }, 'Loading…'));
+  const load = async () => {
+    clear(sheet).append(h('div', { class: 'faint' }, 'Loading…'));
+    try { cur = await api('POST', '/api/projects/template', req({ blank })); clear(sheet).append(tplFields(cur.fields)); }
+    catch (e) { clear(sheet); showErr(e); }
+  };
+  const fileIn = h('input', { type: 'file', accept: '.yml,.yaml,text/yaml,application/yaml,text/plain', style: { display: 'none' } });
+  const run = async (btn, extra, from) => {
+    if (busyNow) return;
+    busyNow = true; clear(errBox); busy(btn, true, 'Reading…');
+    try { preview(await api('POST', '/api/projects/import', req(extra)), from); }
+    catch (e) { showErr(e); }
+    finally { busyNow = false; busy(btn, false); }
+  };
+  const upBtn = h('button', { type: 'button', class: 'btn', onclick: () => { fileIn.value = ''; fileIn.click(); } }, icon('arrowup'), 'Upload a filled file');
+  fileIn.addEventListener('change', async () => {
+    const file = fileIn.files && fileIn.files[0];
+    if (!file) return;
+    if (file.size > 64 * 1024) { showErr(new Error('The file is larger than 64 KB: is it the right one?')); return; }
+    run(upBtn, { text: await file.text() }, file.name);
+  });
+  const f0 = ctx.form();
+  const gitOk = f0.source.kind === 'git' && (f0.source.repo || '').trim();
+  const gitBtn = h('button', { type: 'button', class: 'btn', disabled: !gitOk, title: gitOk ? '' : 'Choose a git repository under Source first',
+    onclick: () => run(gitBtn, { git: true }, '.dockup/dockup.yml on ' + (f0.source.branch || 'main')) }, icon('git'), 'Load from git');
+  const seg = h('div', { class: 'seg' }, [['Blank', true], [isNew ? 'What is filled in' : 'This project', false]].map(([label, v]) =>
+    h('button', { type: 'button', class: 'seg-b' + (blank === v ? ' on' : ''), onclick: (e) => { blank = v; seg.querySelectorAll('.seg-b').forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on'); load(); } }, label)));
+  const dlBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => { if (cur) saveText(cur.name, cur.text); } }, icon('download'), 'Download');
+  const main = () => {
+    clear(body).append(
+      h('div', { class: 'flex wrap', style: { gap: '8px', alignItems: 'center' } }, seg, h('span', { class: 'grow' }),
+        dlBtn, copyBtn(() => cur ? cur.text : '', 'Template')),
+      h('div', { class: 'hint' }, 'A blank line changes nothing when you upload; "" sets an empty value. Env values are never in the file: an empty value keeps the one saved here. Servers and credentials are named, never written out.'),
+      sheet,
+      h('div', { class: 'tpl-in' }, h('div', { class: 'grow' }, h('b', {}, 'Fill in the form from a file'),
+        h('span', { class: 'hint' }, 'You see every change before anything is saved. ', h('span', { class: 'mono' }, '.dockup/dockup.yml'), ' is read from ' + (gitOk ? (f0.source.branch || 'main') + ' of the repository under Source.' : 'the repository once Source has one.'))),
+        h('div', { class: 'flex', style: { gap: '6px' } }, upBtn, gitBtn, fileIn)),
+      errBox);
+    load();
+  };
+  const preview = (r, from) => {
+    const ch = r.changes || [], warn = r.warnings || [];
+    clear(body).append(
+      h('div', { class: 'callout info' }, icon('file'), h('div', {}, h('b', {}, from), r.commit ? ' at ' + r.commit.slice(0, 7) : '', ': ',
+        ch.length ? ch.length + ' change' + (ch.length > 1 ? 's' : '') + ' to the form.' : 'it changes nothing in the form.')),
+      warn.length ? h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, warn.map((w) => h('div', {}, w)))) : null,
+      ch.length ? h('div', { class: 'tpl-diff' }, ch.map((c) => h('div', { class: 'tpl-drow' }, h('span', { class: 'mono tpl-k' }, c.key),
+        c.key === 'project.env' ? h('span', {}, h('b', {}, c.from + ': '), h('span', { class: 'mono' }, c.to))
+          : h('span', {}, h('span', { class: 'mono faint tpl-from' }, c.from === '' ? '(blank)' : c.from), ' → ', h('span', { class: 'mono' }, c.to === '' ? '(blank)' : c.to))))) : null,
+      h('div', { class: 'flex', style: { gap: '8px', justifyContent: 'flex-end' } },
+        h('button', { type: 'button', class: 'btn ghost', onclick: main }, icon('left'), 'Back'),
+        ch.length ? h('button', { type: 'button', class: 'btn primary', onclick: () => {
+          pendingImport = { key: ctx.key, form: r.form, env: r.env === undefined ? null : r.env, changes: ch, from };
+          dlg.close(); ctx.apply();
+        } }, icon('check'), 'Fill in the form') : null));
+  };
+  main();
+}
+
 async function pageEdit(id) {
   const main = shell('projects');
   if (id ? !canP(id, 'admin') : !can('admin')) { main.append(emptyState('lock', 'Admins only', id ? 'Only admins of this project can change it, because hooks and compose files run with full privileges.' : 'Only hub admins can add projects.')); return; }
@@ -3510,10 +3604,15 @@ async function pageEdit(id) {
   }
   await refreshSummary(); refreshNav();
   const folders = [...new Set((summary ? summary.projects : []).map((x) => x.folder).filter(Boolean))].sort();
-  const f = projectInput(draftData || p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } });
-  let envRows = draftData && draftData._env ? parseEnv(draftData._env) : null; // null = not loaded (keep stored value)
+  const base = draftData || p || { serverId: (servers.find((s) => s.local) || servers[0] || {}).id, source: { kind: 'git', branch: 'main' } };
+  // a template file the person just uploaded or loaded from git fills the form
+  const tplKey = id || 'new';
+  const pend = pendingImport && pendingImport.key === tplKey ? pendingImport : null;
+  pendingImport = null;
+  const f = projectInput(pend ? Object.assign({}, pend.form, { noAutoRollback: pend.form.autoRollback === false }) : base);
+  let envRows = pend && pend.env !== null ? parseEnv(pend.env) : draftData && draftData._env ? parseEnv(draftData._env) : null; // null = not loaded (keep stored value)
   let envRaw = false;
-  const initial = JSON.stringify(f);
+  const initial = JSON.stringify(projectInput(base));
   let dirty = false;
   let logoNew = null; // project icon change, applied on save: { blob, url } | 'remove' | null
   const isDirty = () => JSON.stringify(f) !== initial || envRows !== null || logoNew !== null;
@@ -3782,8 +3881,9 @@ async function pageEdit(id) {
   drawSrc();
   // dockup.yml: settings kept in the repository, like a Jenkinsfile
   const repoBox = h('div', { class: 'stack', style: { gap: '8px' } },
-    h('div', { class: 'ed-subh' }, 'dockup.yml in the source'),
-    chk('repoConfig.enabled', 'Read dockup.yml from the source', 'Each deploy reads dockup.yml (or .dockup.yml) at the top of the repository or folder. The compose file, profiles, health check, build options, timeout, auto rollback and trigger rules it sets replace the ones set here; what it leaves out keeps these settings. It can never change the server, env, credentials, access or approvals. A mistake in the file fails the deploy and names the line.'),
+    h('div', { class: 'ed-subh' }, '.dockup/dockup.yml in the source'),
+    h('div', { class: 'hint' }, 'Template (at the top of this page) gives you this file filled in from the form. Its project: part (name, server, env names, credentials) is only used to fill in the form; a deploy never reads it.'),
+    chk('repoConfig.enabled', 'Read .dockup/dockup.yml from the source', 'Each deploy reads .dockup/dockup.yml (or dockup.yml at the top) from the repository or folder. The compose file, profiles, health check, build options, timeout, auto rollback and trigger rules it sets replace the ones set here; what it leaves out keeps these settings. It can never change the server, env, credentials, access or approvals. A mistake in the file fails the deploy and names the line.'),
     chk('repoConfig.hooks', 'Let dockup.yml set the pre and post deploy commands', 'Hooks run on the server with Docker access. Turn this on only if everyone who can push to the branch may run commands there.'),
     h('details', {}, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, 'Example dockup.yml'),
       h('pre', { class: 'mono', style: { fontSize: '12px', margin: '6px 0 0', whiteSpace: 'pre' } }, 'version: 1\ncompose: deploy/compose.yaml\nprofiles: [web, worker]\ntriggers:\n  on: tags        # branch | tags | both\n  tags: [v*]\n  ignore: [docs/**, "*.md"]\nhealth:\n  url: http://web:3000/healthz\n  timeout: 90\nhooks:\n  pre: ./scripts/migrate.sh\nbuild:\n  pull: true\n  no_cache: false\ntimeout: 45      # minutes\nrollback: true  # after a failed health check')),
@@ -4236,16 +4336,26 @@ async function pageEdit(id) {
       go('#/projects/' + saved.id);
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
   };
+  const openTemplate = () => templateDialog({ project: p, key: tplKey, form: () => JSON.parse(JSON.stringify(f)),
+    env: () => envRows !== null ? envText(envRows) : null,
+    apply: () => { dirty = false; leaveGuard = null; route(); } });
   const hdr = pageHeader([{ label: 'projects', href: '#/projects' }, p ? { label: p.name, href: '#/projects/' + p.id } : null, { label: isNew ? 'new' : 'configure' }].filter(Boolean),
     isNew ? 'New compose project' : 'Configure ' + p.name, { sub: isNew ? 'Pre-check, then one step at a time, then a post-check before it is created.' : 'Pick a section on the left. Each one shows what it holds, so you can see the whole setup at a glance.',
-      actions: [p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : h('a', { class: 'btn ghost', href: '#/guide/source' }, icon('book'), 'Guide')] });
-  main.append(hdr, h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, counts, rail), h('div', { class: 'ed-main' }, pane, savebar)));
+      actions: [h('button', { type: 'button', class: 'btn', onclick: openTemplate, title: 'Download the settings as a file, or fill them in from a file or from .dockup/dockup.yml' }, icon('file'), 'Template'),
+        p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : h('a', { class: 'btn ghost', href: '#/guide/source' }, icon('book'), 'Guide')] });
+  const pendNote = pend ? h('div', { class: 'callout info tpl-note' }, icon('file'), h('div', { class: 'grow' }, h('b', {}, 'Filled in from ' + pend.from + '. '),
+    pend.changes.length + ' change' + (pend.changes.length > 1 ? 's' : '') + ': ' + [...new Set(pend.changes.map((c) => c.key.replace(/^project\./, '').split('.')[0]))].join(', ') +
+    '. Nothing is saved yet: check the sections, then ' + (isNew ? 'create the project.' : 'save.')),
+  isNew ? null : h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { dirty = false; leaveGuard = null; route(); } }, icon('rollback'), 'Undo')) : null;
+  main.append(hdr, pendNote, h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, counts, rail), h('div', { class: 'ed-main' }, pane, savebar)));
   // where to start: a new project at its pre-check; "Edit" links and
   // "Check configuration" at their section
   const m = /[?&]sec=([a-z]+)/.exec(location.hash);
   if (/[?&]check=1/.test(location.hash)) runCheck();
   else if (m && cards[m[1]]) open(m[1]);
-  else open(defs[0].sid);
+  else open(pend && isNew && cards.general ? 'general' : defs[0].sid);
+  if (pend) markDirty();
+  else if (/[?&]template=1/.test(location.hash)) { try { history.replaceState(null, '', location.hash.replace(/[?&]template=1/, '')); lastHash = location.hash; } catch (e) { /* ignore */ } openTemplate(); }
   const keySave = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   document.addEventListener('keydown', keySave); onCleanup(() => document.removeEventListener('keydown', keySave));
   leaveGuard = () => (isNew ? (hasDetails() && !draftStop ? askLeaveNew : null) : (dirty ? 'You have unsaved changes. Leave anyway?' : null));
