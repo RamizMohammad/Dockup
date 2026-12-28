@@ -313,7 +313,7 @@ function dot(status) {
   return h('span', { class: 'dot ' + c });
 }
 const stc = (s) => ({ success: 'okc', failed: 'badc', running: 'runc', queued: 'warnc' }[s] || 'mute');
-const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request' };
+const TRIGGER = { manual: 'manual', webhook: 'webhook', schedule: 'cron', scm: 'git poll', github: 'pull request', 'auto-rollback': 'auto rollback' };
 // prTag marks a build of a pull request preview.
 const prTag = (b) => b && b.preview ? h('span', { class: 'badge run', title: 'Pull request preview' }, 'PR #' + b.preview) : null;
 // a one-off deploy of a branch other than the project's saved one
@@ -2465,6 +2465,7 @@ function projectConfig(p) {
         row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
         row('Profiles', p.profiles || 'none', true), row('Build options', [p.pull ? 'pull images' : null, p.noCache ? 'no cache' : null].filter(Boolean).join(' · ') || 'default')], 'env'),
       card('shield', 'Checks & hooks', [row('Health check', p.healthUrl || 'off', true), row('Health timeout', p.healthUrl ? (p.healthSecs || 60) + 's' : '–'),
+        row('Auto rollback', p.noAutoRollback ? 'off' : p.healthUrl && (p.source || {}).kind === 'git' ? 'on' : 'on, needs a health check and a git source'), row('Deploy timeout', (p.timeoutMins || 30) + ' min'),
         row('Pre-deploy', p.preCmd ? (p.preCmd === '(hidden)' ? 'set' : p.preCmd) : 'none', true), row('Post-deploy', p.postCmd ? (p.postCmd === '(hidden)' ? 'set' : p.postCmd) : 'none', true)], 'steps'),
       card('clock', 'Triggers', [row('Push / webhook', s.kind === 'git' ? 'on ' + (s.branch || 'main') : 'manual or API'),
         row('Schedule', p.cron ? p.cron + (p.pollScm ? ' (only if the branch changed)' : '') : 'none', !!p.cron), row('State', p.disabled ? 'disabled: webhooks and schedules are ignored' : 'enabled'),
@@ -2881,6 +2882,12 @@ async function pageBuild(id) {
             h('a', { class: 'btn xs', href: '#/projects/' + b.projectId + '/edit' }, icon('edit'), 'Configure')] : null))));
       offerRollback();
     }
+    if (b.autoRollback) reasonEl.append(h('div', { class: 'callout ' + (b.autoRollback.build ? 'info' : 'warn') }, icon(b.autoRollback.build ? 'history' : 'info'), h('div', {},
+      b.autoRollback.build ? [h('b', {}, 'Rolled back automatically. '), 'Dockup started ', h('a', { href: '#/builds/' + b.autoRollback.id }, 'build #' + b.autoRollback.build), ' to deploy ' + short(b.autoRollback.commit) + ', the last good deploy.']
+        : [h('b', {}, 'Not rolled back. '), b.autoRollback.note])));
+    if (b.rollbackOf) reasonEl.append(h('div', { class: 'callout info' }, icon('history'), h('div', {},
+      h('b', {}, 'Automatic rollback. '), 'Started because ', b.rollbackOfId ? h('a', { href: '#/builds/' + b.rollbackOfId }, 'build #' + b.rollbackOf) : 'build #' + b.rollbackOf,
+      ' failed. It skips approval and is never rolled back itself.')));
     if (b.status === 'queued') reasonEl.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, 'Waiting: another build of this project is running, or the server is offline (queued builds fail after 5 minutes offline).')));
     if (b.status === 'awaiting') reasonEl.append(h('div', { class: 'callout warn' }, icon('shield'), h('div', {},
       h('b', {}, 'Waiting for approval. '), (b.project || 'This project') + ' requires an admin of the project to approve every deploy and rollback. ' + askWhat(b) + ' once approved. The request expires ' + fmtDate(b.approval && b.approval.expires) + ' (' + leftTxt(b.approval && b.approval.expires) + ').',
@@ -3132,6 +3139,7 @@ function projectInput(p) {
     healthUrl: p.healthUrl || '', healthSecs: p.healthSecs || 0, cron: p.cron || '', pollScm: !!p.pollScm, notifyUrls: (p.notifyUrls || []).slice(),
     notifyOn: p.notifyOn || 'always', keep: p.keep || 0, noCache: !!p.noCache, pull: !!p.pull, disabled: !!p.disabled,
     requireApproval: !!p.requireApproval, selfApprove: !!p.selfApprove, approvalHours: p.approvalHours || 0,
+    autoRollback: !p.noAutoRollback, timeoutMins: p.timeoutMins || 0,
     alerts: (p.alerts || []).map(alertInputOf),
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
     dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}) };
@@ -3809,6 +3817,9 @@ async function pageEdit(id) {
       h('label', { class: 'f' }, 'Post-deploy command', inp('postCmd', { tag: 'textarea', mono: true, rows: '3', placeholder: 'docker image prune -f' })),
       h('label', { class: 'f' }, 'Health check URL', inp('healthUrl', { mono: true, placeholder: 'http://web:3000/healthz' }), h('span', { class: 'hint' }, 'Polled after deploy/restart until it answers < 400. Use the service or container name with its container port (http://web:3000/health), or 127.0.0.1 with the port it publishes on the server. Dockup joins the stack network for the check when it runs in Docker.')),
       h('label', { class: 'f' }, 'Health timeout (seconds)', inp('healthSecs', { type: 'number', min: '0', max: '3600', placeholder: '60' }))),
+    h('div', { class: 'grid g2' }, chk('autoRollback', 'Roll back when the health check fails', 'Deploys the last good commit again, without waiting for approval. Needs a health check URL and a git source. Previews are never rolled back.'),
+      h('label', { class: 'f' }, 'Deploy timeout (minutes)', inp('timeoutMins', { type: 'number', min: '0', max: '1440', placeholder: '30' }),
+        h('span', { class: 'hint' }, 'A build that runs longer is stopped and fails, so a hung pull, build or hook stops holding up the queue. Empty = 30.'))),
     h('div', { class: 'grid g2' }, chk('pull', 'Pull images before deploy', 'docker compose pull --ignore-buildable'),
       h('label', { class: 'f' }, 'Build cache', cacheField(), h('span', { class: 'hint' }, 'The default for every deploy. Without cache runs docker compose build --no-cache first, so images rebuild from scratch. You can pick the other one for a single deploy from the Deploy menu.'))));
 
