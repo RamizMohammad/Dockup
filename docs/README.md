@@ -12,6 +12,7 @@
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
+- [Automatic rollback and deploy timeouts](rollback-and-timeouts.md): going back to the last good deploy when the health check fails, and stopping hung builds
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
 - [Compose and env changes](config-diff.md): what changed in the compose file and env between two deploys
 - [Build failure summary](failure-summary.md): the likely cause of a failed build, at the top of the page and in alerts

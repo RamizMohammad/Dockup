@@ -79,3 +79,5 @@ POST /api/builds/{id}/reject         {"note": "optional reason"}
 `/api/approvals` returns each build with `canApprove`, and `why` when you cannot approve it. Approve and reject need
 the admin role on the build's project; approving your own deploy answers `403` unless the project allows it.
 Project settings take `requireApproval`, `selfApprove` and `approvalHours`.
+
+An [automatic rollback](rollback-and-timeouts.md) after a failed health check does not wait for approval: it only brings back code that already ran.
