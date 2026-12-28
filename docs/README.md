@@ -11,6 +11,7 @@
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
+- [Build slots and deploy chains](slots-and-chains.md): cap builds per server, deploy one project after another
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
 - [Automatic rollback and deploy timeouts](rollback-and-timeouts.md): going back to the last good deploy when the health check fails, and stopping hung builds
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
