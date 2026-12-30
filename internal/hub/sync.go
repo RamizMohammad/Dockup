@@ -195,19 +195,20 @@ func (h *Hub) syncLog(w http.ResponseWriter, r *http.Request, u *store.User) {
 // ---------------- create, edit, delete ----------------
 
 type syncInput struct {
-	Name      string            `json:"name"`
-	Kind      string            `json:"kind"`
-	Source    store.SyncRepo    `json:"source"`
-	Target    store.SyncRepo    `json:"target"`
-	Force     bool              `json:"force"`
-	Format    string            `json:"format"`
-	Dests     []store.SyncDest  `json:"dests"`
-	Keep      int               `json:"keep"`
-	OnPush    bool              `json:"onPush"`
-	Cron      string            `json:"cron"`
-	Disabled  bool              `json:"disabled"`
-	RegenHook bool              `json:"regenWebhook"`
-	Alerts    *store.SyncAlerts `json:"alerts"`
+	Name      string              `json:"name"`
+	Kind      string              `json:"kind"`
+	Source    store.SyncRepo      `json:"source"`
+	Target    store.SyncRepo      `json:"target"`
+	Force     bool                `json:"force"`
+	Format    string              `json:"format"`
+	Dests     []store.SyncDest    `json:"dests"`
+	Keep      int                 `json:"keep"`
+	OnPush    bool                `json:"onPush"`
+	Cron      string              `json:"cron"`
+	Disabled  bool                `json:"disabled"`
+	RegenHook bool                `json:"regenWebhook"`
+	Alerts    *store.SyncAlerts   `json:"alerts"`
+	CommitAs  *store.SyncCommitAs `json:"commitAs"`
 }
 
 var (
@@ -261,8 +262,11 @@ func (h *Hub) cleanSync(s *store.State, id string, in *syncInput) error {
 			return errors.New("the source and the target are the same branch")
 		}
 		in.Format, in.Dests, in.Keep = "", nil, 0
+		if err := cleanCommitAs(&in.CommitAs); err != nil {
+			return err
+		}
 	case "archive":
-		in.Target, in.Force = store.SyncRepo{}, false
+		in.Target, in.Force, in.CommitAs = store.SyncRepo{}, false, nil
 		if in.Format == "" {
 			in.Format = "zip"
 		}
@@ -317,6 +321,40 @@ func (h *Hub) cleanSync(s *store.State, id string, in *syncInput) error {
 		return err
 	}
 	in.Alerts = a
+	return nil
+}
+
+// cleanCommitAs trims and checks a sync's Commit as. No name and no email
+// turns it off; a committer is optional but needs both its name and email.
+func cleanCommitAs(p **store.SyncCommitAs) error {
+	c := *p
+	if c == nil {
+		return nil
+	}
+	c.Name, c.Email = strings.TrimSpace(c.Name), strings.TrimSpace(c.Email)
+	c.CommitterName, c.CommitterEmail = strings.TrimSpace(c.CommitterName), strings.TrimSpace(c.CommitterEmail)
+	c.Message = strings.TrimSpace(strings.ReplaceAll(c.Message, "\r", ""))
+	if c.Name == "" && c.Email == "" {
+		*p = nil
+		return nil
+	}
+	if err := gitsync.CheckIdentity(c.Name, c.Email, "Commit as"); err != nil {
+		return err
+	}
+	if c.CommitterName != "" || c.CommitterEmail != "" {
+		if err := gitsync.CheckIdentity(c.CommitterName, c.CommitterEmail, "Committer"); err != nil {
+			return err
+		}
+		if c.CommitterName == c.Name && c.CommitterEmail == c.Email {
+			c.CommitterName, c.CommitterEmail = "", ""
+		}
+	}
+	if len(c.Message) > 500 {
+		return errors.New("Commit as: the commit message can be up to 500 characters")
+	}
+	if c.Message == gitsync.DefaultMessage {
+		c.Message = ""
+	}
 	return nil
 }
 
@@ -381,6 +419,14 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 		if x.Source.Repo != in.Source.Repo || x.Source.Branch != in.Source.Branch {
 			x.LastCommit = ""
 		}
+		// Commit as starts afresh on another target, or when it is turned on or off
+		if x.Target.Repo != in.Target.Repo || x.Target.Branch != in.Target.Branch || (x.CommitAs == nil) != (in.CommitAs == nil) {
+			x.LastMade = ""
+		}
+		if in.CommitAs == nil {
+			x.LastMade = ""
+		}
+		x.CommitAs = in.CommitAs
 		x.Name, x.Kind, x.Source, x.Target, x.Force = in.Name, in.Kind, in.Source, in.Target, in.Force
 		x.Format, x.Dests, x.Keep, x.OnPush, x.Cron, x.Disabled = in.Format, in.Dests, in.Keep, in.OnPush, in.Cron, in.Disabled
 		x.Alerts = in.Alerts
@@ -552,6 +598,15 @@ func (h *Hub) checkSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 		repo("Target", in.Target, true)
 		if in.Target.Installation == 0 {
 			rows = append(rows, row{"Write access", true, "checked on the first run: reading works with any token, pushing needs write access"})
+		}
+		if in.CommitAs != nil {
+			ca := *in.CommitAs
+			p := &ca
+			if err := cleanCommitAs(&p); err != nil {
+				add("Commit as", err, "")
+			} else if p != nil {
+				add("Commit as", nil, "commits will be by "+p.Who()+"; GitHub links them to an account only if that email is on one")
+			}
 		}
 	}
 	if in.Kind == "archive" {
@@ -806,7 +861,14 @@ func (h *Hub) runSync(id, runID string) {
 	var x store.Sync
 	h.setRun(id, runID, func(s *store.Sync, r *store.SyncRun) {
 		r.Status, r.Started = "running", time.Now()
+		if s.Kind == "git" && s.CommitAs != nil {
+			r.As = s.CommitAs.Who()
+		}
 		x = *s
+		if s.CommitAs != nil {
+			ca := *s.CommitAs
+			x.CommitAs = &ca
+		}
 		x.Dests = append([]store.SyncDest{}, s.Dests...)
 	})
 	if x.ID == "" {
@@ -835,6 +897,16 @@ func (h *Hub) runGitSync(ctx context.Context, x store.Sync, l *gitsync.Log) (git
 	}
 	l.Mask(src.Token)
 	l.Mask(dst.Token)
+	if ca := x.CommitAs; ca != nil {
+		mode := "stops when the target was changed outside Dockup"
+		if x.Force {
+			mode = "commits on top even when the target was changed outside Dockup"
+		}
+		l.Printf("%s %s → %s %s, one commit as %s, %s", x.Source.Repo, x.Source.Branch, x.Target.Repo, x.Target.Branch, ca.Who(), mode)
+		id := gitsync.Identity{Name: ca.Name, Email: ca.Email, CommitterName: ca.CommitterName, CommitterEmail: ca.CommitterEmail,
+			Message: ca.Message, Repo: repoName(x.Source.Repo)}
+		return gitsync.Commit(ctx, h.syncCache(x.ID), src, dst, id, x.LastMade, x.Force, l)
+	}
 	mode := "fast-forward only"
 	if x.Force {
 		mode = "mirror (overwrites the target)"
@@ -980,10 +1052,16 @@ func (h *Hub) endRun(id, runID string, l *gitsync.Log, res *gitsync.Result, err 
 		}
 		if res != nil {
 			r.Commit, r.Subject, r.Before, r.Result = res.Commit, res.Subject, res.Before, res.Kind
-			r.Ahead, r.Dropped, r.Saved = res.Ahead, res.Dropped, res.Saved
+			r.Ahead, r.Dropped, r.Saved, r.Made = res.Ahead, res.Dropped, res.Saved, res.Made
 		}
 		if status == "success" && res != nil {
 			x.LastCommit = res.Commit
+			if r.As != "" && x.CommitAs != nil && x.CommitAs.Who() == r.As {
+				x.LastMade = res.Made
+				if x.LastMade == "" {
+					x.LastMade = res.Before // already the same files
+				}
+			}
 		}
 	})
 	h.syncAlert(id, runID, false)

@@ -256,6 +256,18 @@ func syncResult(x store.Sync, r store.SyncRun) string {
 			}
 		}
 		return s + "."
+	case "committed":
+		s := "Committed the files of " + sha + " to " + x.Target.Branch
+		if r.Before == "" {
+			s = "Created branch " + x.Target.Branch + " with the files of " + sha
+		}
+		if r.Made != "" {
+			s += " as new commit " + shortSHA(r.Made)
+		}
+		if r.As != "" {
+			s += ", by " + r.As
+		}
+		return s + "."
 	case "archived":
 		ok := 0
 		for _, d := range r.Sent {
@@ -370,12 +382,24 @@ func (h *Hub) syncMsg(x store.Sync, r store.SyncRun, ev map[string]bool) alertMs
 		}
 		add("Commit", v, false, commitURL(x.Source.Repo, r.Commit))
 	}
+	if r.Made != "" {
+		add("New commit", shortSHA(r.Made)+" on "+x.Target.Branch, false, commitURL(x.Target.Repo, r.Made))
+	}
 	if x.Kind == "git" && !ev["started"] {
 		mode := "Fast-forward only"
 		if x.Force {
 			mode = "Mirror (force push)"
 		}
+		if r.As != "" {
+			mode = "Commit as"
+			if x.Force {
+				mode += ", overwrite outside changes"
+			}
+		}
 		add("Mode", mode, false, "")
+	}
+	if r.As != "" {
+		add("Commit as", r.As, false, "")
 	}
 	add("Duration", took, false, "")
 	return m

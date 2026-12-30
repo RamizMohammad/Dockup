@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -276,6 +277,8 @@ type Result struct {
 	Ahead   int    // commits the target gained
 	Dropped int    // forced: commits of the target that were replaced
 	Saved   string // forced: ref in the cache that keeps the replaced commits
+	Made    string // committed: the new commit Dockup made on the target
+	Outside int    // committed: commits made on the target outside Dockup since its last commit
 }
 
 // Branch makes dst's branch match src's branch. Without force it only
@@ -367,6 +370,161 @@ func Branch(ctx context.Context, cacheDir string, src, dst Repo, force bool, l *
 	}
 	res.Kind = "forced"
 	l.Printf("Force-pushed %s → %s", short(before), short(res.Commit))
+	return res, nil
+}
+
+// Identity is who the commits of a Commit as sync are by. The committer
+// defaults to the author. Message is a template: {subject}, {commit},
+// {sha}, {branch}, {repo} and {date} are filled in from the source.
+type Identity struct {
+	Name, Email                   string
+	CommitterName, CommitterEmail string
+	Message                       string
+	Repo                          string // the source repository's short name, for {repo}
+}
+
+// DefaultMessage is the commit message when a sync sets none.
+const DefaultMessage = "Sync {commit}: {subject}"
+
+var reEmail = regexp.MustCompile(`^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]+$`)
+
+// CheckIdentity refuses names and emails git would mangle.
+func CheckIdentity(name, email, what string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return fmt.Errorf("%s: enter a name", what)
+	case len(name) > 100 || strings.ContainsAny(name, "<>\n\r\x00"):
+		return fmt.Errorf("%s: the name may not hold < > or a line break (up to 100 characters)", what)
+	case len(email) > 200 || !reEmail.MatchString(email):
+		return fmt.Errorf("%s: %q is not an email address", what, email)
+	}
+	return nil
+}
+
+// render fills in a message template.
+func (id Identity) render(sha, subject, branch string) string {
+	t := strings.TrimSpace(id.Message)
+	if t == "" {
+		t = DefaultMessage
+	}
+	m := strings.NewReplacer("{subject}", subject, "{commit}", short(sha), "{sha}", sha, "{branch}", branch,
+		"{repo}", id.Repo, "{date}", time.Now().UTC().Format("2006-01-02 15:04 UTC")).Replace(t)
+	if m = strings.TrimSpace(m); m == "" {
+		m = "Sync " + short(sha)
+	}
+	return m + "\n"
+}
+
+func (id Identity) env() []string {
+	cn, ce := id.CommitterName, id.CommitterEmail
+	if cn == "" || ce == "" {
+		cn, ce = id.Name, id.Email
+	}
+	return []string{"GIT_AUTHOR_NAME=" + id.Name, "GIT_AUTHOR_EMAIL=" + id.Email, "GIT_COMMITTER_NAME=" + cn, "GIT_COMMITTER_EMAIL=" + ce}
+}
+
+// Commit makes dst's branch hold the files of src's branch by adding one new
+// commit by id on top of dst's history, instead of copying src's commits.
+// Nothing is committed when the files already match. last is the target
+// commit of the last run that worked: when dst moved since (someone pushed
+// to it outside Dockup) it stops and changes nothing, unless force is set,
+// then it commits on top anyway. It never force-pushes: dst's history is kept.
+func Commit(ctx context.Context, cacheDir string, src, dst Repo, id Identity, last string, force bool, l *Log) (Result, error) {
+	var res Result
+	for _, r := range []Repo{src, dst} {
+		if err := Check(r); err != nil {
+			return res, err
+		}
+	}
+	if err := CheckIdentity(id.Name, id.Email, "Commit as"); err != nil {
+		return res, err
+	}
+	if id.CommitterName != "" || id.CommitterEmail != "" {
+		if err := CheckIdentity(id.CommitterName, id.CommitterEmail, "Committer"); err != nil {
+			return res, err
+		}
+	}
+	c, err := openCache(cacheDir, l)
+	if err != nil {
+		return res, err
+	}
+	l.Printf("Fetching %s (%s)", src.URL, src.Branch)
+	if err := c.fetch(ctx, src, "refs/dockup/src", 0); err != nil {
+		return res, fmt.Errorf("fetch the source: %w", err)
+	}
+	res.Commit, _ = c.git(ctx, nil, "rev-parse", "refs/dockup/src")
+	res.Subject, _ = c.git(ctx, nil, "log", "-1", "--format=%s", "refs/dockup/src")
+	tree, err := c.git(ctx, nil, "rev-parse", "refs/dockup/src^{tree}")
+	if err != nil || tree == "" {
+		return res, fmt.Errorf("read the source files: %v", err)
+	}
+	l.Printf("Source is at %s %s", short(res.Commit), res.Subject)
+
+	l.Printf("Checking %s (%s)", dst.URL, dst.Branch)
+	before, err := c.head(ctx, dst)
+	if err != nil {
+		return res, fmt.Errorf("reach the target: %w", err)
+	}
+	var parent []string
+	if before != "" {
+		if err := c.fetch(ctx, dst, "refs/dockup/dst", 0); err != nil {
+			return res, fmt.Errorf("fetch the target: %w", err)
+		}
+		if cur, _ := c.git(ctx, nil, "rev-parse", "refs/dockup/dst"); cur != "" {
+			before = cur // someone may have pushed between the two looks
+		}
+		res.Before = before
+		if t, _ := c.git(ctx, nil, "rev-parse", before+"^{tree}"); t == tree {
+			res.Kind = "same"
+			l.Printf("The target branch already holds the same files as %s: nothing to commit", short(res.Commit))
+			return res, nil
+		}
+		if last != "" && last != before {
+			n := -1
+			if _, err := c.git(ctx, nil, "merge-base", "--is-ancestor", last, before); err == nil {
+				v, _ := c.git(ctx, nil, "rev-list", "--count", last+".."+before)
+				n, _ = strconv.Atoi(v)
+			}
+			res.Outside = n
+			what := "was changed outside Dockup since its last commit"
+			if n > 0 {
+				what = fmt.Sprintf("got %d commit(s) from outside Dockup since its last commit", n)
+			}
+			if !force {
+				return res, fmt.Errorf("the target branch %s, so nothing was pushed. Bring those changes into the source, "+
+					"or switch this sync to Overwrite to commit the source's files on top anyway", what)
+			}
+			l.Printf("The target branch %s: committing on top anyway, so the source's files replace those changes (the commits stay in the history)", what)
+		} else if last == "" {
+			l.Printf("First commit of this sync: it goes on top of the target's history")
+		}
+		parent = []string{"-p", before}
+	} else {
+		l.Printf("The target has no branch %s yet: creating it with one commit", dst.Branch)
+	}
+	args := append([]string{"commit-tree", "--no-gpg-sign", tree}, parent...)
+	args = append(args, "-m", id.render(res.Commit, res.Subject, src.Branch))
+	made, err := c.git(ctx, id.env(), args...)
+	if err != nil {
+		return res, fmt.Errorf("make the commit: %w", err)
+	}
+	res.Made = made
+	who := id.Name + " <" + id.Email + ">"
+	if id.CommitterName != "" && id.CommitterEmail != "" && (id.CommitterName != id.Name || id.CommitterEmail != id.Email) {
+		who += ", committed by " + id.CommitterName + " <" + id.CommitterEmail + ">"
+	}
+	l.Printf("Made commit %s as %s", short(made), who)
+	_, err = c.remote(ctx, dst, "push", "--quiet", "--no-verify", "--force-with-lease=refs/heads/"+dst.Branch+":"+before,
+		"--", dst.URL, made+":refs/heads/"+dst.Branch)
+	if err != nil {
+		return res, pushErr(err)
+	}
+	res.Kind, res.Ahead = "committed", 1
+	if before == "" {
+		l.Printf("Created %s at %s", dst.Branch, short(made))
+	} else {
+		l.Printf("Pushed %s → %s", short(before), short(made))
+	}
 	return res, nil
 }
 

@@ -5317,7 +5317,7 @@ async function pageCredentials() {
 // Two kinds: git (repo 1 branch b1 → repo 2 branch b2, one way) and archive
 // (the branch as a zip or tar.gz, uploaded to S3 and Google Drive). Syncs
 // run on the hub; admins set them up, operators run them.
-const SYNC_RESULT = { same: 'already in sync', created: 'branch created', 'fast-forward': 'fast-forwarded', forced: 'force-pushed', archived: 'archived' };
+const SYNC_RESULT = { same: 'already in sync', created: 'branch created', 'fast-forward': 'fast-forwarded', forced: 'force-pushed', committed: 'committed', archived: 'archived' };
 const SYNC_TRIG = { manual: 'by hand', push: 'push', schedule: 'schedule', webhook: 'webhook' };
 const repoShort = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/^ssh:\/\//, '').replace(/^git@/, '').replace(/\.git$/, '');
 const destLabel = (d) => d.kind === 's3' ? 'S3 ' + d.bucket + (d.prefix ? '/' + d.prefix : '') : 'Drive folder ' + (d.folder || '').slice(0, 8) + ((d.folder || '').length > 8 ? '…' : '');
@@ -5331,6 +5331,7 @@ function runResult(x, r) {
     const ok = (r.sent || []).filter((s) => s.ok).length;
     return h('span', {}, (r.file || 'archive') + ' · ' + gbytes(r.size) + ' · ' + ok + '/' + (r.sent || []).length + ' uploaded');
   }
+  if (r.result === 'committed') return h('span', { title: r.as ? 'By ' + r.as : '' }, (r.before ? 'committed ' : 'branch created with ') + short(r.made) + (r.as ? ' · as ' + r.as.replace(/ <.*$/, '') : ''));
   const n = r.ahead ? ' · ' + countOf(r.ahead, 'commit') : '';
   return h('span', { title: r.saved ? 'Replaced commits kept on the hub as ' + r.saved : '' }, (SYNC_RESULT[r.result] || r.result || 'done') + n + (r.dropped ? ' · ' + countOf(r.dropped, 'commit') + ' replaced' : ''));
 }
@@ -5373,7 +5374,7 @@ function syncState(r) {
   if (!r) return 'idle';
   return { running: 'run', queued: 'wait', success: 'ok', failed: 'bad' }[r.status] || 'idle';
 }
-const syncMode = (x) => x.kind === 'git' ? (x.force ? 'force' : 'ff') : 'arc';
+const syncMode = (x) => x.kind === 'git' ? (x.force && !x.commitAs ? 'force' : 'ff') : 'arc';
 function syncLink(x, r, mini) {
   const st = syncState(r), mode = syncMode(x);
   const n = st === 'run' ? 3 : st === 'ok' && !mini ? 1 : 0;
@@ -5422,8 +5423,8 @@ function syncFlow(x, r0, access, cred, row) {
       h('span', { class: 'm' }, d.kind === 's3' ? d.bucket + (d.prefix ? '/' + d.prefix : '') : d.folder), h('span', { class: 'faint' }, ' · ' + cred(d.credentialId)))))
       : [row('Where', 'none set')]);
   }
-  const modeTxt = { force: 'Mirror · force push', ff: 'Fast-forward only', arc: (x.format || 'zip') + ' upload' }[mode];
-  const modeIc = { force: 'copy', ff: 'right', arc: 'send' }[mode];
+  const modeTxt = x.kind === 'git' && x.commitAs ? 'Commit as ' + x.commitAs.name + (x.force ? ' · overwrite' : '') : { force: 'Mirror · force push', ff: 'Fast-forward only', arc: (x.format || 'zip') + ' upload' }[mode];
+  const modeIc = x.kind === 'git' && x.commitAs ? 'user' : { force: 'copy', ff: 'right', arc: 'send' }[mode];
   const stTxt = { run: 'Syncing now', wait: 'Waiting to start', ok: r0 && r0.result === 'same' ? 'Already in sync' : 'In sync', bad: 'Last run failed', idle: r0 ? 'Last run cancelled' : 'Not run yet' }[st];
   const stIc = { run: icon('loader', 'spin'), wait: icon('clock'), ok: icon('check'), bad: icon('x'), idle: icon('info') }[st];
   const commit = st === 'ok' && x.lastCommit ? x.lastCommit : live && r0.commit ? r0.commit : null;
@@ -5558,6 +5559,16 @@ function drawSync(main, x, refresh) {
     x.webhookUrl && x.onPush ? h('label', { class: 'f' }, 'Webhook for the source repository', h('div', { class: 'code-box' }, h('code', {}, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
       h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. The token in it is the secret; regenerate it under Edit.')) : null));
   main.append(trig);
+  // Commit as: who the commits on the target are by
+  const ca = x.kind === 'git' && x.commitAs;
+  if (ca) main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('user'), 'Commit as'),
+    h('span', { class: 'sub' }, 'one new commit per run, on top of the target’s history')),
+  h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
+    tile('user', 'Author', h('span', { class: 'm' }, ca.name + ' <' + ca.email + '>'), true),
+    tile('commit', 'Committer', ca.committerName ? h('span', { class: 'm' }, ca.committerName + ' <' + ca.committerEmail + '>') : 'Same as the author', !!ca.committerName),
+    tile('edit', 'Message', h('span', { class: 'm' }, ca.message || 'Sync {commit}: {subject}'), !!ca.message)),
+  h('div', { class: 'hint' }, x.force ? 'Commits on top even when someone pushed to the target outside Dockup; their commits stay in the history.' : 'If someone pushes to the target outside Dockup, the next run stops and changes nothing.',
+    ' GitHub links the commit to an account only if the email is on it. Pushing uses the target’s access.'))));
   // alerts: when the sync sends one, where to, and the last one it sent
   const al = x.alerts, alEv = (al && al.events) || [], alIds = (al && al.credIds) || [];
   const alOn = !!(al && !al.off && alEv.length && alIds.length);
@@ -5618,6 +5629,12 @@ async function syncModal(o) {
   const f = cur ? clone({ name: cur.name, kind: cur.kind, source: cur.source, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
     dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled, alerts: alerts0 })
     : { name: '', kind: o.kind || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0 };
+  // Commit as: push the source's files as one new commit by this person
+  const ca0 = cur && cur.commitAs;
+  const ca = { on: !!ca0, name: (ca0 && ca0.name) || '', email: (ca0 && ca0.email) || '', own: !!(ca0 && ca0.committerName),
+    committerName: (ca0 && ca0.committerName) || '', committerEmail: (ca0 && ca0.committerEmail) || '', message: (ca0 && ca0.message) || '' };
+  const commitAsOut = () => f.kind === 'git' && ca.on ? { name: ca.name.trim(), email: ca.email.trim(), committerName: ca.own ? ca.committerName.trim() : '',
+    committerEmail: ca.own ? ca.committerEmail.trim() : '', message: ca.message.trim() } : null;
   let credList = creds;
   const body = h('div', { class: 'stack' });
   const name = h('input', { class: 'inp', value: f.name, maxlength: '60', placeholder: f.kind === 'git' ? 'Mirror app to backup org' : 'Nightly code backup', oninput: (e) => { f.name = e.target.value; } });
@@ -5701,6 +5718,20 @@ async function syncModal(o) {
       al.off ? null : pick,
       al.off || !notify.length ? null : h('div', { class: 'cr-test' }, test, status));
   };
+  const commitAsSection = () => {
+    const inp = (k, ph, mono) => h('input', { class: 'inp' + (mono ? ' mono' : ''), value: ca[k], placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { ca[k] = e.target.value; } });
+    const own = h('input', { type: 'checkbox', checked: ca.own, onchange: (e) => { ca.own = e.target.checked; draw(); } });
+    return section('Commits on the target', null,
+      seg([['copy', 'Copy the source commits', 'copy'], ['as', 'Commit as one user', 'user']], ca.on ? 'as' : 'copy', (v) => { ca.on = v === 'as'; }),
+      h('div', { class: 'hint' }, ca.on ? 'Each run adds one new commit, by the name and email below, holding the source branch’s files, on top of the target’s history. The source commits and their authors are not copied. Nothing is committed when the files already match.'
+        : 'The target gets the source’s own commits, with their original authors.'),
+      ca.on ? h('div', { class: 'fgrid' },
+        nfL(nfReq('Name'), inp('name', 'Release Bot'), null),
+        nfL(nfReq('Email'), inp('email', 'release-bot@example.com', true), 'GitHub shows the commit under an account only if this email is on that account. Pushing still uses the target’s access above.')) : null,
+      ca.on ? h('label', { class: 'check' }, own, h('div', {}, h('b', {}, 'Use a different committer'), h('span', { class: 'hint' }, 'Off: the same person is author and committer.'))) : null,
+      ca.on && ca.own ? h('div', { class: 'fgrid' }, nfL(nfReq('Committer name'), inp('committerName', 'Dockup'), null), nfL(nfReq('Committer email'), inp('committerEmail', 'dockup@example.com', true), null)) : null,
+      ca.on ? nfL('Commit message', inp('message', 'Sync {commit}: {subject}', true), 'Fills in {subject}, {commit} (short), {sha}, {branch}, {repo} and {date} from the source. Empty uses Sync {commit}: {subject}.', 'full') : null);
+  };
   const draw = () => {
     clear(body);
     if (!cur) body.append(nfD('What to sync', seg([['git', 'Repo to repo', 'branch'], ['archive', 'Repo to storage', 'box']], f.kind, (v) => { f.kind = v; })));
@@ -5708,7 +5739,12 @@ async function syncModal(o) {
     body.append(section('Source', f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.', repoFields(f.source, false)));
     if (f.kind === 'git') {
       body.append(section('Target', 'Repository 2 and its branch (b2). Dockup pushes the source branch here.', repoFields(f.target, true)),
-        section('When the target has commits the source does not', null,
+        commitAsSection(),
+        ca.on ? section('When the target was changed outside Dockup', null,
+          seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Overwrite: commit on top anyway', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
+          h('div', { class: 'hint' }, f.force ? 'The new commit replaces those changes with the source’s files. Nothing is force-pushed: the target keeps every commit in its history.'
+            : 'If someone pushed to the target since Dockup’s last commit, the run fails and tells you, and nothing is pushed. The first run always goes on top of what the target already has.'))
+        : section('When the target has commits the source does not', null,
           seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Mirror: overwrite them', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
           h('div', { class: 'hint' }, f.force ? 'The target branch always ends up equal to the source. Replaced commits are kept on the hub (the run log names where), but they leave the target.'
             : 'Safe default: new source commits are fast-forwarded onto the target. If someone committed to the target directly, the run fails and tells you, and nothing is pushed.')));
@@ -5741,7 +5777,7 @@ async function syncModal(o) {
     actions: [{ label: 'Cancel', run: () => true },
       { label: 'Check connections', icon: 'shield', run: async () => {
         clear(checkBox).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Reaching every end…'));
-        const res = await api('POST', '/api/syncs/check', f);
+        const res = await api('POST', '/api/syncs/check', Object.assign({}, f, { commitAs: commitAsOut() }));
         clear(checkBox).append((res.rows || []).map((rw) => h('div', { class: rw.ok ? 'okc' : 'badc' }, icon(rw.ok ? 'check' : 'x'), ' ', h('b', {}, rw.what), ': ' + (rw.note || ''))));
         return false;
       } },
@@ -5749,7 +5785,10 @@ async function syncModal(o) {
         const al = f.alerts;
         if (!al.off && !al.events.length) throw new Error('Alerts: choose when to send, or turn alerts off');
         if (!al.off && !al.credIds.length) throw new Error('Alerts: pick a credential to send with, or turn alerts off');
-        const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al });
+        const cao = commitAsOut();
+        if (cao && (!cao.name || !cao.email)) throw new Error('Commit as: enter the name and the email');
+        if (cao && ca.own && (!cao.committerName || !cao.committerEmail)) throw new Error('Commit as: enter the committer name and email, or untick Use a different committer');
+        const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al, commitAs: cao });
         const res = cur ? await api('PUT', '/api/syncs/' + cur.id, out) : await api('POST', '/api/syncs', out);
         toast(cur ? 'Sync saved' : 'Sync created');
         go('#/sync/' + (cur ? cur.id : res.id));
@@ -7231,6 +7270,7 @@ const GUIDE = [
     dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
     dH('Copy code to another place'),
     dP('The **Sync** page keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
+    dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits on the target** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
     dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },
   { id: 'operate', n: 8, title: 'Operate day to day', icon: 'terminal', lead: 'What the actions do, and staying informed.', body: () => [
@@ -7334,6 +7374,8 @@ const GUIDE = [
       ['`bind source path does not exist`', 'A volume points at a host path that is missing. Create it, or fix the path (relative to the compose file).'],
       ['Health check times out', 'Make sure the URL is reachable from Dockup (not `localhost` when Dockup runs in Docker), and raise the timeout for slow starts.'],
       ['Agent offline', 'On that server: `systemctl status dockup-agent` or `docker logs dockup-agent`. Deploys wait in the queue for 5 minutes.'],
+      ['A Commit as sync stopped: changed outside Dockup', 'Someone pushed to the target after Dockup\'s last commit. Bring those changes into the source, or set **Edit → When the target was changed outside Dockup** to **Overwrite** to commit on top anyway (nothing is force-pushed).'],
+      ['A Commit as commit shows no GitHub account', 'GitHub links a commit to an account only when its email is one of that account\'s emails. Add the email there, or use the account\'s `users.noreply.github.com` address.'],
       ['No sync alert came', 'Open the sync: its **Alerts** card shows whether alerts are on, the events and credentials picked, and the last alert with the reason it was not sent. **Send test** there checks the credentials.'],
       ['No offline alert came', 'Tick **Server or service down** on an alert channel of the project (or pick credentials under Servers → ⋯ → Offline alerts), check that the outage lasted longer than the grace period, and that the server card shows no note about an old agent.'],
       ['A service shows as down but runs fine', 'It may be a container left from earlier that exited with an error. Remove it, or redeploy: a deploy resets what Dockup expects to see.'],

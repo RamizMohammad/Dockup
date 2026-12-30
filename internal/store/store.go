@@ -959,6 +959,32 @@ type Sync struct {
 	Alerts *SyncAlerts `json:"alerts,omitempty"`
 	// LastAlert is the last alert the sync sent, or tried to.
 	LastAlert *SyncAlertNote `json:"lastAlert,omitempty"`
+	// CommitAs, on a git sync, pushes the source's files as one new commit
+	// by this person on top of the target's history, instead of copying the
+	// source commits.
+	CommitAs *SyncCommitAs `json:"commitAs,omitempty"`
+	// LastMade is, with CommitAs, the target commit of the last run that
+	// worked: a target that moved since was changed outside Dockup.
+	LastMade string `json:"lastMade,omitempty"`
+}
+
+// SyncCommitAs is who a Commit as sync's commits are by. An empty committer
+// is the author. Message is a template ({subject}, {commit}, {sha},
+// {branch}, {repo}, {date}); empty is the default.
+type SyncCommitAs struct {
+	Name           string `json:"name"`
+	Email          string `json:"email"`
+	CommitterName  string `json:"committerName,omitempty"`
+	CommitterEmail string `json:"committerEmail,omitempty"`
+	Message        string `json:"message,omitempty"`
+}
+
+// Who is the author as git writes it.
+func (c *SyncCommitAs) Who() string {
+	if c == nil {
+		return ""
+	}
+	return c.Name + " <" + c.Email + ">"
 }
 
 // SyncAlerts are a sync's alerts: the run events that send one and the
@@ -1010,10 +1036,12 @@ type SyncRun struct {
 	Commit   string     `json:"commit,omitempty"`
 	Subject  string     `json:"subject,omitempty"`
 	Before   string     `json:"before,omitempty"` // git: target tip before the run
-	Result   string     `json:"result,omitempty"` // git: same | created | fast-forward | forced; archive: archived
+	Result   string     `json:"result,omitempty"` // git: same | created | fast-forward | forced | committed; archive: archived
 	Ahead    int        `json:"ahead,omitempty"`
 	Dropped  int        `json:"dropped,omitempty"`
 	Saved    string     `json:"saved,omitempty"` // forced: hub ref that keeps the replaced commits
+	As       string     `json:"as,omitempty"`    // commit as: the author, "Name <email>"
+	Made     string     `json:"made,omitempty"`  // committed: the new commit on the target
 	File     string     `json:"file,omitempty"`  // archive name
 	Size     int64      `json:"size,omitempty"`
 	Sent     []SyncSent `json:"sent,omitempty"` // archive: each destination's outcome
