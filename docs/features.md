@@ -17,7 +17,7 @@
 | Credentials | Git tokens / SSH keys, S3 and Google Drive keys, registry logins, secret text, AES-256-GCM at rest, never shown again |
 | Private registries | **Registry logins** for Docker Hub, GHCR, Amazon ECR or any registry, on every server, some servers or one project; no `docker login` on the server ([details](registries-and-secrets.md)) |
 | Secrets in hooks | Saved secrets handed to pre- and post-deploy commands as env, masked in the log ([details](registries-and-secrets.md)) |
-| Repository sync | **Sync**: keep a branch of one repository in step with a branch of another (fast-forward only, or mirror), or zip a branch to S3, R2, B2, MinIO and Google Drive keeping the newest copies; on push, on a schedule or by hand ([details](sync.md)) |
+| Repository sync | **Sync**: keep a branch of one repository in step with a branch of another (fast-forward only, or mirror), or zip a branch to S3, R2, B2, MinIO and Google Drive keeping the newest copies; on push, on a schedule or by hand, with alerts when a run starts, works, fails or works again ([details](sync.md)) |
 | Pipeline steps | pre-deploy / post-deploy shell commands, health-check gate, build with or without cache (per project, or for one deploy), `--pull`, profiles |
 | Rollback | Redeploy any earlier successful git commit, and roll back automatically when a deploy fails its health check. See [Automatic rollback and deploy timeouts](rollback-and-timeouts.md) |
 | Deploy timeout | Per project (default 30 minutes): a hung build is stopped and fails, so the queue moves on |

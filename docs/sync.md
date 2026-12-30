@@ -128,6 +128,35 @@ A push that arrives while the sync is running starts one more run after it. Two 
 hub; others wait. A run stops after an hour. A sync that is turned off runs only by hand. While a moved hub is
 paused, pushes and schedules do not start syncs.
 
+## Alerts
+
+A sync can tell you about its runs on Telegram, Discord, Slack or email, through the notification credentials
+saved under **Credentials** (the same ones project alerts use). In the sync's **Edit** form, under **Alerts**:
+
+- **Send alerts for this sync:** on or off. Turning it off keeps the picks for later.
+- **Send when:** any of
+  - **When it starts:** a run began. It says what started it: a push to the source branch (GitHub App), the
+    sync's webhook, the schedule, or a person by hand.
+  - **Worked:** a run finished. It says what happened: already in sync, branch created, how many commits were
+    pushed, force-pushed (and how many target commits were replaced), or which archive went to how many
+    destinations.
+  - **Failed:** a run failed, with the reason (and, for archives, each destination that refused it).
+  - **Works again:** a run worked after the last finished run failed.
+  - **Cancelled:** a run was stopped.
+- **Send with:** one or more saved credentials. Each gets one message per alert. **Send test** sends a test
+  through them before you save.
+
+New syncs start with **Failed** and **Works again**: a sync that runs on every push stays quiet while all is
+well and speaks up when something changes. Add **When it starts** or **Worked** to hear about every run.
+
+Each alert names the sync and run number, the source and target (or destinations), what started it, the
+commit with its subject (linked on GitHub, GitLab and Bitbucket), the mode and the duration. **Open in Dockup**
+links to the sync's page when `DOCKUP_URL` is set.
+
+The sync's page has an **Alerts** card: when it sends, the credentials it uses, and the last alert with how
+many credentials took it (or why not). A credential a sync uses cannot be deleted until the sync stops using
+it. A run that a hub restart cut short counts as failed and sends a Failed alert when the hub is back.
+
 ## History and logs
 
 Each sync keeps its newest 40 runs, with the commit, what happened (fast-forwarded, force-pushed, archived…),
@@ -147,6 +176,7 @@ a repository URL (a URL with a token in it is refused: save the token as a crede
 | `POST /api/syncs/{id}/run` | operator | run now |
 | `POST /api/syncs/{id}/cancel` | operator | stop the running run |
 | `POST /api/syncs/check` | admin | reach both ends of an unsaved sync |
+| `POST /api/syncs/alerts/test` | admin | send a test alert: `{"name": "…", "credIds": ["…"]}` |
 | `POST /hooks/sync/{id}` | webhook secret | start a run from a push |
 
 ## Backups
