@@ -5429,10 +5429,46 @@ function syncFlow(x, r0, access, cred, row) {
   return h('div', { class: 'sf ' + st + ' ' + mode + (x.disabled ? ' off' : '') }, src, mid, dst);
 }
 
+// syncLive keeps a Sync page current without a reload, so a run started by a
+// webhook, a push, the schedule or another user shows up by itself. It asks the
+// hub every 3 s while a run is going and every 6 s otherwise, never while the
+// tab is hidden, and once more as soon as the tab is shown again. It redraws in
+// place, keeping the scroll position, and only when the answer changed; an
+// open dialog holds the redraw until it closes. Returns a "check now" function.
+function syncLive(body, first, load, busy, draw) {
+  let cur = first, last = JSON.stringify(first), n = 0, inflight = false;
+  const check = async (force) => {
+    if (inflight || document.hidden || !body.isConnected) return;
+    inflight = true;
+    try {
+      const d = await load();
+      if (!d || !body.isConnected) return;
+      cur = d;
+      const sig = JSON.stringify(d);
+      if (sig === last && !force) return;
+      if (document.querySelector('.overlay')) return; // try again on the next tick
+      last = sig;
+      draw(d);
+    } catch (e) { /* keep what is shown */ } finally { inflight = false; }
+  };
+  every(3000, () => { n++; if (busy(cur) || n % 2 === 0) check(); });
+  const onShow = () => { if (!document.hidden) check(); };
+  document.addEventListener('visibilitychange', onShow);
+  onCleanup(() => document.removeEventListener('visibilitychange', onShow));
+  return () => check(true);
+}
+
 async function pageSyncs() {
   const main = shell('sync');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
   const list = await api('GET', '/api/syncs').catch((e) => { fail(e); return []; });
+  const body = h('div', { class: 'sf-page' });
+  main.append(body);
+  const refresh = syncLive(body, list, () => api('GET', '/api/syncs'), (d) => d.some((x) => x.running), (d) => drawSyncs(body, d, refresh));
+  drawSyncs(body, list, refresh);
+}
+function drawSyncs(main, list, refresh) {
+  main.replaceChildren();
   main.append(pageHeader([{ label: 'sync' }], 'Sync', { sub: 'Keep a branch the same as a branch of another repository, or send it as a zip to S3 or Google Drive.',
     actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: () => syncModal({}) }, icon('plus'), 'New sync')] : null }));
   if (!list.length) {
@@ -5459,26 +5495,33 @@ async function pageSyncs() {
       h('td', { class: 'nowrap' }, syncTriggers(x).map((t) => h('span', { class: 'tag', style: { marginRight: '4px' } }, t))),
       h('td', { class: 'nowrap' }, r ? [badge(r.status), h('span', { class: 'm mute', title: fmtDate(r.queued) }, ' ' + ago(r.queued))] : h('span', { class: 'faint' }, 'never run')),
       h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } },
-        can('operator') && !x.running ? h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, route) }, icon('play'), 'Run now') : null,
+        can('operator') && !x.running ? h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, refresh) }, icon('play'), 'Run now') : null,
         x.running && r ? h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('loader', 'spin'), 'Live log') : null,
         can('admin') ? h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => { try { syncModal({ cur: await api('GET', '/api/syncs/' + x.id) }); } catch (e) { fail(e); } } }, icon('edit'), 'Edit') : null)));
   });
   main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'tbl-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Kind'), h('th', {}, 'From → to'), h('th', {}, 'Runs'), h('th', {}, 'Last run'), h('th', { class: 'num' }, ''))),
     h('tbody', {}, rows)))));
-  if (running) every(4000, async () => { const nl = await api('GET', '/api/syncs').catch(() => null); if (nl && nl.filter((x) => x.running).length !== running) route(); });
 }
 
 async function pageSync(id) {
   const main = shell('sync');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
   const x = await api('GET', '/api/syncs/' + id);
+  const body = h('div', { class: 'sf-page' });
+  main.append(body);
+  const busy = (d) => { const r = (d.runs || [])[0]; return !!r && (r.status === 'running' || r.status === 'queued'); };
+  const refresh = syncLive(body, x, () => api('GET', '/api/syncs/' + id), busy, (d) => drawSync(body, d, refresh));
+  drawSync(body, x, refresh);
+}
+function drawSync(main, x, refresh) {
+  main.replaceChildren();
   const r0 = (x.runs || [])[0];
   const live = r0 && (r0.status === 'running' || r0.status === 'queued');
   const actions = [];
   if (can('operator')) actions.push(live
-    ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); route(); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel run')
-    : h('button', { class: 'btn primary', type: 'button', onclick: () => runSync(x, route) }, icon('play'), 'Run now'));
+    ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); refresh(); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel run')
+    : h('button', { class: 'btn primary', type: 'button', onclick: () => runSync(x, refresh) }, icon('play'), 'Run now'));
   if (can('admin')) {
     actions.push(h('button', { class: 'btn', type: 'button', onclick: () => syncModal({ cur: x }) }, icon('edit'), 'Edit'));
     actions.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => {
@@ -5554,7 +5597,6 @@ async function pageSync(id) {
         h('td', { class: 'm mute', title: fmtDate(u.time) }, ago(u.time)))))))
       : h('div', { class: 'card-b faint' }, 'Nothing uploaded yet.')));
   }
-  if (live) every(3000, async () => { const d = await api('GET', '/api/syncs/' + id).catch(() => null); const n0 = d && (d.runs || [])[0]; if (!n0 || n0.status !== r0.status || n0.id !== r0.id) route(); });
 }
 
 // syncModal creates or edits a sync. o: { cur, kind }
