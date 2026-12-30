@@ -6640,7 +6640,8 @@ const READY = [
   ['notify', 'Failure notifications go to Slack, Discord or a webhook'],
   ['rollback', 'A rollback has been tried once, so the team knows how'],
   ['https', 'Dockup is behind HTTPS and `DOCKUP_URL` is set'],
-  ['backup', 'Dockup\'s data folder is backed up, including `secret.key`'],
+  ['backup', 'A Dockup backup from System Settings → Backup & move is kept somewhere safe, with its passphrase'],
+  ['twostep', 'Admins sign in with a passkey or an authenticator app'],
 ];
 
 // dCards: small tone cards for side-by-side ideas. tone carries meaning as
@@ -6756,6 +6757,7 @@ const GUIDE = [
       ['rocket', 'Operator', 'Everything a viewer can, plus deploy, restart, stop and roll back to an earlier successful commit.', null],
       ['shield', 'Admin', 'Everything, including project settings, credentials, servers, users and system settings. Hooks and compose files run with full privileges, so only admins edit projects.', null],
     ]),
+    dP('A role can cover every project, or only chosen servers and projects: see **Team, sign-in & access** below.'),
   ] },
   { id: 'screens', title: 'Find your way around', icon: 'grid', lead: 'Where everything lives, and how to read the colours.', body: () => [
     dH('Colour means status'),
@@ -6764,11 +6766,15 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', '**Overview**: headline cards and every project as a card. **Activity**: the live build queue and the latest deployments.'],
-      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, and New project.'],
-      ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running and Failed shortcuts.'],
-      ['**Servers**', 'The hub and every agent, and Add server.'],
-      ['**System Settings**', 'GitHub App, SSO providers, auto sign-up and instance information.'],
+      ['**Dashboard**', '**Overview**: headline cards and every project as a card, sorted by name, recent deploy, failing first or server (your pick is kept). **Activity**: the live build queue, deploys waiting for approval, skipped pushes and the latest deployments.'],
+      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, **New compose project** and **From a file**.'],
+      ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running, Failed and Awaiting approval filters.'],
+      ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
+      ['**Sync**', 'Keep a branch in step with another repository, or send it as a zip to S3 or Google Drive.'],
+      ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
+      ['**Users & Roles**', 'Accounts, invites, each person\'s **Access** (all projects, or chosen servers and projects) and **Reset 2-step** (admins).'],
+      ['**System Settings**', 'GitHub App, sign-in providers, auto sign-up, instance information and **Backup & move**.'],
+      ['**Audit Log**', 'Who changed, viewed, approved or deployed what, and when (admins).'],
     ]),
     dH('A project page'),
     dCards([
@@ -6776,7 +6782,13 @@ const GUIDE = [
       ['columns', 'Stage view', 'The pipeline grid: one row per build, one column per stage.', null],
       ['history', 'Build control', 'Every build with its console, re-run and roll back.', null],
       ['box', 'Configuration', 'The settings, read-only, with an Edit link per section for admins.', null],
+      ['loadbalancer', 'Load balancer', 'Run one service as 1 to 3 copies that start and stop with CPU load.', null],
+      ['branch', 'Previews', 'A short-lived stack and link for each open pull request (git projects).', null],
+      ['webhook', 'Webhook & API', 'The webhook URL and secret, and how to deploy from CI (project admins).', null],
     ]),
+    dP('A project that deploys a Dockerfile also gets a **Compose** tab with the compose file Dockup writes for it. Admins can give each project its own logo under **Configure → General → Project icon**.'),
+    dH('On your phone'),
+    dP('The panel works on phone screens. Tabs at the bottom open Home, Projects, Builds and Activity (it reads **Approve** with a count when deploys wait), and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
     dH('Reading the stage view'),
     ANIM.stages(),
   ] },
@@ -6820,6 +6832,13 @@ const GUIDE = [
       '**Checkout folder** (optional): where the repository is cloned on the server. Empty uses Dockup\'s data folder. A chosen folder must be new or empty.',
       '**Name**: also decides the Compose project name, fixed when the project is created. Renaming later never orphans the running containers; two projects whose names would give the same Compose name on one server are refused.',
     ]),
+    dH('Other ways to start a project'),
+    dTable(['You have', 'Do this'], [
+      ['**A stack already running on the server**', 'Servers → **Running stacks** (or **Find running stacks** in Source & Compose), then **Adopt**. Dockup makes a project with the same compose files and project name; nothing is redeployed.'],
+      ['**Only a Dockerfile, no compose file**', 'Source & Compose → How it deploys → **Dockerfile only**. Dockup writes a small compose file at each deploy, outside your repository; the pre-deploy check offers this when it finds a Dockerfile.'],
+      ['**Settings in a file**', 'Projects → **From a file**, or **Configure → Template** on a project: download a fill-in-the-blanks file, upload it filled in, or **Load from git** to read `.dockup/dockup.yml`. Every change is listed before you save; secrets are never in the file.'],
+    ]),
+    dNote('info', 'Tick **.dockup/dockup.yml in the source** under Source & Compose and each deploy reads the compose file, profiles, health check, hooks and trigger rules from the repository, like a Jenkinsfile. A mistake in the file fails the deploy with its line number.'),
   ] },
   { id: 'env', n: 4, title: 'Environment, secrets & files', icon: 'key', lead: 'Configuration Dockup supplies at deploy time, so nothing secret sits in git.', body: () => [
     dTable(['Mechanism', 'Use it for', 'How it reaches the stack'], [
@@ -6837,6 +6856,12 @@ const GUIDE = [
       ['Need the path in .env?', 'The Required files panel shows it, ready to copy: `./conf/firebase.json`, relative to the compose file. Use it as the value of whichever variable your compose file reads (for example in a volume line). If your app itself reads the location, give it the path **inside** the container (`/code/conf/firebase.json`).'],
     ]),
     dNote('info', 'A container sees a file only once it is mounted with a volume line. The destination uses the same base as compose\'s `./` paths: the compose file\'s folder.'),
+    dH('Private images and secrets for hooks'),
+    dList([
+      '**Registry logins**: add one under **Credentials → Add credential → Registry login** (Docker Hub, GHCR, Amazon ECR or any registry) and pick the servers it logs in on. A project can add its own under **Configure → Build Steps → Registry logins**. No `docker login` on the server is needed.',
+      '**Hook secrets**: save a value as a **Secret text** credential, then name it under **Configure → Build Steps → Hook secrets**. The pre- and post-deploy commands get it as an environment variable; compose and the containers do not. It is masked in the log.',
+    ]),
+    dNote('', 'Agents get registry logins and hook secrets with each job, so update agents from **Servers** first.'),
   ] },
   { id: 'lifecycle', n: 5, title: 'Health check & hooks', icon: 'shield', lead: 'Build Steps & Lifecycle: make a bad release fail loudly instead of quietly.', body: () => [
     dList([
@@ -6844,6 +6869,8 @@ const GUIDE = [
       '**Pre-deploy command**: runs in the compose folder before images are pulled and built; a failure stops the deploy. Good for backups or migrations that must run first.',
       '**Post-deploy command**: runs after a successful deploy, for example `docker image prune -f`.',
       '**Pull images before deploy** fetches newer images for services with an `image:`; **Build cache** picks whether deploys build with the Docker cache (faster) or without it (from scratch, `--no-cache`); the Deploy menu can run one deploy the other way.',
+      '**Roll back when the health check fails** (on by default): if a deploy fails its health check, Dockup deploys the last good commit again by itself. It needs a health check URL and a git source, and does not wait for approval. It brings back code, not data, so turn it off if your pre-deploy hook changes the database in a way the old code cannot read.',
+      '**Deploy timeout**: a build that runs longer (30 minutes unless you set 1 to 1440) is stopped and fails, so a hung pull or hook does not hold up the queue.',
     ]),
     dNote('', 'When Dockup runs in a container, `localhost` is Dockup, not your app. Use the server\'s address or the published port, for example `http://172.17.0.1:8080/healthz`.'),
   ] },
@@ -6855,7 +6882,8 @@ const GUIDE = [
       ['Confirm', 'Open the app. The project page shows the commit that is live, its duration and the health result.'],
     ]),
     ANIM.pipeline(),
-    dNote('info', 'If a deploy fails, open its console: the failing stage is expanded, and a hint under the error says what to change. **Check configuration** on that page re-runs the check with your current settings.'),
+    dNote('info', 'If a deploy fails, open its console: a **Likely cause** box at the top names the failing stage, step, command and exit code with the telling log lines, and a hint says what to change. **Check configuration** on that page re-runs the check with your current settings.'),
+    dP('Every deploy also records its compose file and env. The build page\'s **Compose & env** section shows what changed since the last good deploy, with secrets fingerprinted, never shown.'),
   ] },
   { id: 'automate', n: 7, title: 'Automate deploys', icon: 'webhook', lead: 'Deploy on push, on a schedule, or from CI.', body: () => [
     dH('Webhook from your git host'),
@@ -6870,6 +6898,14 @@ const GUIDE = [
     dH('From CI or scripts'),
     dCode('API trigger', 'curl -X POST -H "Authorization: Bearer dk_YOUR_TOKEN" -H "Content-Type: application/json" \\\n  -d \'{"action":"deploy"}\' ' + location.origin + '/api/projects/PROJECT_ID/builds'),
     dP('Create the token under **Account → API tokens**. Actions: `deploy`, `restart`, `pull`, `stop`, `down`, and `rollback` with `"commit"`.'),
+    dH('Choose which pushes deploy'),
+    dP('Triggers & Scheduling → **Trigger rules for pushes**: deploy on branch pushes, on tags only (`v*, release-*`), or both, and deploy only when some paths change or never for others (`docs/**`, `*.md`). Turned-away pushes are listed under **Skipped pushes** on Activity with the reason.'),
+    dH('Deploy one project after another'),
+    dP('Triggers & Scheduling → **Deploy chain**: tick the projects this one deploys after, for example the frontend after the API. It starts after a successful deploy of the earlier project; loops are refused.'),
+    dH('Pull request previews'),
+    dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
+    dH('Copy code to another place'),
+    dP('The **Sync** page keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
   ] },
   { id: 'operate', n: 8, title: 'Operate day to day', icon: 'terminal', lead: 'What the actions do, and staying informed.', body: () => [
     dH('When a deploy fails'),
@@ -6888,9 +6924,48 @@ const GUIDE = [
       '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
-      '**History**: keep 50 builds per project by default; older logs are removed.',
+      '**History**: keep 50 builds per project by default (Retention & Alerts → Builds to keep); older logs are removed. Builds and the audit log live in a small SQLite file, `history.db`, so memory stays flat as history grows.',
       '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
     ]),
+  ] },
+  { id: 'production', n: 9, title: 'Production safety & scale', icon: 'shield', lead: 'Optional settings for stacks where a bad release costs real money.', body: () => [
+    dH('Production approvals'),
+    dP('Triggers & Scheduling → **Production approvals**: every deploy and rollback waits until an admin of the project approves it, whatever started it. By default the person who started it cannot approve it; turn on self-approval if you are the only admin. Requests expire after 24 hours unless you set another time.'),
+    dList([
+      'Waiting deploys show on Dashboard and Activity with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
+      'Restart, stop, down and pull do not wait. An automatic rollback does not wait either.',
+    ]),
+    dH('Load balancer and autoscale'),
+    dP('On the **Load balancer** tab, run one service as 1 to 3 copies behind a small load balancer on the project\'s server. Each deploy creates every copy and keeps one running; a copy starts when average CPU stays above your limit for 30 seconds, and stops after 5 minutes below the lower one.'),
+    dList([
+      'The service must not set `container_name` or publish a host port: remove its `ports:` line (`expose:` is fine). The load balancer publishes the port instead, so point your domain or reverse proxy at it.',
+      'Copies must be interchangeable: keep sessions and uploads in a database, Redis or a shared volume.',
+      'Changes apply on the next deploy.',
+    ]),
+    dH('Build slots'),
+    dP('Servers → the server\'s **⋯** menu → **Build slots**: cap how many builds run on that server at once, so a small VPS does not run out of memory. Builds over the cap wait in the queue and start oldest first.'),
+  ] },
+  { id: 'team', title: 'Team, sign-in & access', icon: 'users', lead: 'Who can sign in, how, and what each person can touch.', body: () => [
+    dH('Access per server and project'),
+    dP('**Users & Roles → Access** gives each person either **All projects** with one role, or **Selected servers and projects** with a role on each. A server role covers every project on that server, including later ones; where two roles apply, the higher one counts.'),
+    dP('Someone on selected servers and projects sees only those, everywhere (API tokens too), and never the hub-wide pages: users, settings, credentials, audit log, backups or Sync.'),
+    dH('Passkeys and authenticator apps'),
+    dList([
+      '**Account & Security** lets every person add a **passkey** (sign in with a fingerprint, face or device PIN, no password) and an **authenticator app** (a 6-digit code after the password or SSO sign-in, with 10 recovery codes).',
+      'Passkeys need the hub on `https://` with a domain name and `DOCKUP_URL` set.',
+      'Lost phone or key: use a recovery code, or an admin presses **Reset 2-step** on Users & Roles. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.',
+    ]),
+    dH('Sessions end when idle'),
+    dP('After no activity, admins are signed out after 1 hour, operators after 30 minutes and viewers after 15 minutes, with a warning and **Stay signed in** two minutes before. API tokens are not affected.'),
+  ] },
+  { id: 'backup', title: 'Backups & moving', icon: 'download', lead: 'One encrypted file holds the whole hub, so moving to a new server feels like nothing changed.', body: () => [
+    dList([
+      '**Make a backup**: System Settings → **Backup & move**, or `docker exec -it dockup dockup backup --out /var/lib/dockup/hub.dockup`. It holds projects, servers, credentials, users with their passkeys, settings, project icons and, by default, build history and the env and required files from every server. Keep the passphrase with it: without it the file cannot be opened.',
+      '**Restore**: on a fresh hub, choose **Restore from backup** on the first screen and enter the setup code, the file and the passphrase.',
+      '**Move the hub**: press **Move this hub** on the old one (it stops scheduled and webhook deploys), back up, restore on the new server, enter the new address under **Point agents to the new hub** on the old one, then open **Finish move** on the new one and press **Redeploy all**.',
+      '**Move an agent**: Servers → the server\'s menu → **Move to another machine**. Start the agent on the new machine with the same hub address and token; it takes the server over and gets its saved files back. Then press **Redeploy all** on the server card.',
+    ]),
+    dNote('', 'A backup never holds your apps\' volumes or databases: back those up yourself. Agents have to run the hub\'s version for their files to be collected.'),
   ] },
   { id: 'ready', title: 'Readiness checklist', icon: 'check', lead: 'Tick these off before you call a project production ready. Your ticks are saved in this browser.', body: () => {
     let st = {};
@@ -6922,6 +6997,12 @@ const GUIDE = [
       ['`repo must use https:// or ssh`', 'Change the repository URL to its `https://` or `git@` form.'],
       ['`already uses the compose name`', 'Two projects on one server would share containers. Pick a more distinct project name.'],
       ['`you can only roll back to a commit this project deployed successfully`', 'Pick a build marked SUCCESS in Build control. To deploy something new, push it to the project\'s branch.'],
+      ['Build says `waiting for a build slot`', 'The server\'s build slots are all in use. It starts when one frees up; raise the cap under Servers → ⋯ → Build slots.'],
+      ['Build stays **Awaiting approval**', 'The project requires approval. A project admin other than you approves it on Activity or the build page.'],
+      ['Build `timed out`', 'It ran past the deploy timeout. Find the stuck step in the log, or raise the timeout under Build Steps & Lifecycle.'],
+      ['`autoscale: service ... publishes host port`', 'Remove that service\'s `ports:` line (use `expose:`); the load balancer publishes the port.'],
+      ['`dockup.yml has a mistake`', 'Fix the line named in the message in the repository and push; deploys fail until then.'],
+      ['A push did not deploy', 'Look under **Skipped pushes** on Activity: the trigger rules may have turned it away, with the reason.'],
     ]),
   ] },
 ];
