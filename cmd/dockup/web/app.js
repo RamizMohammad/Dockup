@@ -1286,10 +1286,7 @@ function restoreDone(rep) {
 // =====================================================================
 const NAV = [
   { h: 'Views' },
-  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard', live: () => summary && summary.stats.running > 0,
-    subs: () => [{ id: 'overview', href: '#/', label: 'Overview', icon: 'grid' },
-      { id: 'activity', href: '#/activity', label: 'Activity', icon: 'activity', live: () => summary && summary.stats.running > 0,
-        n: () => (summary && summary.stats.queued) || null }] },
+  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard' },
   { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects,
     subs: () => [{ href: '#/projects', label: 'All projects', icon: 'list' }]
       .concat((summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map((p) => ({
@@ -1300,7 +1297,8 @@ const NAV = [
     subs: () => [{ href: '#/builds', label: 'All builds', icon: 'list' },
       { href: '#/builds?status=running', label: 'Running', dot: 'run', n: () => (summary && summary.stats.running) || null },
       { href: '#/builds?status=failed', label: 'Failed', dot: 'bad' }] },
-  { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers), ok: true,
+  { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers),
+    tone: () => summary && summary.stats.online < summary.stats.servers ? 'warn' : 'ok',
     subs: () => [{ href: '#/servers', label: 'All servers', icon: 'list' }].concat(can('admin') ? [{ href: '#/servers?add=1', label: 'Add server', icon: 'plus' }] : []) },
   { id: 'sync', href: '#/sync', icon: 'refresh', label: 'Sync', hide: () => !!(boot.user && boot.user.limited) },
   { h: 'Administration', role: 'admin' },
@@ -1326,8 +1324,8 @@ const navOpen = new Map();
 let lastOnEl = null, lastHere = null, routeGen = 0;
 
 function buildFrame() {
-  const nav = h('div'), cap = h('div', { class: 'capacity' });
-  const side = h('aside', { class: 'side', id: 'side-nav', 'aria-label': 'Main menu' }, nav, cap);
+  const nav = h('div');
+  const side = h('aside', { class: 'side', id: 'side-nav', 'aria-label': 'Main menu' }, nav);
   // on a phone the side panel slides in over the page; tapping a link or
   // the dimmed page closes it again
   side.addEventListener('click', (e) => { if (e.target.closest('a[href]')) setNavOpen(false); });
@@ -1339,7 +1337,7 @@ function buildFrame() {
   nav.addEventListener('animationend', (e) => { if (e.animationName === 'nav-pop') e.target.classList.remove('pop'); });
   clear($('#app')).append(top, frame, tabs);
   setNavOpen(false);
-  shellEls = { top, nav, cap, frame, tabs, main: null, pending: null, active: null, nodes: new Map(), topSig: null, capSig: null, pill: null, pillQ: null, tabSig: null, navBtn: null };
+  shellEls = { top, nav, frame, tabs, main: null, pending: null, active: null, nodes: new Map(), topSig: null, pill: null, pillQ: null, tabSig: null, navBtn: null };
   lastOnEl = null;
 }
 
@@ -1412,7 +1410,7 @@ function showMain(main) {
 // called when the page function has finished its first render
 function settleShell() { if (shellEls && shellEls.pending) revealMain(shellEls.pending); }
 
-function syncChrome() { syncTop(); syncNav(shellEls.active); syncCap(); syncTabs(); }
+function syncChrome() { syncTop(); syncNav(shellEls.active); syncTabs(); }
 
 function syncTop() {
   const s = shellEls, u = boot.user;
@@ -1431,7 +1429,7 @@ function syncTop() {
     face.append(avatarFace(u, face));
     const first = (u.name || u.login || '').trim().split(/\s+/)[0];
     userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + topRole(u) }, roleLabel(u))), icon('down', 'chev'));
-    s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
+    s.pill = h('a', { class: 'pill', href: '#/', title: 'Running and queued builds' });
     s.pillQ = null;
     s.navBtn = h('button', { class: 'icon-btn nav-btn', type: 'button', 'aria-controls': 'side-nav', 'aria-expanded': 'false', 'aria-label': 'Open menu',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, icon('menu'));
@@ -1452,7 +1450,7 @@ function syncTop() {
     s.pillQ = q;
     const parts = [run ? run + ' running' : null, wait ? wait + ' queued' : null, appr ? appr + ' to approve' : null].filter(Boolean);
     s.pill.className = 'pill build-st ' + (run ? 'is-run' : wait || appr ? 'is-wait' : 'is-idle');
-    s.pill.title = parts.length ? parts.join(', ') + ' · open activity' : 'No builds running · open activity';
+    s.pill.title = parts.length ? parts.join(', ') + ' · open the dashboard' : 'No builds running · open the dashboard';
     // a phone shows the icon and one count; the words come back on wider screens
     clear(s.pill).append(run ? icon('loader', 'spin') : wait ? icon('clock') : appr ? icon('shield') : icon('success'),
       h('span', { class: 'bs-full' }, parts.length ? parts.join(' · ') : 'Idle'), parts.length ? h('span', { class: 'bs-short', 'aria-hidden': 'true' }, String(run || wait || appr)) : null);
@@ -1472,30 +1470,12 @@ function syncTabs() {
   const tab = (href, ic, label, on, extra) => h('a', { class: 'tab' + (on ? ' on' : ''), href, 'aria-current': on ? 'page' : null }, h('span', { class: 'tab-ic' }, icon(ic), extra || null), h('span', { class: 'tab-l' }, label));
   const actBadge = appr ? h('i', { class: 'tab-n warn', title: appr + ' to approve' }, appr) : run ? h('i', { class: 'tab-n run', title: run + ' running' }, run) : null;
   clear(s.tabs).append(
-    tab('#/', 'grid', 'Home', a === 'dashboard'),
+    tab('#/', appr ? 'shield' : 'grid', appr ? 'Approve' : 'Home', a === 'dashboard', actBadge),
     tab('#/projects', 'folder', 'Projects', a === 'projects'),
     tab('#/builds', 'terminal', 'Builds', a === 'builds'),
-    tab('#/activity', appr ? 'shield' : 'activity', appr ? 'Approve' : 'Activity', a === 'activity', actBadge),
+    tab('#/servers', 'server', 'Servers', a === 'servers'),
     h('button', { class: 'tab tab-menu' + (document.body.classList.contains('nav-open') ? ' on' : ''), type: 'button', 'aria-controls': 'side-nav',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, h('span', { class: 'tab-ic' }, icon('menu')), h('span', { class: 'tab-l' }, 'Menu')));
-}
-
-function syncCap() {
-  const s = shellEls;
-  let sig = '';
-  if (summary) { const st = summary.stats; sig = [st.online, st.servers, st.running, st.queued, summary.servers.filter((x) => !x.online).map((x) => x.name).join(',')].join('|'); }
-  if (sig === s.capSig) return;
-  s.capSig = sig;
-  clear(s.cap);
-  if (!summary) return;
-  const st = summary.stats; const pct = st.servers ? Math.round(st.online / st.servers * 100) : 0;
-  const off = summary.servers.filter((x) => !x.online).map((x) => x.name);
-  const mood = !st.servers ? 'calm' : off.length ? 'worried' : st.running ? 'busy' : 'happy';
-  s.cap.append(h('div', { class: 'cap-dh-row' }, mascot(mood, null, 'cap-dh'), h('div', { class: 'cap-body' },
-    h('div', { class: 'row' }, h('span', {}, 'Agents online'), h('b', { class: off.length ? 'warnc' : 'okc' }, st.online + '/' + st.servers)),
-    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%', background: off.length ? 'var(--warn)' : 'var(--ok)' } })),
-    h('div', { class: 'row', style: { fontSize: '10px' } }, h('span', {}, st.running + ' running · ' + st.queued + ' queued'),
-      off.length ? h('span', { class: 'badc ellip', style: { maxWidth: '90px' } }, off[0] + ' off') : null))));
 }
 
 // make parent's children exactly kids, in order, moving only what is out of
@@ -1512,7 +1492,8 @@ function syncNav(active) {
   const badge = (x) => {
     if (x.live && x.live()) return ['live', () => h('span', { class: 'n' }, h('span', { class: 'dot run pulse' }))];
     const count = x.n ? x.n() : null;
-    if (count !== null && count !== undefined) return ['n' + count, () => h('span', { class: 'n' + (x.ok ? ' ok' : '') }, count)];
+    const tone = x.tone ? x.tone() : '';
+    if (count !== null && count !== undefined) return ['n' + count + tone, () => h('span', { class: 'n' + (tone ? ' ' + tone : '') }, count)];
     return ['', () => null];
   };
   // one link, kept across renders; only the parts that changed are replaced
@@ -1548,7 +1529,7 @@ function syncNav(active) {
       top.push(el); lists.push([el, list]);
       continue;
     }
-    const mod = n.id === active || (n.id === 'dashboard' && active === 'activity');
+    const mod = n.id === active;
     const subs = n.subs ? n.subs() : [];
     const own = ['i' + n.icon, () => icon(n.icon)];
     if (!subs.length) { list.push(link('i:' + n.id, n, mod, own)); continue; }
@@ -1661,7 +1642,7 @@ function openPalette() {
   let items = [], sel = 0;
   const all = () => {
     const out = [];
-    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Activity', '#/activity', 'activity'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
     if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh']);
     if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit Log', '#/audit', 'list']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
@@ -2094,7 +2075,7 @@ function customizeView(onChange) {
     body: h('div', { class: 'vw-list' },
       row('Layout', 'Rows stack the sections; Board puts each section in its own column.', viewSeg('layout', LAYOUTS, onChange)),
       row('Card width', 'Column width on the board, smallest card width in rows.', viewSeg('width', [['s', 'Narrow'], ['m', 'Medium'], ['l', 'Wide']])),
-      row('Card size', 'Compact hides the source path and build history bars.', viewSeg('density', [['comfy', 'Comfortable'], ['compact', 'Compact']])),
+      row('Card size', 'Compact hides the source path and build history bars, and shows the pass count of the last 5 builds instead.', viewSeg('density', [['comfy', 'Comfortable'], ['compact', 'Compact']])),
       row('Empty sections', 'Hidden sections cannot take dropped cards until you show them.', viewSeg('empty', [['show', 'Show'], ['hide', 'Hide']]))),
     actions: [{ label: 'Reset', run: () => { setProjView(Object.assign({}, VIEW_DEF)); if (onChange) onChange(); return true; } },
       { label: 'Done', kind: 'primary', run: () => true }] });
@@ -2212,18 +2193,13 @@ function recentRow(b) {
 // =====================================================================
 async function pageDashboard() {
   const main = shell('dashboard');
-  const folder = { v: null };
-  let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards')), dashDrafts = h('div');
-  const filterInp = h('input', { class: 'inp sm flt', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
-  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' });
-  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  gsSlot, apSlot, statsSlot,
-  h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
-    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, sortSelect(() => drawTable()), h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
-  draftsStrip().then((n) => { if (n && dashDrafts.isConnected) { n.classList.add('compact'); dashDrafts.append(n); } });
-  const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
+  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), cardsSlot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
+  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' }), emptySlot = h('div');
+  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', { sub: 'What needs you, what is running and what just shipped. Updates live.',
+    actions: [h('a', { class: 'btn', href: '#/projects' }, icon('folder'), 'All projects'), h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs'),
+      can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
+  gsSlot, apSlot, statsSlot, emptySlot, cardsSlot);
+  const redraw = async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } };
   const draw = () => {
     const d = summary, st = d.stats;
     const fin = d.week.reduce((a, x) => a + x.success + x.failed, 0), okc = d.week.reduce((a, x) => a + x.success, 0);
@@ -2233,7 +2209,7 @@ async function pageDashboard() {
     const offline = d.servers.filter((x) => !x.online).map((x) => x.name);
     const active = d.projects.filter((p) => !p.disabled).length;
     clear(apSlot);
-    if ((d.approvals || []).length) apSlot.append(approvalsCard(d, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } }));
+    if ((d.approvals || []).length) apSlot.append(approvalsCard(d, redraw));
     clear(statsSlot).append(
       kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, dh: active ? 'happy' : 'calm', chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
         sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
@@ -2243,7 +2219,7 @@ async function pageDashboard() {
         foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
       kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
         dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
-        chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
+        foot: st.today ? 'Started since midnight' : 'Nothing deployed yet today' }),
       kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days',
         dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[rateTone(rate, 90, 70)] || 'sleepy', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
         body: h('div', { class: 'spark' }, d.week.map((x, i) => {
@@ -2252,7 +2228,14 @@ async function pageDashboard() {
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
             title: dd.toLocaleDateString(undefined, { weekday: 'short' }) + ': ' + x.success + ' passed, ' + x.failed + ' failed' });
         })) }));
-    drawTable();
+    clear(emptySlot);
+    if (!d.projects.length) emptySlot.append(projectsEmpty());
+    // offline servers and services come first while something is down
+    clear(cardsSlot).append(queueCard(d), recentCard(d, 12));
+    if ((d.skipped || []).length) cardsSlot.append(skippedCard(d));
+    const outs = d.outages || [];
+    if (outs.some((o) => isZero(o.until))) cardsSlot.prepend(outagesCard(d));
+    else if (outs.length) cardsSlot.append(outagesCard(d));
   };
   await refreshSummary();
   if (!summary) { main.append(emptyState('alert', 'Could not load the dashboard', 'Check that the hub is running.')); return; }
@@ -2272,13 +2255,13 @@ async function pageDashboard() {
   if (location.hash.startsWith('#/welcome')) return;
   refreshNav();
   draw();
-  every(4000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
+  every(3000, redraw);
 }
 // live data changed: update the header and side panel in place
 function refreshNav() {
   if (shellEls && shellEls.frame && shellEls.frame.isConnected) syncChrome();
 }
-// The Activity cards share one shape: a header with a count, a list of rows
+// The dashboard cards share one shape: a header with a count, a list of rows
 // and a footer link, so they line up whatever they hold. An empty list gets a
 // centred empty state of the same height.
 function dashCard(title, ic, count, countTone, rows, empty, foot) {
@@ -2297,13 +2280,13 @@ function queueCard(d) {
       h('div', { class: 'ri-s' }, b.status === 'awaiting' ? 'Waiting for approval · ' + ago(b.queued) : b.status === 'queued' ? waitTxt(b) + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
     canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
   return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
-    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/builds' }, 'Builds & logs →'));
+    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], null);
 }
 function recentCard(d, limit) {
   const recent = d.recent.slice(0, limit || 6);
   const bad = recent.filter((b) => b.status === 'failed').length;
   return dashCard('Recent deployments', 'history', recent.length ? (bad ? bad + ' failed' : 'all passed') : null, bad ? 'bad' : 'ok',
-    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], h('a', { href: '#/builds' }, 'All builds →'));
+    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], null);
 }
 
 // skippedCard lists pushes that trigger rules (tags, changed paths) turned away.
@@ -2336,26 +2319,6 @@ function outagesCard(d) {
   });
   return dashCard('Offline', 'alerts', list.length ? (open ? open + ' down now' : 'all back') : null, open ? 'bad' : 'ok', rows,
     ['check', 'Nothing went offline', 'Servers that stop reporting and services that stop show up here, with the alerts sent.'], h('a', { href: '#/servers' }, 'Servers →'));
-}
-
-// Activity: what is running right now and what just shipped, live.
-async function pageActivity() {
-  const main = shell('activity');
-  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
-  main.append(pageHeader([{ label: 'activity' }], 'Activity', { sub: 'What is running now and what just shipped. Updates live.',
-    actions: [h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs')] }), slot);
-  const draw = () => {
-    if (!summary) return;
-    clear(slot).append(queueCard(summary), recentCard(summary, 12));
-    if ((summary.skipped || []).length) slot.append(skippedCard(summary));
-    // offline servers and services come first while something is down
-    const outs = summary.outages || [];
-    if (outs.some((o) => isZero(o.until))) slot.prepend(outagesCard(summary));
-    else if (outs.length) slot.append(outagesCard(summary));
-    if ((summary.approvals || []).length) slot.prepend(approvalsCard(summary, async () => { await refreshSummary(); refreshNav(); draw(); }));
-  };
-  await refreshSummary(); refreshNav(); draw();
-  every(3000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
 
 // Drafts: new projects started but not created yet, shown only to the
@@ -2473,7 +2436,7 @@ async function pageProject(id, tab) {
   }
   if (canP(p.id, 'admin')) actions.push(h('a', { class: 'btn', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Configure'));
   main.append(pageHeader([{ label: 'projects', href: '#/projects' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), [projIcon(p, 'ph-logo'), p.name], {
-    badge: [sv ? h('span', { class: 'tag' }, sv.name) : null, p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : h('span', { class: 'badge ok' }, 'enabled'),
+    badge: [sv ? h('span', { class: 'tag' }, sv.name) : null, p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : null,
       p.requireApproval ? h('span', { class: 'badge warn', title: 'Deploys and rollbacks wait for an admin of this project to approve them' }, icon('shield'), 'approval required') : null],
     meta: h('div', {}, h('div', { class: 'meta' },
       h('span', {}, icon(p.source.kind === 'git' ? 'git' : 'folder'), h('b', {}, src)),
@@ -2500,19 +2463,20 @@ async function pageProject(id, tab) {
   waiting.forEach((b) => main.append(h('div', { class: 'callout warn approval-call' }, icon('shield'),
     h('div', { class: 'grow' }, h('b', {}, 'Build #' + b.number + ' is waiting for approval. '), askWhat(Object.assign({ project: p.name }, b)) + '. Requested by ' + (b.by || TRIGGER[b.trigger] || b.trigger) + ' ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires) + '.'),
     h('div', { class: 'row-actions' }, h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Details'), approveActs(Object.assign({ project: p.name }, b), p, () => route())))));
-  const tabs = [['overview', 'Overview', 'grid'], ['stages', 'Stage view', 'columns'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
+  const tabs = [['overview', 'Overview', 'grid'], ['history', 'Build control', 'history', builds.filter((b) => b.action !== 'poll').length],
     ['config', 'Configuration', 'box'], ['balancer', 'Load balancer', 'loadbalancer']];
   if (dfOn(p)) tabs.splice(4, 0, ['compose', 'Compose', 'compose']);
   if (p.source.kind === 'git') tabs.push(['previews', 'Previews', 'branch']);
   if (canP(p.id, 'admin')) tabs.push(['webhook', 'Webhook & API', 'webhook']);
-  tab = tab || 'overview';
+  // the Stage view tab moved into Overview; keep old links working
+  if (tab === 'stages') { history.replaceState(null, '', '#/projects/' + p.id); lastHash = location.hash; }
+  if (!tab || tab === 'stages') tab = 'overview';
   const tabsEl = h('div', { class: 'tabs' }, tabs.map(([k, l, ic, n]) => h('a', { href: '#/projects/' + p.id + (k === 'overview' ? '' : '/' + k), class: tab === k ? 'on' : '' }, icon(ic), l, n !== undefined ? h('span', { class: 'count' }, n) : null)));
   main.append(tabsEl);
   // on a narrow screen the strip scrolls; bring the open tab into view
   requestAnimationFrame(() => { const on = tabsEl.querySelector('.on'); if (on && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = Math.max(0, on.offsetLeft - tabsEl.offsetLeft - 24); });
   const real = builds.filter((b) => b.action !== 'poll');
   if (tab === 'overview') main.append(projectOverview(p, real, lastOk, lastBad, finished));
-  else if (tab === 'stages') main.append(stageView(real, { limit: 30 }));
   else if (tab === 'history') main.append(buildControl(p, real));
   else if (tab === 'config') main.append(projectConfig(p));
   else if (tab === 'webhook') main.append(webhookPanel(p));
@@ -2553,7 +2517,7 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
         foot: recent.length ? recent.filter((b) => b.status === 'success').length + ' of the last ' + recent.length + ' builds passed' : 'No builds yet' }),
       kpi({ tone: 'info', ic: 'clock', label: 'Average duration', value: avg === null ? '–' : dur(avg),
         foot: durs.length > 1 && avg ? (Math.abs(durs[0] - avg) < 1000 ? 'Last run on par' : durs[0] < avg ? 'Last run ' + dur(avg - durs[0]) + ' faster' : 'Last run ' + dur(durs[0] - avg) + ' slower') : 'Successful builds only' })),
-    stageView(builds, { limit: 8 }));
+    stageView(builds, { limit: 8, more: 30 }));
 }
 
 // buildControl: every build of the project, with what an operator can do
@@ -2565,7 +2529,7 @@ function buildControl(p, builds) {
   return h('div', { class: 'card' },
     h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('history'), 'Build control'),
       h('div', { class: 'sub' }, builds.length ? builds.length + ' builds · ' + ok + ' passed · ' + (done.length - ok) + ' failed' + (live ? ' · ' + live + ' active' : '') : 'No builds yet')),
-      h('a', { class: 'btn sm', href: '#/projects/' + p.id + '/stages' }, icon('columns'), 'Stage view')),
+      h('a', { class: 'btn sm', href: '#/projects/' + p.id }, icon('columns'), 'Stage view')),
     h('div', { class: 'bc-body' }, historyTable(builds, p)));
 }
 
@@ -2608,7 +2572,9 @@ function projectConfig(p) {
             (s.moreCompose || []).length ? row('Also layered', s.moreCompose.join(', '), true) : null,
             s.projectDir ? row('Project folder', s.projectDir, true) : null],
         row('Compose project', p.stack || '–', true),
-        isZero(p.adopted) ? null : row('Adopted', 'from the running stack, ' + ago(p.adopted))], 'source'),
+        isZero(p.adopted) ? null : row('Adopted', 'from the running stack, ' + ago(p.adopted)),
+        canP(p.id, 'admin') ? row('Template', h('a', { href: '/api/projects/' + p.id + '/template?download=1', download: '' }, icon('download'), 'Download this project as a file')) : null,
+        rc.enabled ? null : row('dockup.yml', 'not read: only the settings here apply')], 'source'),
       card('server', 'Runtime', [row('Server', (summary && (summary.servers.find((x) => x.id === p.serverId) || {}).name) || p.serverId, true),
         row('Env file', p.envFile || 'none', true), row('Inline env', p.hasEnv ? 'encrypted' : 'none'),
         row('Required files', files.length ? files.map((x) => './' + x.dest).join(', ') : 'none', true),
@@ -2625,18 +2591,16 @@ function projectConfig(p) {
       card('alert', 'Notifications & retention', [row('Alert channels', (p.alerts || []).length ? p.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t + (a.enabled ? '' : ' (paused)')).join(', ') : 'none'),
         row('Webhooks', (p.notifyUrls || []).length ? p.notifyUrls.length + ' webhook' + (p.notifyUrls.length > 1 ? 's' : '') + ' · ' + p.notifyOn : (canP(p.id, 'admin') ? 'off' : 'hidden')),
         row('Keep', (p.keep || 50) + ' builds')], 'alerts'),
-      card('sliders', 'Build parameters', params.length ? params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true))
-        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'No parameters. Builds run with the project env only.')], 'env'),
-      card('file', '.dockup/dockup.yml', [row('Read from the source', rc.enabled ? 'yes' + (rc.hooks ? ', hooks allowed' : ', hooks not allowed') : 'no: only the settings here apply'),
-        canP(p.id, 'admin') ? row('Template', h('a', { href: '/api/projects/' + p.id + '/template?download=1', download: '' }, icon('download'), 'Download this project as a file')) : null,
-        rc.enabled ? row('Last read', rf ? (rf.name || 'no file in the source') + ' · build #' + rf.build + (rf.commit ? ' · ' + short(rf.commit) : '') + ' · ' + ago(rf.read) : 'not yet: the next deploy reads it') : null,
-        rc.enabled && rf && rf.err ? row('Mistake', h('span', { class: 'badc' }, rf.err)) : null,
-        rc.enabled && rf && (rf.applied || []).length ? row('It sets', rf.applied.join(', ')) : null,
-        rc.enabled && rf && (rf.ignored || []).length ? row('Ignored', rf.ignored.join('; ')) : null,
-        rc.enabled && rf && rf.text ? h('details', { style: { gridColumn: '1 / -1' } }, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, 'Show the file'),
-          h('pre', { class: 'mono', style: { whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' } }, rf.text)) : null], 'source'),
-      card('skipped', 'Skipped pushes', skips.length ? skips.slice(0, 6).map((x) => row(ago(x.time), refName(x.ref) + ': ' + x.reason))
-        : [h('dd', { class: 'faint', style: { gridColumn: '1 / -1', textAlign: 'left' } }, 'None. Pushes the trigger rules turn away are listed here with the reason.')], 'triggers')));
+      // cards with nothing to show are left out
+      params.length ? card('sliders', 'Build parameters', params.map((d) => row(d.name, d.choices ? 'one of ' + d.choices : d.secret ? '•••• (secret)' : 'default ' + (d.default || '""'), true)), 'env') : null,
+      rc.enabled ? card('file', '.dockup/dockup.yml', [row('Read from the source', 'yes' + (rc.hooks ? ', hooks allowed' : ', hooks not allowed')),
+        row('Last read', rf ? (rf.name || 'no file in the source') + ' · build #' + rf.build + (rf.commit ? ' · ' + short(rf.commit) : '') + ' · ' + ago(rf.read) : 'not yet: the next deploy reads it'),
+        rf && rf.err ? row('Mistake', h('span', { class: 'badc' }, rf.err)) : null,
+        rf && (rf.applied || []).length ? row('It sets', rf.applied.join(', ')) : null,
+        rf && (rf.ignored || []).length ? row('Ignored', rf.ignored.join('; ')) : null,
+        rf && rf.text ? h('details', { style: { gridColumn: '1 / -1' } }, h('summary', { class: 'hint', style: { cursor: 'pointer' } }, 'Show the file'),
+          h('pre', { class: 'mono', style: { whiteSpace: 'pre-wrap', fontSize: '12px', margin: '6px 0 0' } }, rf.text)) : null], 'source') : null,
+      skips.length ? card('skipped', 'Skipped pushes', skips.slice(0, 6).map((x) => row(ago(x.time), refName(x.ref) + ': ' + x.reason)), 'triggers') : null));
 }
 
 // stageView is the Jenkins-style pipeline grid: one row per build (newest
@@ -2646,6 +2610,10 @@ function projectConfig(p) {
 function stageView(builds, o) {
   o = o || {};
   let mode = o.mode || 'deploys';
+  // o.more: a longer list on request, remembered in this browser so a live
+  // refresh of the page keeps it
+  let more = false;
+  if (o.more) { try { more = localStorage.getItem('dockup-stage-more') === '1'; } catch (e) { /* storage blocked */ } }
   const card = h('div', { class: 'card sv-card' });
   const isDeploy = (b) => b.action === 'deploy' || b.action === 'rollback';
   const hasOther = builds.some((b) => b.stages && b.stages.length && !isDeploy(b));
@@ -2653,7 +2621,7 @@ function stageView(builds, o) {
   const md = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: '2-digit' });
   const draw = () => {
     const pool = builds.filter((b) => b.stages && b.stages.length && (mode === 'all' || isDeploy(b)));
-    const rows = pool.slice(0, o.limit || 25);
+    const rows = pool.slice(0, more ? o.more : o.limit || 25);
     const names = STAGE_ORDER.filter((n) => rows.some((b) => b.stages.some((x) => x.name === n)));
     // averages from successful stages only: a failed stage stops early
     const avg = {};
@@ -2671,7 +2639,10 @@ function stageView(builds, o) {
         h('div', { class: 'sub' }, rows.length ? 'Last ' + rows.length + ' ' + (mode === 'all' ? 'builds' : 'deploys') + (fullAvg !== null ? ' · average full run ' + dur(fullAvg) : '') : 'Nothing to show yet')),
       h('div', { class: 'flex', style: { gap: '14px' } },
         h('div', { class: 'legend' }, h('span', {}, h('i', { style: { background: 'var(--c-ok)' } }), 'Passed'), h('span', {}, h('i', { style: { background: 'var(--c-bad)' } }), 'Failed'),
-          h('span', {}, h('i', { style: { background: 'var(--c-info)' } }), 'Running'), h('span', {}, h('i', { class: 'sv-none-i' }), 'Not reached')), seg));
+          h('span', {}, h('i', { style: { background: 'var(--c-info)' } }), 'Running'), h('span', {}, h('i', { class: 'sv-none-i' }), 'Not reached')), seg,
+        o.more && pool.length > o.limit ? h('button', { type: 'button', class: 'btn xs', onclick: () => {
+          more = !more; try { localStorage.setItem('dockup-stage-more', more ? '1' : '0'); } catch (e) { /* not kept */ } draw();
+        } }, more ? 'Show ' + o.limit : 'Show ' + Math.min(o.more, pool.length)) : null));
     if (!rows.length) {
       clear(card).append(headH, h('div', { class: 'card-b' }, emptyState('columns', mode === 'all' ? 'No stage data yet' : 'No deploys yet',
         mode === 'all' ? 'Stages appear for builds run by Dockup 0.2 or later.' : 'Deploy this project to see its pipeline here.')));
@@ -2722,7 +2693,7 @@ function historyTable(builds, p) {
   const isGit = p && p.source && p.source.kind === 'git';
   const live = p && p.lastCommit ? builds.find((b) => b.status === 'success' && b.commit === p.lastCommit && (b.action === 'deploy' || b.action === 'rollback')) : null;
   return h('div', { class: 'tbl-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Build'), h('th', {}, 'Status'), h('th', {}, 'Action'), h('th', {}, 'Commit'), h('th', {}, 'Triggered by'), h('th', {}, 'Server'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
+    h('thead', {}, h('tr', {}, h('th', {}, 'Build'), h('th', {}, 'Status'), h('th', {}, 'Action'), h('th', {}, 'Commit'), h('th', {}, 'Triggered by'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
     h('tbody', {}, builds.map((b) => {
       const acts = [h('a', { class: 'btn xs', href: '#/builds/' + b.id }, icon('terminal'), 'Console')];
       if (isGit && canP(p.id, 'operator') && b.status === 'success' && b.commit && !p.disabled && b.commit !== p.lastCommit) {
@@ -2737,7 +2708,6 @@ function historyTable(builds, p) {
         h('td', { class: 'm' }, b.commit ? short(b.commit) : h('span', { class: 'faint' }, '–'), live && b.id === live.id ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Currently deployed commit' }, 'live') : null,
           b.branch ? h('span', { style: { marginLeft: '6px' } }, branchTag(b)) : null, b.tag ? h('span', { style: { marginLeft: '6px' } }, tagTag(b)) : null),
         h('td', { class: 'nowrap' }, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
-        h('td', {}, h('span', { class: 'tag' }, b.server || '?')),
         h('td', { class: 'm nowrap' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
         h('td', { class: 'm mute nowrap', title: fmtDate(b.queued) }, ago(b.queued)),
         h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } }, acts)));
@@ -4255,7 +4225,7 @@ async function pageEdit(id) {
     h('label', { class: 'check' }, watchOn, h('div', {}, h('b', {}, 'Alert when a service of this stack stops'),
       h('span', { class: 'hint' }, 'A service counts as down when a container keeps restarting or is unhealthy, or when none of its containers runs: it exited with an error, never started, is paused or was removed outside Dockup. Containers that exit with code 0 finished their job and are fine. Nothing is checked while Dockup deploys or restarts the stack, and after Stop or Down until the next deploy.'))),
     h('div', { class: 'fgrid' }, fl('Grace period (minutes)', watchGrace, 'How long a service has to stay down before it counts, so a quick restart sends nothing. Empty means 1 minute.')),
-    h('div', { class: 'hint' }, 'One message goes to the channels above that send on ', h('b', {}, 'Server or service down'), ' when it goes down, and one to those that send on ', h('b', {}, 'Back online'), ' when it is back. They also hear when this project’s server goes offline. Down services show on the project and on Activity.'),
+    h('div', { class: 'hint' }, 'One message goes to the channels above that send on ', h('b', {}, 'Server or service down'), ' when it goes down, and one to those that send on ', h('b', {}, 'Back online'), ' when it is back. They also hear when this project’s server goes offline. Down services show on the project and on the Dashboard.'),
     p && p.watchNote ? h('div', { class: 'callout warn' }, icon('download'), h('div', {}, p.watchNote)) : null);
   const alerts = section('alerts', 'Retention & Alerts', 'History size and where build alerts go.',
     h('div', { class: 'fgrid' }, fl('Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' }), 'Older builds and their logs are removed. Empty keeps 50.')),
@@ -4766,14 +4736,15 @@ async function pageServers() {
         h('span', { class: 'srv-upd-t' }, (u.message || 'Updating') + (u.state === 'restarting' ? '…' : '')));
     }
     if (u && u.state === 'done' && !s.outdated) return h('div', { class: 'srv-upd ok', role: 'status' }, icon('check'), h('span', { class: 'srv-upd-t' }, u.message));
-    if (!s.outdated) return null;
+    const old = s.oldAgent && s.online ? ' Until then its projects get no service offline alerts, because this agent cannot report its containers.' : '';
+    if (!s.outdated) return old ? h('div', { class: 'srv-upd warn', role: 'status' }, h('span', { class: 'srv-upd-t' }, 'Update this agent to ' + boot.version + '.' + old)) : null;
     const failed = u && u.state === 'failed' ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('x'), h('span', { class: 'srv-upd-t' }, 'Update failed: ' + u.message)) : null;
     if (s.canUpdate) {
-      return [failed, h('div', { class: 'srv-upd' }, h('span', { class: 'srv-upd-t' }, 'The hub runs ' + boot.version + (s.autoUpdate ? ' and updates this agent automatically once no builds are running.' : '.')),
+      return [failed, h('div', { class: 'srv-upd' }, h('span', { class: 'srv-upd-t' }, 'Runs ' + s.version + ', the hub runs ' + boot.version + (s.autoUpdate ? ' and updates this agent automatically once no builds are running.' : '.') + old),
         can('admin') ? h('button', { class: 'btn xs primary', type: 'button', onclick: () => updateAgent(s) }, icon('download'), failed ? 'Try again' : 'Update to ' + boot.version) : null)];
     }
     if (!s.online || !s.updateNote) return failed;
-    return [failed, h('div', { class: 'srv-upd warn' }, h('span', { class: 'srv-upd-t' }, s.updateNote),
+    return [failed, h('div', { class: 'srv-upd warn' }, h('span', { class: 'srv-upd-t' }, s.updateNote + old),
       s.updateCmd && can('admin') ? h('div', { class: 'code-box' }, h('code', {}, s.updateCmd), copyBtn(s.updateCmd, 'Command')) : null)];
   };
   const draw = (list) => {
@@ -4792,14 +4763,13 @@ async function pageServers() {
         h('div', { class: 'srv-facts' },
           fact('OS', s.os || '–', 'srv-plain'),
           fact('Docker engine', s.docker ? vTag(s.docker) : (s.online ? 'not found' : '–'), s.docker ? '' : (s.online ? 'warnc' : '')),
-          fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
+          fact('Agent version', s.version || '–'),
           fact('Projects', String(s.projects)),
           fact('Build slots', s.slots ? s.slots + ' at once' + (s.slotWait ? ' · ' + s.slotWait + ' waiting' : '') : 'no limit', s.slotWait ? 'warnc' : ''),
-          fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc'),
+          s.outage ? null : fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen)),
           fact('Offline alerts', watchTxt(s), s.watch && s.watch.off ? 'faint' : '')),
-        s.outage ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('alert'), h('span', { class: 'srv-upd-t' }, 'Offline since ' + ago(s.outage.since) + ': ' + s.outage.reason + '. ' +
+        s.outage ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('alert'), h('span', { class: 'srv-upd-t' }, 'Since ' + ago(s.outage.since) + ': ' + s.outage.reason + '. ' +
           (s.outage.sent ? 'Alert sent.' : 'No alert sent: no channel picked for it.'))) : null,
-        s.oldAgent && s.online ? h('div', { class: 'srv-upd warn', role: 'status' }, h('span', { class: 'srv-upd-t' }, 'This agent is too old to report its containers, so its projects get no service offline alerts. Update it to ' + boot.version + '.')) : null,
         updateRow(s), movedRow(s, load),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
           s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle'),
@@ -5245,13 +5215,8 @@ async function pageCredentials() {
     h('div', { class: 'hint', style: { marginTop: '12px' } }, 'Public repositories need no credential, and with the GitHub App connected (System Settings) GitHub repositories need none either. Alert credentials are picked under a project’s Retention & Alerts.'));
     return;
   }
-  main.append(h('div', { class: 'grid g4' },
-    kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') + (depN ? ' · ' + depN + ' for deploys' : '') }),
-    kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
-    kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
-    kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
-  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['deploy', 'Registries & secrets', 'image', depN], ['unused', 'Unused', 'alert', unused]];
+  const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['deploy', 'Registries & secrets', 'image', depN], ['unused', 'Unused', 'alert', unused], ['idle', 'Idle 90+ days', 'clock', stale]].filter((x) => x[0] !== 'idle' || x[3] || credFilter === 'idle');
   const test = async (c, btn) => {
     btn.disabled = true;
     try { await api('POST', '/api/credentials/test', { id: c.id, name: c.name, kind: c.kind, notify: c.notify, keys: null }); toast('Test sent to ' + c.name); }
@@ -5280,7 +5245,7 @@ async function pageCredentials() {
     return h('div', { class: 'card cr-card' + (used(c) ? '' : ' unused') },
       h('div', { class: 'cr-top' }, credIc(c.kind),
         h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', title: c.name }, c.name), h('span', { class: 'cr-kind' }, c.kind === 'git-token' ? 'Access token (HTTPS)' : c.kind === 'ssh-key' ? 'SSH private key' : isStorage(c.kind) ? K.t + ' for Sync' : isDeploySecret(c.kind) ? K.t + ' for deploys' : K.t + ' alerts')),
-        used(c) ? (idle(c) ? h('span', { class: 'badge warn' }, 'idle') : h('span', { class: 'badge ok' }, 'in use')) : h('span', { class: 'badge mute' }, 'unused')),
+        used(c) ? (idle(c) ? h('span', { class: 'badge warn', title: 'Not used for 90 days or more' }, 'idle') : null) : h('span', { class: 'badge mute' }, 'unused')),
       h('dl', { class: 'cr-fp' }, facts.map(([k, v, mono]) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', { class: mono ? 'm' : '', title: v }, v)))),
       h('div', { class: 'cr-uses' },
         h('div', { class: 'cr-uh' }, icon('folder'), projs.length ? h('span', {}, 'Used by ', h('b', {}, String(projs.length))) : h('span', {}, 'Not used yet')),
@@ -5303,8 +5268,8 @@ async function pageCredentials() {
   };
   const draw = () => {
     clear(chips).append(F.map(([k, l, ic, n]) => h('button', { type: 'button', class: 'pc-chip' + (credFilter === k ? ' on' : ''), onclick: () => { credFilter = k; draw(); } }, ic ? icon(ic) : null, l, h('span', {}, String(n)))));
-    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind) && !isStorage(c.kind) && !isDeploySecret(c.kind)) || (credFilter === 'deploy' && isDeploySecret(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'storage' && isStorage(c.kind)) || (credFilter === 'unused' && !used(c)));
-    clear(grid).append(rows.map(card), credFilter !== 'unused'
+    const rows = list.filter((c) => credFilter === 'all' || (credFilter === 'git' && !isNotify(c.kind) && !isStorage(c.kind) && !isDeploySecret(c.kind)) || (credFilter === 'deploy' && isDeploySecret(c.kind)) || (credFilter === 'alerts' && isNotify(c.kind)) || (credFilter === 'storage' && isStorage(c.kind)) || (credFilter === 'unused' && !used(c)) || (credFilter === 'idle' && idle(c)));
+    clear(grid).append(rows.map(card), credFilter !== 'unused' && credFilter !== 'idle'
       ? h('button', { type: 'button', class: 'cr-new', onclick: () => add(credFilter === 'alerts' ? 'telegram' : credFilter === 'storage' ? 's3' : credFilter === 'deploy' ? 'registry' : 'git-token') }, h('span', { class: 'cr-ic' }, icon('plus')), h('b', {}, 'Add credential'),
         h('span', {}, credFilter === 'alerts' ? 'Telegram, Discord, Slack or email' : credFilter === 'git' ? 'Token or SSH key' : credFilter === 'storage' ? 'S3 or Google Drive' : credFilter === 'deploy' ? 'A registry login or a secret for hooks' : 'Git access, an alert channel, storage or a registry')) : null);
     if (!rows.length) grid.append(h('div', { class: 'faint' }, 'Nothing here.'));
@@ -5409,8 +5374,7 @@ function syncFlow(x, r0, access, cred, row) {
     row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
   let dst;
   if (x.kind === 'git') {
-    dst = end('b', 'branch', 'Target', repoId(x.target.repo, x.target.branch), [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Access', access(x.target)),
-      row('Mode', x.force ? 'Mirror (force push)' : 'Fast-forward only')]);
+    dst = end('b', 'branch', 'Target', repoId(x.target.repo, x.target.branch), [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Access', access(x.target))]);
   } else {
     const ds = x.dests || [];
     const done = r0 && r0.status !== 'running' && r0.status !== 'queued' ? r0.sent || [] : [];
@@ -5429,7 +5393,7 @@ function syncFlow(x, r0, access, cred, row) {
   const commit = st === 'ok' && x.lastCommit ? x.lastCommit : live && r0.commit ? r0.commit : null;
   const sub = r0 ? '#' + r0.number + ' · ' + (live ? (SYNC_TRIG[r0.trigger] || r0.trigger) : ago(r0.finished && !isZero(r0.finished) ? r0.finished : r0.queued)) : can('operator') ? 'press Run now' : '';
   const mid = h('div', { class: 'sf-mid' },
-    h('span', { class: 'sf-mode ' + mode, title: x.kind === 'git' ? (x.force ? 'The target branch is made the same as the source' : 'Commits only the target has stop the sync') : 'The branch is packed and uploaded' }, icon(modeIc), modeTxt),
+    h('span', { class: 'sf-mode ' + mode, title: x.kind === 'git' ? (x.force ? 'The target branch is made the same as the source, overwriting commits only the target has' : 'Commits only the target has stop the sync, so nothing is lost') : 'Each run packs the newest commit of the branch and uploads it' }, icon(modeIc), modeTxt),
     syncLink(x, r0),
     h('div', { class: 'sf-st ' + st, title: st === 'bad' && r0.reason ? r0.reason : '' }, stIc, h('b', {}, stTxt)),
     h('div', { class: 'sf-sub' }, commit ? h('span', { class: 'sf-commit m', title: commit }, icon('commit'), short(commit)) : null, h('span', { class: 'm' }, sub)));
@@ -5538,9 +5502,7 @@ function drawSync(main, x, refresh) {
     } }, icon('trash'), 'Delete'));
   }
   main.append(pageHeader([{ label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
-    badge: [h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + x.format), x.disabled ? h('span', { class: 'badge mute' }, 'off: runs only by hand') : null],
-    sub: x.kind === 'git' ? (x.force ? 'Mirror: the target branch is made the same as the source, overwriting commits only the target has.' : 'Fast-forward only: commits only the target has stop the sync, so nothing is lost.')
-      : 'Each run zips the newest commit of the branch and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'),
+    badge: x.disabled ? h('span', { class: 'badge mute' }, 'off: runs only by hand') : null,
     actions }));
   const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
   const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
@@ -5549,8 +5511,7 @@ function drawSync(main, x, refresh) {
   const tile = (ic, k, v, on) => h('div', { class: 'sf-tile' + (on ? ' on' : '') }, h('span', { class: 'sf-tic' }, icon(ic)),
     h('div', { class: 'sf-tx' }, h('span', { class: 'sf-tk' }, k), h('div', { class: 'sf-tv' }, v)));
   const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook below' : 'Add the webhook below to the source repository') : 'Off';
-  const trig = h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs'),
-    h('span', { class: 'sub' }, syncTriggers(x).join(' · '))),
+  const trig = h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs')),
     h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
       tile('webhook', 'On push', pushTxt, x.onPush),
       tile('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
@@ -5572,8 +5533,7 @@ function drawSync(main, x, refresh) {
   const lastTxt = la ? h('div', {}, h('div', { class: 'ellip', title: la.head }, la.head),
     h('div', { class: la.sent ? 'faint' : 'badc', title: la.err || fmtDate(la.time) }, ago(la.time) + ' · ' + (la.sent ? 'sent to ' + countOf(la.sent, 'credential') : 'not sent')),
     la.err && la.sent ? h('div', { class: 'badc', title: la.err }, 'some not sent: ' + la.err.slice(0, 80)) : null) : 'None yet';
-  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('alerts'), 'Alerts'),
-    h('span', { class: 'sub' }, alOn ? 'on' : al ? 'off' : 'not set up')),
+  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('alerts'), 'Alerts')),
   h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
     tile('alerts', 'Sends when', alEv.length ? h('div', { class: 'al-events' }, SYNC_ALERT_EVENTS.filter(([k]) => alEv.includes(k)).map(([, l]) => h('span', { class: 'tag' }, l))) : 'No events picked', alOn),
     tile('send', 'Sends to', alIds.length ? alIds.map((id) => (x.creds && x.creds[id]) || 'a deleted credential').join(', ') : 'No credential picked', alOn),
@@ -7091,7 +7051,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', '**Overview**: headline cards and every project as a card, sorted by name, recent deploy, failing first or server (your pick is kept). **Activity**: the live build queue, deploys waiting for approval, skipped pushes and the latest deployments.'],
+      ['**Dashboard**', 'One live page: deploys waiting for approval, headline cards, the build queue, the latest deployments, skipped pushes and servers or services that went offline.'],
       ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, **New compose project** and **From a file**.'],
       ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running, Failed and Awaiting approval filters.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
@@ -7103,17 +7063,16 @@ const GUIDE = [
     ]),
     dH('A project page'),
     dCards([
-      ['grid', 'Overview', 'Last good build, whether it is failing now, stack health, average time, and the latest stage view.', null],
-      ['columns', 'Stage view', 'The pipeline grid: one row per build, one column per stage.', null],
+      ['grid', 'Overview', 'Last good build, whether it is failing now, stack health, average time, and the stage view: one row per build, one column per stage (Show 30 for more).', null],
       ['history', 'Build control', 'Every build with its console, re-run and roll back.', null],
-      ['box', 'Configuration', 'The settings, read-only, with an Edit link per section for admins.', null],
+      ['box', 'Configuration', 'The settings, read-only, with an Edit link per section for admins. Build parameters, dockup.yml and skipped pushes show when there are any.', null],
       ['loadbalancer', 'Load balancer', 'Run one service as 1 to 3 copies that start and stop with CPU load.', null],
       ['branch', 'Previews', 'A short-lived stack and link for each open pull request (git projects).', null],
       ['webhook', 'Webhook & API', 'The webhook URL and secret, and how to deploy from CI (project admins).', null],
     ]),
     dP('A project that deploys a Dockerfile also gets a **Compose** tab with the compose file Dockup writes for it. Admins can give each project its own logo under **Configure → General → Project icon**.'),
     dH('On your phone'),
-    dP('The panel works on phone screens. Tabs at the bottom open Home, Projects, Builds and Activity (it reads **Approve** with a count when deploys wait), and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
+    dP('The panel works on phone screens. Tabs at the bottom open Home (it reads **Approve** with a count when deploys wait), Projects, Builds and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
     dH('Reading the stage view'),
     ANIM.stages(),
   ] },
@@ -7203,7 +7162,7 @@ const GUIDE = [
     dSteps([
       ['Run the pre-deploy check', 'In the project form, click **Check configuration**. It tests the server, repository access and branch, the compose file, env file and required files, and offers one-click fixes. Nothing is deployed.'],
       ['Create the project', 'Fix anything marked as a problem, then **Create project**.'],
-      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; **Dashboard → Activity** shows it live too.'],
+      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; the **Dashboard** shows it live too.'],
       ['Confirm', 'Open the app. The project page shows the commit that is live, its duration and the health result.'],
     ]),
     ANIM.pipeline(),
@@ -7224,7 +7183,7 @@ const GUIDE = [
     dCode('API trigger', 'curl -X POST -H "Authorization: Bearer dk_YOUR_TOKEN" -H "Content-Type: application/json" \\\n  -d \'{"action":"deploy"}\' ' + location.origin + '/api/projects/PROJECT_ID/builds'),
     dP('Create the token under **Account → API tokens**. Actions: `deploy`, `restart`, `pull`, `stop`, `down`, and `rollback` with `"commit"`.'),
     dH('Choose which pushes deploy'),
-    dP('Triggers & Scheduling → **Trigger rules for pushes**: deploy on branch pushes, on tags only (`v*, release-*`), or both, and deploy only when some paths change or never for others (`docs/**`, `*.md`). Turned-away pushes are listed under **Skipped pushes** on Activity with the reason.'),
+    dP('Triggers & Scheduling → **Trigger rules for pushes**: deploy on branch pushes, on tags only (`v*, release-*`), or both, and deploy only when some paths change or never for others (`docs/**`, `*.md`). Turned-away pushes are listed under **Skipped pushes** on the Dashboard with the reason.'),
     dH('Deploy one project after another'),
     dP('Triggers & Scheduling → **Deploy chain**: tick the projects this one deploys after, for example the frontend after the API. It starts after a successful deploy of the earlier project; loops are refused.'),
     dH('Pull request previews'),
@@ -7249,7 +7208,7 @@ const GUIDE = [
     dList([
       '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Offline alerts**: tick **Server or service down** and **Back online** on an alert channel to hear when the project\'s server goes offline or a service of its stack stops. See below.',
-      '**Activity** (under Dashboard): what is running right now, with Cancel, the latest deployments, and servers and services that went offline.',
+      '**Dashboard**: what is running right now, with Cancel, the latest deployments, and servers and services that went offline.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
       '**History**: keep 50 builds per project by default (Retention & Alerts → Builds to keep); older logs are removed. Builds and the audit log live in a small SQLite file, `history.db`, so memory stays flat as history grows.',
       '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
@@ -7264,7 +7223,7 @@ const GUIDE = [
       'Alert channels that tick **Server or service down** get the down message, those that tick **Back online** get the recovery, with how long it lasted. New channels tick both.',
       'A server alert also goes to the channels of every project on it. Each saved credential gets one message, and services that go down together come in one message.',
       'No alert while Dockup deploys, restarts, stops or takes the stack down, for 45 seconds after, while an agent updates itself, or for a grace period after the hub restarts. After **Stop** or **Down** the project is not watched until its next deploy.',
-      'Down servers and services show on the server card, the project page, the project card and on Activity, and each change is in the audit log.',
+      'Down servers and services show on the server card, the project page, the project card and on the Dashboard, and each change is in the audit log.',
       'Service alerts need agents of this version or later: older agents get a note on their server card, and their projects only get server alerts until they are updated.',
     ]),
   ] },
@@ -7272,7 +7231,7 @@ const GUIDE = [
     dH('Production approvals'),
     dP('Triggers & Scheduling → **Production approvals**: every deploy and rollback waits until an admin of the project approves it, whatever started it. By default the person who started it cannot approve it; turn on self-approval if you are the only admin. Requests expire after 24 hours unless you set another time.'),
     dList([
-      'Waiting deploys show on Dashboard and Activity with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
+      'Waiting deploys show on the Dashboard with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
       'Restart, stop, down and pull do not wait. An automatic rollback does not wait either.',
     ]),
     dH('Load balancer and autoscale'),
@@ -7342,11 +7301,11 @@ const GUIDE = [
       ['`already uses the compose name`', 'Two projects on one server would share containers. Pick a more distinct project name.'],
       ['`you can only roll back to a commit this project deployed successfully`', 'Pick a build marked SUCCESS in Build control. To deploy something new, push it to the project\'s branch.'],
       ['Build says `waiting for a build slot`', 'The server\'s build slots are all in use. It starts when one frees up; raise the cap under Servers → ⋯ → Build slots.'],
-      ['Build stays **Awaiting approval**', 'The project requires approval. A project admin other than you approves it on Activity or the build page.'],
+      ['Build stays **Awaiting approval**', 'The project requires approval. A project admin other than you approves it on the Dashboard or the build page.'],
       ['Build `timed out`', 'It ran past the deploy timeout. Find the stuck step in the log, or raise the timeout under Build Steps & Lifecycle.'],
       ['`autoscale: service ... publishes host port`', 'Remove that service\'s `ports:` line (use `expose:`); the load balancer publishes the port.'],
       ['`dockup.yml has a mistake`', 'Fix the line named in the message in the repository and push; deploys fail until then.'],
-      ['A push did not deploy', 'Look under **Skipped pushes** on Activity: the trigger rules may have turned it away, with the reason.'],
+      ['A push did not deploy', 'Look under **Skipped pushes** on the Dashboard: the trigger rules may have turned it away, with the reason.'],
     ]),
   ] },
 ];
@@ -7439,7 +7398,7 @@ async function route() {
     else if (a === 'projects' && b === 'new') await pageEdit(null);
     else if (a === 'projects' && c === 'edit') await pageEdit(b);
     else if (a === 'projects') await pageProject(b, c);
-    else if (a === 'activity') await pageActivity();
+    else if (a === 'activity') { history.replaceState(null, '', '#/'); lastHash = location.hash; await pageDashboard(); } // the old Activity page
     else if (a === 'builds' && b) await pageBuild(b);
     else if (a === 'builds') await pageBuilds();
     else if (a === 'servers') await pageServers();

@@ -96,8 +96,7 @@ kbd { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--c
 .nav a.on { color: var(--accent); background: var(--chip); font-weight: 500; }
 .nav a .n { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
 .nav a .n.ok { color: var(--ok); }
-.capacity { padding: 10px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line); font: 11px var(--mono); display: grid; gap: 6px; }
-.capacity .row { display: flex; justify-content: space-between; color: var(--muted); }
+.nav a .n.warn { color: var(--warn); }
 .bar { height: 4px; border-radius: 4px; background: var(--line-2); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--ok); border-radius: 4px; transition: width .3s var(--ease); }
 .main { flex: 1; min-width: 0; padding: 20px 22px 60px; }
@@ -804,7 +803,6 @@ h3 { font-family: var(--display); }
 .nav a.on { background: var(--c-live); color: var(--ink); font-weight: 600; }
 .nav a.on svg, .nav a.on .n { color: var(--ink); }
 .nav a .n { font-weight: 600; }
-.capacity { border-radius: 10px; }
 .main { padding: 26px 30px 70px; }
 .main > * + * { margin-top: 22px; }
 .ph { border-bottom: 0; padding-bottom: 0; }
@@ -2038,6 +2036,8 @@ select.dd-native { display: none !important; }
 .sec-wrap.dense .pc { gap: 8px; padding-top: 14px; padding-bottom: 10px; }
 .sec-wrap.dense .pc-src, .sec-wrap.dense .pc-hist, .sec-wrap.dense .pc-fold { display: none; }
 .sec-wrap.dense .pc-foot { padding-top: 8px; }
+.pc-top .health { display: none; }
+.sec-wrap.dense .pc-top .health { display: inline-grid; }
 .sec-board { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; padding-bottom: 12px; min-height: 320px; }
 .board .sec { flex: none; width: calc(var(--card-w) + 24px); margin: 0; padding: 0 12px 12px; background: var(--panel-2); border: 1px solid var(--line); }
 .board .sec + .sec { margin-top: 0; }
@@ -2355,15 +2355,12 @@ body.routing::before { content: ""; position: fixed; z-index: 100; top: 0; left:
 .avatar img { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: cover; }
 
 /* Dockhand on the remaining cards: sidebar agents card, project cards, server cards */
-.cap-dh-row { display: flex; align-items: center; gap: 10px; }
-.cap-dh-row .cap-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
-.dh-mascot.cap-dh { width: 34px; height: 34px; }
 .dh-mascot.pc-dh { width: 28px; height: 28px; margin: -2px 0; }
 .dh-mascot.srv-dh { width: 38px; height: 38px; }
 .dh-mascot.srv-dh .dh-chip { width: 18px; height: 18px; right: -4px; bottom: -3px; }
 .dh-mascot.srv-dh .dh-chip svg.i { width: 10px; height: 10px; }
 .srv-card.off .srv-dh { opacity: 1; }
-@media (max-width: 600px) { .dh-mascot.pc-dh { display: none; } .dh-mascot.cap-dh { width: 28px; height: 28px; } .dh-mascot.srv-dh { width: 32px; height: 32px; } }
+@media (max-width: 600px) { .dh-mascot.pc-dh { display: none; } .dh-mascot.srv-dh { width: 32px; height: 32px; } }
 
 /* Project logos: a project's own icon in place of Dockhand. The picture sits
    on a white tile with a hairline, so dark and light logos both read. */
