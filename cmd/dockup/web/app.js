@@ -1286,9 +1286,8 @@ function restoreDone(rep) {
 // =====================================================================
 const NAV = [
   { h: 'Views' },
-  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard' },
-  { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects,
-    subs: () => [{ href: '#/projects', label: 'All projects', icon: 'list' }]
+  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard', n: () => summary && summary.stats.projects,
+    subs: () => [{ href: '#/', label: 'All projects', icon: 'list' }]
       .concat((summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map((p) => ({
         href: '#/projects/' + p.id, prefix: true, label: p.name, logo: projLogoUrl(p) ? p : null,
         dot: p.running ? 'run pulse' : p.last ? (p.last.status === 'success' ? 'ok' : p.last.status === 'failed' ? 'bad' : '') : '' })))
@@ -1471,7 +1470,6 @@ function syncTabs() {
   const actBadge = appr ? h('i', { class: 'tab-n warn', title: appr + ' to approve' }, appr) : run ? h('i', { class: 'tab-n run', title: run + ' running' }, run) : null;
   clear(s.tabs).append(
     tab('#/', appr ? 'shield' : 'grid', appr ? 'Approve' : 'Home', a === 'dashboard', actBadge),
-    tab('#/projects', 'folder', 'Projects', a === 'projects'),
     tab('#/logs', 'terminal', 'Logs', a === 'logs'),
     tab('#/servers', 'server', 'Servers', a === 'servers'),
     h('button', { class: 'tab tab-menu' + (document.body.classList.contains('nav-open') ? ' on' : ''), type: 'button', 'aria-controls': 'side-nav',
@@ -1642,7 +1640,7 @@ function openPalette() {
   let items = [], sel = 0;
   const all = () => {
     const out = [];
-    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['System logs', '#/logs', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    const nav = [['Dashboard', '#/', 'grid'], ['System logs', '#/logs', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
     if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh']);
     if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
@@ -1958,7 +1956,7 @@ function folderChips(projects, folders, folder, opts) {
 const AUTO_RULES = [['recent', 'Deployed in the last 30 days'], ['months', 'Deployed in the last year'], ['years', 'Not deployed for over a year']];
 const autoLabel = (r) => (AUTO_RULES.find((x) => x[0] === r) || [])[1] || '';
 let secBusy = false; // a rename or drag is under way: live refresh waits
-let secRedraw = null; // set by the Projects page
+let secRedraw = null; // set by the Dashboard
 function secCollapsed() { try { return JSON.parse(localStorage.getItem('dockup-sec-closed') || '{}') || {}; } catch (e) { return {}; } }
 function setSecCollapsed(id, v) {
   const c = secCollapsed(); if (v) c[id] = 1; else delete c[id];
@@ -2009,7 +2007,7 @@ function renameSection(titleEl, sc) {
 }
 function addSection() {
   const name = h('input', { class: 'inp', maxlength: 40, placeholder: 'e.g. Client sites' });
-  modal({ title: 'Add section', sub: 'Sections group the Projects page. Drag cards into it, or use Move to section in a card\'s menu.',
+  modal({ title: 'Add section', sub: 'Sections group the projects on the Dashboard. Drag cards into it, or use Move to section in a card\'s menu.',
     body: h('label', { class: 'f' }, h('span', {}, 'Name'), name),
     actions: [{ label: 'Cancel', run: () => true }, { label: 'Add section', kind: 'primary', icon: 'plus', run: async () => {
       await api('POST', '/api/sections', { name: name.value }); await secReload(); return true;
@@ -2071,7 +2069,7 @@ function viewSeg(key, choices, onChange) {
 const LAYOUTS = [['rows', 'Rows', 'list'], ['board', 'Board', 'columns']];
 function customizeView(onChange) {
   const row = (label, hint, seg) => h('div', { class: 'vw-row' }, h('div', {}, h('b', {}, label), h('span', {}, hint)), seg);
-  modal({ title: 'Customize the Projects page', sub: 'Saved for you in this browser. Changes show behind this window as you pick.',
+  modal({ title: 'Customize the projects', sub: 'Saved for you in this browser. Changes show behind this window as you pick.',
     body: h('div', { class: 'vw-list' },
       row('Layout', 'Rows stack the sections; Board puts each section in its own column.', viewSeg('layout', LAYOUTS, onChange)),
       row('Card width', 'Column width on the board, smallest card width in rows.', viewSeg('width', [['s', 'Narrow'], ['m', 'Medium'], ['l', 'Wide']])),
@@ -2181,14 +2179,31 @@ function projectCard(p) {
 // =====================================================================
 //  pages: dashboard & projects
 // =====================================================================
+// The dashboard is the home page: what needs you on top (approvals, the
+// headline cards, outages and skipped pushes), then every project in its
+// sections, with the filter, sorting and layout choices.
 async function pageDashboard() {
   const main = shell('dashboard');
+  let filter = '';
+  const folder = { v: null };
   const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), cardsSlot = h('div', { class: 'grid g2 dash-row' });
-  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' }), emptySlot = h('div');
-  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', { sub: 'What needs you right now, at a glance. Updates live.',
-    actions: [h('a', { class: 'btn', href: '#/projects' }, icon('folder'), 'All projects'), h('a', { class: 'btn', href: '#/logs' }, icon('terminal'), 'System logs'),
-      can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
-  gsSlot, apSlot, statsSlot, emptySlot, cardsSlot);
+  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' }), draftsSlot = h('div'), slot = h('div', {}, skeleton('cards'));
+  const filterInp = h('input', { class: 'inp flt', style: { width: '300px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; drawProjects(); } });
+  const layoutSlot = h('span', { class: 'vw-seg' });
+  main.append(pageHeader([], 'Dashboard', { sub: 'What needs you, then every project. Each project is one Docker Compose stack on one server. Updates live.',
+    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'),
+      h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+  gsSlot, apSlot, statsSlot, cardsSlot,
+  h('section', { class: 'home-projects' }, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects')),
+    h('div', { class: 'filters' }, filterInp, sortSelect(() => drawProjects(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
+      h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot));
+  draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
+  const drawProjects = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: drawProjects, view: projView() })); };
+  // the Rows / Board switch beside Customize, redrawn when the dialog changes it
+  function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
+  drawLayout();
+  secBusy = false; secRedraw = drawProjects;
+  onCleanup(() => { secRedraw = null; secBusy = false; });
   const redraw = async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } };
   const draw = () => {
     const d = summary, st = d.stats;
@@ -2218,14 +2233,13 @@ async function pageDashboard() {
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
             title: dd.toLocaleDateString(undefined, { weekday: 'short' }) + ': ' + x.success + ' passed, ' + x.failed + ' failed' });
         })) }));
-    clear(emptySlot);
-    if (!d.projects.length) emptySlot.append(projectsEmpty());
     // builds and events live under System logs; the dashboard keeps what
-    // something went wrong with: outages and pushes that were turned away
+    // went wrong: outages and pushes that were turned away
     clear(cardsSlot);
     if ((d.outages || []).length) cardsSlot.append(outagesCard(d));
     if ((d.skipped || []).length) cardsSlot.append(skippedCard(d));
     cardsSlot.classList.toggle('hidden', !cardsSlot.childElementCount);
+    drawProjects();
   };
   await refreshSummary();
   if (!summary) { main.append(emptyState('alert', 'Could not load the dashboard', 'Check that the hub is running.')); return; }
@@ -2245,7 +2259,7 @@ async function pageDashboard() {
   if (location.hash.startsWith('#/welcome')) return;
   refreshNav();
   draw();
-  every(3000, redraw);
+  every(4000, redraw);
 }
 // live data changed: update the header and side panel in place
 function refreshNav() {
@@ -2320,28 +2334,6 @@ async function draftsStrip() {
   return box;
 }
 
-async function pageProjects() {
-  const main = shell('projects');
-  let filter = '';
-  const folder = { v: null };
-  const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
-  const filterInp = h('input', { class: 'inp flt', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
-  const layoutSlot = h('span', { class: 'vw-seg' });
-  main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  h('div', { class: 'filters' }, filterInp, sortSelect(() => draw(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
-    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
-  draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
-  const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
-  // the Rows / Board switch beside Customize, redrawn when the dialog changes it
-  function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
-  drawLayout();
-  secBusy = false; secRedraw = draw;
-  onCleanup(() => { secRedraw = null; secBusy = false; });
-  await refreshSummary(); draw();
-  every(5000, async () => { await refreshSummary(); draw(); });
-}
-
 // =====================================================================
 //  project page
 // =====================================================================
@@ -2372,7 +2364,7 @@ function commitUrl(repo, sha) {
 const stageDur = (s) => isZero(s.end) ? Date.now() - new Date(s.start).getTime() : new Date(s.end).getTime() - new Date(s.start).getTime();
 
 async function pageProject(id, tab) {
-  const main = shell('projects');
+  const main = shell('dashboard');
   let p, builds, allBuilds;
   try { [p, allBuilds] = await Promise.all([api('GET', '/api/projects/' + id), api('GET', '/api/builds?project=' + id + '&limit=200')]); }
   catch (e) { main.append(emptyState('alert', 'Project not found', e.message)); return; }
@@ -2406,7 +2398,7 @@ async function pageProject(id, tab) {
       h('button', { class: 'btn danger', type: 'button', onclick: () => deployFlow(p, 'down') }, icon('stop'), 'Down'));
   }
   if (canP(p.id, 'admin')) actions.push(h('a', { class: 'btn', href: '#/projects/' + p.id + '/edit' }, icon('edit'), 'Configure'));
-  main.append(pageHeader([{ label: 'projects', href: '#/projects' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), [projIcon(p, 'ph-logo'), p.name], {
+  main.append(pageHeader([{ label: 'dashboard', href: '#/' }, p.folder ? { label: p.folder } : null, { label: p.name }].filter(Boolean), [projIcon(p, 'ph-logo'), p.name], {
     badge: [sv ? h('span', { class: 'tag' }, sv.name) : null, p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : null,
       p.requireApproval ? h('span', { class: 'badge warn', title: 'Deploys and rollbacks wait for an admin of this project to approve them' }, icon('shield'), 'approval required') : null],
     meta: h('div', {}, h('div', { class: 'meta' },
@@ -2712,13 +2704,41 @@ function webhookPanel(p) {
 // System logs: builds, sync runs, offline events and the audit trail in one
 // timeline. Source and status chips narrow it, rows group by day or source,
 // and it updates live. A build row opens its console.
-const LOG_SRC = { build: ['Builds', 'terminal'], sync: ['Syncs', 'refresh'], offline: ['Offline', 'alerts'], audit: ['Audit', 'list'] };
+const LOG_SRC = { build: ['Builds', 'terminal', 'Build'], sync: ['Syncs', 'refresh', 'Sync'], offline: ['Offline', 'alerts', 'Offline'], audit: ['Audit', 'list', 'Audit'] };
 const LOG_GROUPS = [['day', 'Day', 'clock'], ['source', 'Source', 'layers'], ['none', 'None', 'list']];
 let logsGroup = (() => { try { const v = localStorage.getItem('dockup-logs-group'); return LOG_GROUPS.some((g) => g[0] === v) ? v : 'day'; } catch (e) { return 'day'; } })();
 const logsClosed = new Set(), logsOpenAll = new Set();
 // audit actions that another row already shows: the build, the sync run or the outage
 const LOG_DUP = /^(build\.(deploy|restart|pull|stop|down|rollback|poll|auto-rollback)|sync\.run|server\.(offline|online)|service\.(down|up))$/;
-const auditTone = (a) => /failed|denied|delete|revoke|rotate/.test(a) ? 'bad' : /login|setup/.test(a) ? 'run' : /build/.test(a) ? 'ok' : 'mute';
+// audit lines that are a problem, not just a change
+const AUDIT_BAD = /^(login\.(failed|denied)|user\.link\.denied)$/;
+// audit actions in plain words
+const AUDIT_TEXT = {
+  login: 'Signed in', 'login.failed': 'Sign-in failed', 'login.denied': 'Sign-in refused', setup: 'Created the first admin', 'session.revoke': 'Signed out a session',
+  'user.create': 'Added a user', 'user.update': 'Changed a user', 'user.delete': 'Removed a user', 'user.password': 'Changed a password', 'user.link': 'Linked a sign-in account',
+  'user.link.denied': 'Sign-in account refused', 'user.passkey.add': 'Added a passkey', 'user.passkey.remove': 'Removed a passkey', 'user.totp.on': 'Turned on the authenticator app',
+  'user.totp.off': 'Turned off the authenticator app', 'user.totp.recovery': 'Used a recovery code', 'user.security.reset': 'Reset two-step sign-in',
+  'token.create': 'Created an API token', 'token.delete': 'Revoked an API token',
+  'build.deploy': 'Started a deploy', 'build.restart': 'Restarted', 'build.pull': 'Pulled images', 'build.stop': 'Stopped', 'build.down': 'Took the stack down', 'build.rollback': 'Rolled back',
+  'build.poll': 'Polled git', 'build.cancel': 'Cancelled a build', 'build.approve': 'Approved a deploy', 'build.reject': 'Rejected a deploy', 'build.approval.request': 'Asked for approval',
+  'build.approval.expire': 'Approval expired', 'build.auto-rollback': 'Rolled back automatically',
+  'project.save': 'Saved project settings', 'project.delete': 'Deleted a project', 'project.adopt': 'Adopted a running stack', 'project.import': 'Created a project from a file',
+  'project.logo': 'Changed a project icon', 'project.logo.remove': 'Removed a project icon', 'project.section': 'Moved a project to a section', 'project.env.read': 'Viewed project secrets',
+  'project.alert.test': 'Sent a test alert', 'section.create': 'Added a section', 'section.rename': 'Renamed a section', 'section.delete': 'Deleted a section',
+  'section.order': 'Reordered the sections', 'section.auto': 'Changed a section rule', 'draft.discard': 'Discarded a draft',
+  'preview.deploy': 'Deployed a PR preview', 'preview.remove': 'Removed a PR preview', 'preview.settings': 'Changed preview settings', 'preview.env.read': 'Viewed preview secrets',
+  'server.create': 'Added a server', 'server.delete': 'Removed a server', 'server.rotate': 'Rotated a server token', 'server.update': 'Updated an agent', 'server.slots': 'Changed build slots',
+  'server.watch': 'Changed offline alerts', 'server.files': 'Saved server files', 'server.files.save': 'Saved server files', 'server.files.restore': 'Wrote saved server files',
+  'server.moved': 'Server moved to a new machine', 'server.redeploy': 'Redeployed every project on a server', 'server.offline': 'Server went offline', 'server.online': 'Server came back',
+  'service.down': 'Service went down', 'service.up': 'Service came back',
+  'credential.create': 'Added a credential', 'credential.update': 'Changed a credential', 'credential.delete': 'Deleted a credential', 'credential.test': 'Sent a test message',
+  'credential.check': 'Checked a credential', 'credential.probe': 'Checked a credential',
+  'github.connect': 'Connected the GitHub App', 'github.disconnect': 'Disconnected the GitHub App', 'github.hook': 'GitHub webhook', 'github.manifest': 'Created the GitHub App',
+  'settings.update': 'Changed system settings', 'settings.backup': 'Made a backup', 'settings.restore': 'Restored a backup', 'settings.move.start': 'Started moving the hub',
+  'settings.move.agents': 'Sent the agents to the new hub', 'settings.move.cancel': 'Cancelled the move', 'settings.move.finish': 'Finished the move',
+  'sync.run': 'Ran a sync', 'sync.cancel': 'Cancelled a sync run', 'sync.delete': 'Deleted a sync', 'sync.alert.test': 'Sent a test sync alert',
+};
+const auditText = (a) => AUDIT_TEXT[a] || (a.charAt(0).toUpperCase() + a.slice(1)).replace(/[._-]+/g, ' ');
 async function pageLogs() {
   const main = shell('logs');
   const qs = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -2727,28 +2747,28 @@ async function pageLogs() {
   if (!LOG_SRC[src] || (src === 'audit' && !admin) || (src === 'sync' && !syncsOn)) src = '';
   if (!['running', 'awaiting', 'failed'].includes(status)) status = '';
   const slot = h('div', { class: 'bg-wrap lg-wrap' }, skeleton('rows'));
-  const srcChips = h('div', { class: 'pc-chips' }), stChips = h('div', { class: 'pc-chips lg-st' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  const chips = h('div', { class: 'lg-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
   let qTimer = null;
   const search = h('input', { class: 'inp flt', style: { width: '300px' }, placeholder: 'Search project, sync, server, person, commit…',
     oninput: () => { q = search.value.trim().toLowerCase(); draw(); clearTimeout(qTimer); if (admin) qTimer = setTimeout(load, 300); } });
   const exp = admin ? h('a', { class: 'btn', href: '/api/audit?format=csv', title: 'The audit trail as a spreadsheet' }, icon('download'), 'Export audit CSV') : null;
-  main.append(pageHeader([{ label: 'logs' }], 'System logs', { sub: 'Builds, syncs, offline events' + (admin ? ' and the audit trail' : '') + ' in one place. Updates live.', actions: exp ? [exp] : null }),
+  main.append(pageHeader([], 'System logs', { sub: 'Builds, syncs, offline events' + (admin ? ' and the audit trail' : '') + ' in one place. Updates live.', actions: exp ? [exp] : null }),
     h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
-    srcChips, stChips, slot);
+    chips, slot);
   // keep the address (and the side panel's Running / Failed items) in step
   const setUrl = () => {
     const p = new URLSearchParams(); if (src) p.set('src', src); if (status) p.set('status', status);
     history.replaceState(null, '', '#/logs' + (p.toString() ? '?' + p : '')); lastHash = location.hash; refreshNav();
   };
-  let builds = [], audit = [], syncs = [], runs = {}, sig = '';
-  const syncSig = {};
+  let builds = [], audit = [], syncs = [], sig = '';
+  const runs = {}, syncSig = {};
   async function load() {
-    const jobs = [api('GET', '/api/builds?limit=300'), refreshSummary(),
-      admin ? api('GET', '/api/audit?q=' + encodeURIComponent(q)) : Promise.resolve(null),
-      syncsOn ? api('GET', '/api/syncs').catch(() => []) : Promise.resolve([])];
     try {
-      const [b, , a, s] = await Promise.all(jobs);
-      builds = b; if (a) audit = a; syncs = s || [];
+      const [b, , a, s] = await Promise.all([api('GET', '/api/builds?limit=300'), refreshSummary(),
+        admin ? api('GET', '/api/audit?q=' + encodeURIComponent(q)) : Promise.resolve(null),
+        syncsOn ? api('GET', '/api/syncs') : Promise.resolve([])]);
+      // an empty list can come back as null
+      builds = b || []; if (admin) audit = a || []; syncs = s || [];
       if (exp) exp.href = '/api/audit?format=csv&q=' + encodeURIComponent(q);
       // a sync's runs are read again only when its latest run changed
       await Promise.all(syncs.map(async (x) => {
@@ -2761,26 +2781,29 @@ async function pageLogs() {
     } catch (e) { fail(e); }
   }
   const T = (t) => new Date(t).getTime();
+  const sep = (parts) => parts.filter(Boolean).flatMap((x, i) => i ? [h('span', { class: 'lg-sep' }, '·'), x] : [x]);
   function rowsAll() {
     const out = [];
     for (const b of builds) {
       const d = buildDur(b);
       out.push({ src: 'build', t: T(b.queued), st: b.status, href: '#/builds/' + b.id,
         subj: [logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, h('b', {}, b.project || '?'), h('span', { class: 'm ' + stc(b.status) }, ' #' + b.number)],
-        what: [h('span', { class: 'm' }, b.action), b.preview ? [' ', prTag(b)] : null, b.branch ? [' ', branchTag(b)] : null, b.tag ? [' ', tagTag(b)] : null, b.commit ? h('span', { class: 'm faint' }, ' ' + short(b.commit)) : null,
-          b.status === 'failed' && b.reason ? h('div', { class: 'lg-why badc', title: b.reason }, b.reason) : null],
-        who: (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' · ' + b.by : ''), where: b.server || '', dur: d === null ? '' : dur(d),
+        what: [b.action === 'deploy' ? 'Deploy' : b.action.charAt(0).toUpperCase() + b.action.slice(1), b.commit ? h('span', { class: 'm faint' }, ' ' + short(b.commit)) : null,
+          b.preview ? [' ', prTag(b)] : null, b.branch ? [' ', branchTag(b)] : null, b.tag ? [' ', tagTag(b)] : null],
+        meta: sep([(TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : ''), b.server ? 'on ' + b.server : '', d === null ? '' : dur(d)]),
+        why: b.status === 'failed' ? b.reason : '', badge: b.status === 'success' ? null : badge(b.status),
         act: isLive(b) && b.status !== 'awaiting' && canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async (e) => {
-          e.stopPropagation(); try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); load(); } catch (x) { fail(x); } } }, 'Cancel') : null,
+          e.preventDefault(); e.stopPropagation(); try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); load(); } catch (x) { fail(x); } } }, 'Cancel') : null,
         text: [b.project, '#' + b.number, b.action, b.commit, b.by, b.server, b.trigger, b.branch, b.reason].join(' ') });
     }
     for (const x of syncs) for (const r of runs[x.id] || []) {
       const d = runDur(r);
       out.push({ src: 'sync', t: T(r.queued), st: r.status, href: '#/sync/' + x.id,
         subj: [h('b', {}, x.name), h('span', { class: 'm ' + stc(r.status) }, ' #' + r.number)],
-        what: [h('span', { class: 'm' }, x.kind === 'git' ? 'sync' : 'archive'), r.commit ? h('span', { class: 'm faint' }, ' ' + short(r.commit)) : null, h('div', { class: 'lg-why' }, runResult(x, r))],
-        who: (SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' · ' + r.by : ''), where: 'hub', dur: d === null ? '' : dur(d),
-        act: h('button', { class: 'btn xs', type: 'button', onclick: (e) => { e.stopPropagation(); syncLogModal(x, r); } }, icon('terminal'), 'Log'),
+        what: [runResult(x, r), r.commit ? h('span', { class: 'm faint' }, ' ' + short(r.commit)) : null],
+        meta: sep([(SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' by ' + r.by : ''), d === null ? '' : dur(d)]),
+        why: '', badge: r.status === 'success' ? null : badge(r.status),
+        act: h('button', { class: 'btn xs ghost', type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); syncLogModal(x, r); } }, icon('terminal'), 'Log'),
         text: [x.name, '#' + r.number, r.commit, r.by, r.trigger, r.reason, r.result].join(' ') });
     }
     for (const o of (summary && summary.outages) || []) {
@@ -2788,17 +2811,17 @@ async function pageLogs() {
       const name = o.kind === 'server' ? o.server : (o.project || '?') + ' / ' + o.service;
       const lasted = dur((down ? Date.now() : T(o.until)) - T(o.since));
       out.push({ src: 'offline', t: T(o.since), st: down ? 'down' : 'back', href: o.kind === 'server' ? '#/servers' : '#/projects/' + o.projectId,
-        subj: [h('b', {}, name)],
-        what: [h('span', { class: 'm' }, o.kind === 'server' ? 'server offline' : 'service down'), h('div', { class: 'lg-why' + (down ? ' badc' : ''), title: o.reason }, o.reason)],
-        who: down ? (o.sent ? 'alert sent' : 'no alert sent') : (o.ended || 'back') + ' ' + ago(o.until), where: o.server || '', dur: lasted,
+        subj: [h('b', {}, name)], what: [o.kind === 'server' ? 'Server went offline' : 'Service went down'],
+        meta: sep([down ? 'down for ' + lasted : 'back after ' + lasted, down ? (o.sent ? 'alert sent' : 'no alert sent') : '']),
+        why: o.reason, badge: h('span', { class: 'badge ' + (down ? 'bad' : 'mute') }, down ? 'down now' : 'back'),
         text: [name, o.reason, o.server, o.service, o.project].join(' ') });
     }
     if (admin) for (const a of audit) {
-      out.push({ src: 'audit', t: T(a.time), st: auditTone(a.action) === 'bad' ? 'bad' : 'info', dup: LOG_DUP.test(a.action),
-        subj: [h('span', { class: 'm', title: a.target || '' }, a.target || '–')],
-        what: [h('span', { class: 'badge ' + auditTone(a.action) }, a.action.replace(/\./g, '_'))],
-        who: a.user || 'system', where: a.ip || '', whereTitle: 'IP address', dur: '',
-        text: [a.user, a.action, a.target, a.ip].join(' ') });
+      const bad = AUDIT_BAD.test(a.action);
+      out.push({ src: 'audit', t: T(a.time), st: bad ? 'bad' : 'info', dup: LOG_DUP.test(a.action),
+        subj: [h('b', { class: bad ? 'badc' : '' }, auditText(a.action))], what: a.target ? [h('span', { class: 'm', title: a.target }, a.target)] : [],
+        meta: sep([a.user || 'system', a.ip ? h('span', { class: 'm', title: 'IP address' }, a.ip) : '']), tip: a.action, badge: null,
+        text: [a.user, a.action, auditText(a.action), a.target, a.ip].join(' ') });
     }
     return out.sort((a, b) => b.t - a.t);
   }
@@ -2807,8 +2830,6 @@ async function pageLogs() {
     awaiting: (r) => r.st === 'awaiting',
     failed: (r) => r.st === 'failed' || r.st === 'down' || r.st === 'bad',
   };
-  const stBadge = (r) => r.src === 'offline' ? h('span', { class: 'badge ' + (r.st === 'down' ? 'bad' : 'mute') }, r.st === 'down' ? 'down now' : 'back')
-    : r.src === 'audit' ? null : badge(r.st);
   const stDot = (r) => r.src === 'build' || r.src === 'sync' ? dot(r.st) : h('span', { class: 'dot ' + ({ down: 'bad pulse', back: 'ok', bad: 'bad' }[r.st] || 'mute') });
   const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const dayLabel = (k) => {
@@ -2817,19 +2838,26 @@ async function pageLogs() {
     const [y, m, d] = k.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
   };
-  const table = (list) => {
-    const showSrc = logsGroup !== 'source' && !src;
-    return h('table', { class: 'bl-table lg-table' },
-      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, logsGroup === 'day' ? 'Time' : 'When'), showSrc ? h('th', {}, 'Source') : null, h('th', {}, 'Subject'),
-        h('th', {}, 'What'), h('th', {}, 'Status'), h('th', {}, 'By / trigger'), h('th', {}, 'Where'), h('th', {}, 'Duration'), h('th', { class: 'num' }, ''))),
-      h('tbody', {}, list.map((r) => h('tr', { class: r.href ? 'bg-row' : '', onclick: r.href ? (e) => { if (!e.target.closest('a, button')) go(r.href); } : null },
-        h('td', { class: 'c bl-dot' }, stDot(r)),
-        h('td', { class: 'm mute nowrap bl-time', title: fmtDate(new Date(r.t).toISOString()) }, logsGroup === 'day' ? new Date(r.t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(new Date(r.t).toISOString())),
-        showSrc ? h('td', { class: 'bl-srv' }, h('span', { class: 'lg-src' }, icon(LOG_SRC[r.src][1]), LOG_SRC[r.src][0].replace(/s$/, ''))) : null,
-        h('td', { class: 'bl-proj' }, r.href ? h('a', { class: 'cell-title with-logo', href: r.href }, r.subj) : h('span', { class: 'cell-title' }, r.subj)),
-        h('td', { class: 'bl-act' }, r.what), h('td', { class: 'bl-st' }, stBadge(r)),
-        h('td', { class: 'bl-trig' }, r.who), h('td', { class: 'm mute bl-commit', title: r.whereTitle || '' }, r.where ? (r.whereTitle ? r.where : h('span', { class: 'tag' }, r.where)) : ''),
-        h('td', { class: 'm bl-dur nowrap' }, r.dur || '–'), h('td', { class: 'num lg-act' }, r.act || null)))));
+  // one compact row per entry: time, source, what happened, then the details
+  // that this source has; nothing is shown for what it does not have
+  const list = (rows) => h('div', { class: 'lg-list' }, rows.map((r) => {
+    const iso = new Date(r.t).toISOString();
+    const el = h(r.href ? 'a' : 'div', { class: 'lg-row lg-' + r.src, href: r.href || null, title: r.tip || null },
+      h('span', { class: 'lg-dot' }, stDot(r)),
+      h('span', { class: 'lg-time m', title: fmtDate(iso) }, logsGroup === 'day' ? new Date(r.t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(iso)),
+      h('span', { class: 'lg-src', title: LOG_SRC[r.src][2] }, icon(LOG_SRC[r.src][1])),
+      h('span', { class: 'lg-main' },
+        h('span', { class: 'lg-line' }, h('span', { class: 'lg-subj' }, r.subj), r.what.length ? h('span', { class: 'lg-what' }, r.what) : null),
+        h('span', { class: 'lg-meta' }, r.meta, r.why ? [h('span', { class: 'lg-sep' }, '·'), h('span', { class: 'lg-why' + (ST.failed(r) ? ' badc' : ''), title: r.why }, r.why)] : null)),
+      h('span', { class: 'lg-end' }, r.badge, r.act || null));
+    return el;
+  }));
+  // a group says what is wrong in it, in words that fit each source
+  const troubles = (g) => {
+    const failed = g.filter((r) => (r.src === 'build' || r.src === 'sync') && r.st === 'failed').length;
+    const down = g.filter((r) => r.st === 'down').length, signin = g.filter((r) => r.st === 'bad').length;
+    return [failed ? h('span', { class: 'badge bad' }, failed + ' failed') : null, down ? h('span', { class: 'badge bad' }, down + ' down') : null,
+      signin ? h('span', { class: 'badge warn' }, signin + ' refused sign-in' + (signin > 1 ? 's' : '')) : null];
   };
   function draw() {
     const all = rowsAll();
@@ -2838,15 +2866,16 @@ async function pageLogs() {
     const base = all.filter((r) => match(r) && (src ? r.src === src : !r.dup));
     const pool = base.filter((r) => !status || ST[status](r));
     const srcs = ['build', 'sync', 'offline', 'audit'].filter((k) => (k !== 'audit' || admin) && (k !== 'sync' || syncsOn));
-    clear(srcChips).append([''].concat(srcs).map((k) => h('button', { type: 'button', class: 'pc-chip' + (src === k ? ' on' : ''), onclick: () => { src = k; setUrl(); draw(); } },
-      k ? icon(LOG_SRC[k][1]) : null, k ? LOG_SRC[k][0] : 'All', h('span', {}, all.filter((r) => match(r) && (k ? r.src === k : !r.dup) && (!status || ST[status](r))).length))));
-    clear(stChips).append([['', 'Any status'], ['running', 'Running'], ['awaiting', 'Awaiting approval'], ['failed', 'Failed or down']].filter(([v]) => v !== 'awaiting' || status === v || base.some(ST.awaiting)).map(([v, l]) =>
-      h('button', { type: 'button', class: 'pc-chip' + (status === v ? ' on' : ''), onclick: () => { status = v; setUrl(); draw(); } },
-        v ? h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', awaiting: 'warn' }[v]) }) : null, l, h('span', {}, v ? base.filter(ST[v]).length : base.length))));
+    const chip = (on, label, n, lead, run) => h('button', { type: 'button', class: 'pc-chip' + (on ? ' on' : ''), onclick: run }, lead || null, label, h('span', {}, n));
+    clear(chips).append(h('div', { class: 'pc-chips' }, [''].concat(srcs).map((k) => chip(src === k, k ? LOG_SRC[k][0] : 'All',
+      all.filter((r) => match(r) && (k ? r.src === k : !r.dup) && (!status || ST[status](r))).length, k ? icon(LOG_SRC[k][1]) : null, () => { src = k; setUrl(); draw(); }))),
+    h('span', { class: 'lg-div', 'aria-hidden': 'true' }),
+    h('div', { class: 'pc-chips' }, [['running', 'Running'], ['awaiting', 'Awaiting approval'], ['failed', 'Failed or down']].filter(([v]) => v !== 'awaiting' || status === v || base.some(ST.awaiting)).map(([v, l]) =>
+      chip(status === v, l, base.filter(ST[v]).length, h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', awaiting: 'warn' }[v]) }), () => { status = status === v ? '' : v; setUrl(); draw(); }))));
     clear(groupSeg).append(LOG_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: logsGroup === k ? 'on' : '',
       onclick: () => { logsGroup = k; try { localStorage.setItem('dockup-logs-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
     if (!pool.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('terminal', 'Nothing here', status || src || q ? 'Nothing matches the filters.' : 'Builds, syncs and events show up here as they happen.'))); return; }
-    if (logsGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(pool.slice(0, 300)))); return; }
+    if (logsGroup === 'none') { clear(slot).append(h('div', { class: 'card lg-card' }, list(pool.slice(0, 300)))); return; }
     const keyOf = (r) => logsGroup === 'day' ? dayKey(r.t) : r.src;
     const groups = new Map();
     for (const r of pool) { const k = keyOf(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
@@ -2854,9 +2883,9 @@ async function pageLogs() {
     if (logsGroup === 'day') keys.sort().reverse(); else keys.sort((a, b) => srcs.indexOf(a) - srcs.indexOf(b));
     clear(slot).append(keys.map((k) => {
       const g = groups.get(k), id = logsGroup + ':' + k;
-      const live = g.filter(ST.running).length, bad = g.filter(ST.failed).length;
+      const live = g.filter(ST.running).length;
       const closed = logsClosed.has(id);
-      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (g[0] && ST.failed(g[0]) ? ' has-bad' : '') });
+      const card = h('div', { class: 'card bg-card lg-card' + (closed ? ' closed' : '') });
       const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
         const now = !card.classList.contains('closed');
         card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
@@ -2865,13 +2894,13 @@ async function pageLogs() {
         icon('down', 'bg-chev'),
         h('span', { class: 'bg-title' }, logsGroup === 'source' ? icon(LOG_SRC[k][1]) : null, h('b', {}, logsGroup === 'day' ? dayLabel(k) : LOG_SRC[k][0]),
           h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' entry' : ' entries'))),
-        h('span', { class: 'bg-stats' }, live ? h('span', { class: 'badge run' }, live + ' running') : null, bad ? h('span', { class: 'badge bad' }, bad + ' failed or down') : null,
-          logsGroup === 'day' && !src ? srcs.map((s) => { const n = g.filter((r) => r.src === s).length; return n ? h('span', { class: 'm faint' }, n + ' ' + LOG_SRC[s][0].toLowerCase()) : null; }) : null));
-      // long groups show their latest 12 until you ask for the rest
-      const allOpen = logsOpenAll.has(id), cut = !allOpen && g.length > 12;
-      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 12) : g),
-        g.length > 12 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (allOpen) logsOpenAll.delete(id); else logsOpenAll.add(id); draw(); } },
-          allOpen ? 'Show the latest 12' : 'Show all ' + g.length, icon(allOpen ? 'down' : 'right')) : null)));
+        h('span', { class: 'bg-stats' }, live ? h('span', { class: 'badge run' }, live + ' running') : null, troubles(g),
+          logsGroup === 'day' && !src ? srcs.map((s) => { const n = g.filter((r) => r.src === s).length; return n ? h('span', { class: 'lg-count' }, icon(LOG_SRC[s][1]), n) : null; }) : null));
+      // long groups show their latest 15 until you ask for the rest
+      const allOpen = logsOpenAll.has(id), cut = !allOpen && g.length > 15;
+      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, list(cut ? g.slice(0, 15) : g),
+        g.length > 15 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (allOpen) logsOpenAll.delete(id); else logsOpenAll.add(id); draw(); } },
+          allOpen ? 'Show the latest 15' : 'Show all ' + g.length, icon(allOpen ? 'down' : 'right')) : null)));
       return card;
     }));
   }
@@ -3025,7 +3054,7 @@ async function pageBuild(id) {
     const el = h('span', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b)));
     clearInterval(elapsedTimer);
     if (b.status === 'running') { elapsedTimer = setInterval(() => { el.textContent = dur(buildDur(b)); }, 1000); onCleanup(() => clearInterval(elapsedTimer)); }
-    clear(head).append(pageHeader([{ label: 'projects', href: '#/projects' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
+    clear(head).append(pageHeader([{ label: 'dashboard', href: '#/' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
       '#' + b.number + ' ' + (b.action === 'deploy' ? '' : b.action), {
         badge: [badge(b.status), prTag(b), branchTag(b), tagTag(b)],
         meta: h('div', { class: 'meta' },
@@ -3699,7 +3728,7 @@ function templateDialog(ctx) {
 }
 
 async function pageEdit(id) {
-  const main = shell('projects');
+  const main = shell('dashboard');
   if (id ? !canP(id, 'admin') : !can('admin')) { main.append(emptyState('lock', 'Admins only', id ? 'Only admins of this project can change it, because hooks and compose files run with full privileges.' : 'Only hub admins can add projects.')); return; }
   const isNew = !id;
   let p = null, servers = [], creds = [], gh = null;
@@ -3772,7 +3801,7 @@ async function pageEdit(id) {
       let done = false;
       const end = (v) => { done = true; resolve(v); return true; };
       modal({ title: 'Keep this project as a draft?', tone: 'info', focus: 'primary',
-        body: h('div', { class: 'sub', style: { marginTop: 0 } }, 'It stays under Drafts on the Projects page, so you can finish it later. It will not deploy until you create it.'),
+        body: h('div', { class: 'sub', style: { marginTop: 0 } }, 'It stays under Drafts on the Dashboard, so you can finish it later. It will not deploy until you create it.'),
         onclose: () => { if (!done) resolve(false); },
         actions: [
           { label: 'Discard', kind: 'danger', run: async () => { draftStop = true; clearTimeout(draftTimer); await draftChain;
@@ -4281,7 +4310,7 @@ async function pageEdit(id) {
     h('div', { class: 'flex between wrap' }, h('div', {}, h('b', {}, 'Delete project'), h('div', { class: 'hint' }, 'Removes the project and its build history. Running containers are not touched.')),
       h('button', { type: 'button', class: 'btn danger', onclick: async () => {
         if (!(await confirmDialog('Delete ' + p.name + '?', 'This deletes the project, its webhook and all build logs. Containers keep running; use “Down” first to remove them.', { danger: true, ok: 'Delete project', typeToConfirm: p.name }))) return;
-        try { await api('DELETE', '/api/projects/' + p.id); toast('Project deleted'); dirty = false; leaveGuard = null; go('#/projects'); } catch (e) { fail(e); }
+        try { await api('DELETE', '/api/projects/' + p.id); toast('Project deleted'); dirty = false; leaveGuard = null; go('#/'); } catch (e) { fail(e); }
       } }, icon('trash'), 'Delete project'))) : null;
 
   const srvName = () => (servers.find((x) => x.id === f.serverId) || {}).name || 'no server';
@@ -4440,7 +4469,7 @@ async function pageEdit(id) {
   const savebar = h('div', { class: 'savebar' + (isNew ? '' : ' hidden') }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? (draftId ? 'Draft project' : 'New project') : 'Unsaved changes', isNew ? draftNote : null),
     h('div', { class: 'flex' }, h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
       if (isNew && hasDetails() && !(await askLeaveNew())) return;
-      dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/projects'); } }, 'Cancel'),
+      dirty = false; leaveGuard = null; go(p ? '#/projects/' + p.id : '#/'); } }, 'Cancel'),
       h('button', { type: 'button', class: 'btn', onclick: () => runCheck() }, icon('shield'), 'Check'), saveBtn));
   const save = async () => {
     const miss = firstMissing();
@@ -4465,7 +4494,7 @@ async function pageEdit(id) {
   const openTemplate = () => templateDialog({ project: p, key: tplKey, form: () => JSON.parse(JSON.stringify(f)),
     env: () => envRows !== null ? envText(envRows) : null,
     apply: () => { dirty = false; leaveGuard = null; route(); } });
-  const hdr = pageHeader([{ label: 'projects', href: '#/projects' }, p ? { label: p.name, href: '#/projects/' + p.id } : null, { label: isNew ? 'new' : 'configure' }].filter(Boolean),
+  const hdr = pageHeader([{ label: 'dashboard', href: '#/' }, p ? { label: p.name, href: '#/projects/' + p.id } : null, { label: isNew ? 'new' : 'configure' }].filter(Boolean),
     isNew ? 'New compose project' : 'Configure ' + p.name, { sub: isNew ? 'Pre-check, then one step at a time, then a post-check before it is created.' : 'Pick a section on the left. Each one shows what it holds, so you can see the whole setup at a glance.',
       actions: [h('button', { type: 'button', class: 'btn', onclick: openTemplate, title: 'Download the settings as a file, or fill them in from a file or from .dockup/dockup.yml' }, icon('file'), 'Template'),
         p ? h('a', { class: 'btn ghost', href: '#/projects/' + p.id }, icon('left'), 'Back to project') : h('a', { class: 'btn ghost', href: '#/guide/source' }, icon('book'), 'Guide')] });
@@ -6992,8 +7021,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'What needs you: deploys waiting for approval, headline cards, servers or services that went offline and skipped pushes.'],
-      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, **New compose project** and **From a file**.'],
+      ['**Dashboard**', 'The home page. On top, what needs you: deploys waiting for approval, headline cards, servers or services that went offline and skipped pushes. Below, every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. The side menu lists projects by name, with **New project**.'],
       ['**System logs**', 'One live timeline of builds, sync runs, offline events and, for admins, the audit trail. Filter by source and by Running, Awaiting approval or Failed; group by **day or source**; a build opens its console.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
       ['**Sync**', 'Keep a branch in step with another repository, or send it as a zip to S3 or Google Drive.'],
@@ -7012,7 +7040,7 @@ const GUIDE = [
     ]),
     dP('A project that deploys a Dockerfile also gets a **Compose** tab with the compose file Dockup writes for it. Admins can give each project its own logo under **Configure → General → Project icon**.'),
     dH('On your phone'),
-    dP('The panel works on phone screens. Tabs at the bottom open Home (it reads **Approve** with a count when deploys wait), Projects, Logs and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
+    dP('The panel works on phone screens. Tabs at the bottom open Home (it reads **Approve** with a count when deploys wait, and lists your projects), Logs and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
     dH('Reading the stage view'),
     ANIM.stages(),
   ] },
@@ -7037,7 +7065,7 @@ const GUIDE = [
     ]),
     dNote('', 'When Dockup itself runs in a container, any folder it must use on the host (compose folders, checkout folders) has to be mounted **at the same path inside and outside** the container, for example `- /opt/stacks:/opt/stacks`. Compose hands absolute paths to the host\'s Docker daemon.'),
   ] },
-  { id: 'source', n: 3, title: 'Connect the source', icon: 'folder', lead: 'Projects → New compose project → General and Source & Compose.', body: () => [
+  { id: 'source', n: 3, title: 'Connect the source', icon: 'folder', lead: 'Dashboard → New compose project → General and Source & Compose.', body: () => [
     dTable(['Choose', 'When', 'Dockup will'], [
       ['**Git repository**', 'The stack lives in git (recommended).', 'Clone it, check out the branch on every deploy and record the commit, so you can roll back.'],
       ['**Compose path on server**', 'The stack is a folder you manage on the server.', 'Run compose in that folder as it is. No commits, so no rollback.'],
@@ -7060,7 +7088,7 @@ const GUIDE = [
     dTable(['You have', 'Do this'], [
       ['**A stack already running on the server**', 'Servers → **Running stacks** (or **Find running stacks** in Source & Compose), then **Adopt**. Dockup makes a project with the same compose files and project name; nothing is redeployed.'],
       ['**Only a Dockerfile, no compose file**', 'Source & Compose → How it deploys → **Dockerfile only**. Dockup writes a small compose file at each deploy, outside your repository; the pre-deploy check offers this when it finds a Dockerfile.'],
-      ['**Settings in a file**', 'Projects → **From a file**, or **Configure → Template** on a project: download a fill-in-the-blanks file, upload it filled in, or **Load from git** to read `.dockup/dockup.yml`. Every change is listed before you save; secrets are never in the file.'],
+      ['**Settings in a file**', 'Dashboard → **From a file**, or **Configure → Template** on a project: download a fill-in-the-blanks file, upload it filled in, or **Load from git** to read `.dockup/dockup.yml`. Every change is listed before you save; secrets are never in the file.'],
     ]),
     dNote('info', 'Tick **.dockup/dockup.yml in the source** under Source & Compose and each deploy reads the compose file, profiles, health check, hooks and trigger rules from the repository, like a Jenkinsfile. A mistake in the file fails the deploy with its line number.'),
   ] },
@@ -7333,7 +7361,7 @@ async function route() {
   try {
     const [a, b, c] = parts;
     if (!a) await pageDashboard();
-    else if (a === 'projects' && !b) await pageProjects();
+    else if (a === 'projects' && !b) { history.replaceState(null, '', '#/'); lastHash = location.hash; await pageDashboard(); } // the old Projects page
     else if (a === 'projects' && b === 'new') await pageEdit(null);
     else if (a === 'projects' && c === 'edit') await pageEdit(b);
     else if (a === 'projects') await pageProject(b, c);
