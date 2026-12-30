@@ -35,7 +35,7 @@ one that is already waiting, and that one deploys the head of the branch when it
 
 ## Where you see it
 
-- **Dashboard and Activity**: a *Waiting for approval* card with **Approve** and **Reject** on each request.
+- **Dashboard**: a *Waiting for approval* card with **Approve** and **Reject** on each request.
 - **Top bar**: the build status shows how many deploys are waiting, for example `1 to approve`.
 - **Project page**: an *approval required* badge, and a banner for each waiting build.
 - **Build page**: the request, when it expires, and Approve and Reject. After a decision it shows who approved it,

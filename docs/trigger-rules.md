@@ -20,7 +20,7 @@ Patterns work like `.gitignore`: `*.md` matches at any depth, `docs/**` (or
 repository root.
 
 - A push that the rules turn away is not deployed. It is listed under
-  **Skipped pushes** on the Activity page and on the project's Configuration
+  **Skipped pushes** on the Dashboard and on the project's Configuration
   tab, with the reason ("no changed file counts under the path rules: docs/a.md").
 - A tag deploy checks out that tag. The build shows the tag next to its number.
 - Pushes that change `.dockup/dockup.yml` (or `dockup.yml`) always deploy, so new settings are read.

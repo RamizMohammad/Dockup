@@ -7,6 +7,6 @@
 - **Inline env**: key/values stored encrypted, passed as an extra `--env-file`.
 - **Webhook**: the project's *Webhook & API* tab shows the URL and secret. GitHub/Gitea: content type JSON, secret = shown secret (HMAC verified). GitLab: secret token. Only pushes to the project's branch trigger.
 - **API**: `curl -X POST -H "Authorization: Bearer dk_..." -H 'Content-Type: application/json' -d '{"action":"deploy"}' https://hub/api/projects/<id>/builds`
-- **On your phone**: the panel works on phone screens. Bottom tabs open Home, Projects, Builds and Activity (it reads *Approve* with a count when deploys wait for approval), and *Menu* opens the full side menu. Builds show as two-line rows, logs fill the screen, and on a waiting or running build Approve, Reject and Cancel stay at the bottom of the screen. Add it to your home screen (Share > Add to Home Screen on iPhone, or Install app in Chrome on Android) to open it like an app.
+- **On your phone**: the panel works on phone screens. Bottom tabs open Home (it reads *Approve* with a count when deploys wait for approval), Projects, Builds and Servers, and *Menu* opens the full side menu. Builds show as two-line rows, logs fill the screen, and on a waiting or running build Approve, Reject and Cancel stay at the bottom of the screen. Add it to your home screen (Share > Add to Home Screen on iPhone, or Install app in Chrome on Android) to open it like an app.
 
 [Back to the docs](README.md)

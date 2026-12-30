@@ -5,7 +5,7 @@
 | Jobs | **Projects**: a compose stack on one server, from a path **or** git repo/branch/compose-file |
 | Import existing jobs | **Adopt running stacks**: list the Compose stacks already running on a server and make one a project with the same compose files and project name, without redeploying it ([details](adopting-stacks.md)) |
 | Dockerfile builds | **Dockerfile only** mode for repositories with no compose file: Dockup writes a small compose file at deploy time, outside the repository, editable in the settings ([details](dockerfile-projects.md)) |
-| Views | Dashboard project cards sorted by name, recent deploy, failing first or server. **Sections** on the Projects page: Active, Every few months and Rarely updated to start, filled by last deploy; rename, add, reorder, collapse, drag cards between them; shown as rows or a board of columns, with card width and size you choose |
+| Views | One live **Dashboard**: approvals, headline cards, build queue, latest deployments, skipped pushes and offline servers or services. Project cards sorted by name, recent deploy, failing first or server. **Sections** on the Projects page: Active, Every few months and Rarely updated to start, filled by last deploy; rename, add, reorder, collapse, drag cards between them; shown as rows or a board of columns, with card width and size you choose |
 | Project icons | Upload a logo per project in Configure (PNG, JPEG, GIF, WebP or SVG); shown on cards, the project page, the side panel, search and builds; Dockhand when none is set |
 | Console output | Live streaming logs (SSE), downloadable, secrets masked |
 | Build history, retention | Numbered builds, per-project retention, status sparkline |
