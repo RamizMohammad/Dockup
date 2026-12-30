@@ -17,6 +17,7 @@
 - [Build slots and deploy chains](slots-and-chains.md): cap builds per server, deploy one project after another
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
 - [Load balancer and autoscale](load-balancer.md): one service as 1 to 3 copies that start and stop with CPU load
+- [Server and service offline alerts](offline-alerts.md): hear once when a server or a service goes down, and when it is back
 - [Automatic rollback and deploy timeouts](rollback-and-timeouts.md): going back to the last good deploy when the health check fails, and stopping hung builds
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
 - [Compose and env changes](config-diff.md): what changed in the compose file and env between two deploys

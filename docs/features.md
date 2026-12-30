@@ -33,6 +33,7 @@
 | Scaling | **Load balancer**: one service as 1 to 3 copies behind a small load balancer, started and stopped by CPU load ([details](load-balancer.md)) |
 | Approvals | **Production approvals** per project: every deploy and rollback waits until an admin of the project approves it; optional self-approval, requests expire, alerts go to every channel. See [Production approvals](approvals.md) |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
+| Offline alerts | One message when a server's agent stops reporting or a service of a stack stops (exits, keeps restarting, turns unhealthy), and one when it is back; grace periods, no alerts during deploys or agent updates ([details](offline-alerts.md)) |
 | Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). **Passkeys** and **authenticator apps** with recovery codes; sessions end when idle (admin 1 h, operator 30 min, viewer 15 min). Roles: admin / operator / viewer, on all projects or on chosen servers and projects ([details](authentication.md)) |
 | API | Bearer API tokens (`dk_...`) for scripts and CI |
 | Audit | Who did what, when |
