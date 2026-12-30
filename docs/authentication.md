@@ -30,7 +30,12 @@ Every account can add both from **Account & Security**.
 - **Passkeys** sign in on their own: the person picks a passkey and confirms with a fingerprint, face or device PIN.
   No password and no code. Passkeys need the hub on `https://` (or `http://localhost`) and a domain name, not an IP
   address: set `DOCKUP_URL=https://your.domain`. A passkey only works at the address it was made for, so changing
-  the domain means adding passkeys again. Removing a passkey signs out the sessions it started.
+  the domain means adding passkeys again. Removing a passkey signs out the sessions it started. The sign-in page also
+  offers passkeys in the username field's suggestions where the browser supports it.
+- **Installed app**: Dockup installed with Chrome's **Install** or Safari's **Add to Dock** only sees the passkeys
+  that browser keeps. A passkey saved in Chrome (Google Password Manager) is not offered to a Safari Dock app, and one
+  in iCloud Keychain may not be offered to Chrome unless Chrome is allowed to use iCloud Keychain. Install from the
+  browser that holds your passkey, or sign in with your password in the app once and add a passkey there.
 - **Authenticator app** (TOTP: Google Authenticator, Microsoft Authenticator, 1Password, Authy…): after a password,
   GitHub, Google or OIDC sign-in, Dockup asks for the 6-digit code. Setup shows a QR code and the key, and turns on
   only once a code from the app matches. It gives 10 one-time recovery codes. The secret is sealed with the

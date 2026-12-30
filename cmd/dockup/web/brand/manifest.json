@@ -2,6 +2,7 @@
   "name": "Dockup",
   "short_name": "Dockup",
   "description": "Self-hosted push-to-deploy for Docker Compose.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

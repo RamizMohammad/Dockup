@@ -834,7 +834,8 @@ function passkeyErr(e) {
     : (e && e.message) || 'The passkey did not work');
 }
 // Options are fetched ahead of the click: Safari only shows the passkey
-// prompt when it opens straight from the click.
+// prompt when it opens straight from the click. They are kept fresh while the
+// page stays open (an installed app can sit on the sign-in page for hours).
 const pkPre = { login: null, create: null };
 async function passkeyOpts(kind) {
   const c = pkPre[kind];
@@ -845,18 +846,74 @@ async function passkeyOpts(kind) {
 function passkeyPrefetch(kind) {
   api('POST', kind === 'login' ? '/api/login/passkey/options' : '/api/me/passkeys/options').then((o) => { pkPre[kind] = { o, at: Date.now() }; }).catch(() => {});
 }
-async function passkeySignIn() {
-  const o = await passkeyOpts('login');
-  let cred;
-  try {
-    cred = await navigator.credentials.get({ publicKey: { challenge: b64uDec(o.challenge), rpId: o.rpId, userVerification: o.userVerification, timeout: o.timeout, allowCredentials: [] } });
-  } catch (e) { throw passkeyErr(e); }
+// keepPasskeyFresh refetches the options when they are near their end, while
+// el is on the page: on a timer and when the window comes back into view.
+function keepPasskeyFresh(kind, el) {
+  passkeyPrefetch(kind);
+  const check = () => {
+    if (!el.isConnected) { clearInterval(t); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); return; }
+    if (document.visibilityState === 'hidden') return;
+    const c = pkPre[kind];
+    if (!c || Date.now() - c.at > 3 * 60000) passkeyPrefetch(kind);
+  };
+  const t = setInterval(check, 60000);
+  window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+}
+// Dockup opened as an installed app (Chrome "Install", Safari "Add to Dock",
+// Home Screen) rather than in a browser tab.
+const installedApp = () => !!((window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches)) || navigator.standalone);
+const PK_APP_HELP = 'This app only sees passkeys saved where the browser you installed it from keeps them. A passkey saved in Chrome (Google Password Manager) is not offered to an app added to the Dock from Safari, and one in iCloud Keychain may not be offered to Chrome. Sign in with your password here once and add a passkey for this app on your Account page, or install Dockup from the browser that holds your passkey.';
+// Only one passkey request can be open at a time: the username field's
+// autofill request (conditional) is cancelled before any other.
+let pkCond = null;
+function stopPasskeyAutofill() { if (pkCond) { try { pkCond.abort(); } catch (e) { /* already done */ } pkCond = null; } }
+async function passkeyFinish(cred) {
   if (!cred) throw new Error('No passkey was chosen');
   const r = cred.response;
   await api('POST', '/api/login/passkey', { id: cred.id, clientDataJSON: b64uEnc(r.clientDataJSON), authenticatorData: b64uEnc(r.authenticatorData), signature: b64uEnc(r.signature) });
 }
+async function passkeySignIn() {
+  const o = await passkeyOpts('login');
+  stopPasskeyAutofill();
+  let cred;
+  try {
+    cred = await navigator.credentials.get({ publicKey: { challenge: b64uDec(o.challenge), rpId: o.rpId, userVerification: o.userVerification, timeout: o.timeout, allowCredentials: [] } });
+  } catch (e) {
+    const x = passkeyErr(e);
+    if (e && e.name === 'NotAllowedError' && installedApp()) x.message += '. ' + PK_APP_HELP;
+    throw x;
+  }
+  await passkeyFinish(cred);
+}
+// passkeyAutofill offers this device's passkeys in the username field's
+// suggestions, where the browser supports it. done runs after a sign-in.
+async function passkeyAutofill(onDone, onErr, again) {
+  try {
+    if (!window.PublicKeyCredential || !PublicKeyCredential.isConditionalMediationAvailable || !(await PublicKeyCredential.isConditionalMediationAvailable())) return;
+  } catch (e) { return; }
+  stopPasskeyAutofill();
+  const ctl = new AbortController();
+  pkCond = ctl;
+  let cred;
+  const t0 = Date.now();
+  try {
+    const o = await api('POST', '/api/login/passkey/options');
+    if (ctl.signal.aborted) return;
+    cred = await navigator.credentials.get({ mediation: 'conditional', signal: ctl.signal,
+      publicKey: { challenge: b64uDec(o.challenge), rpId: o.rpId, userVerification: o.userVerification, timeout: o.timeout, allowCredentials: [] } });
+  } catch (e) {
+    // cancelled or not offered: the button still works. A request that ran
+    // its full time is started again so the suggestion stays while the page is open.
+    if (pkCond === ctl) pkCond = null;
+    if (!ctl.signal.aborted && again && Date.now() - t0 > 60000) again();
+    return;
+  } finally { if (pkCond === ctl) pkCond = null; }
+  try { await passkeyFinish(cred); onDone(); } catch (e) { onErr(e); }
+}
 async function passkeyCreate(name) {
   const o = await passkeyOpts('create');
+  stopPasskeyAutofill();
   const pub = Object.assign({}, o, { challenge: b64uDec(o.challenge), user: Object.assign({}, o.user, { id: b64uDec(o.user.id) }),
     excludeCredentials: (o.excludeCredentials || []).map((c) => ({ type: c.type, id: b64uDec(c.id) })) });
   let cred;
@@ -1033,7 +1090,8 @@ function authBrand() {
 }
 
 function signinForm() {
-  const login = h('input', { class: 'inp', autocomplete: 'username', required: true, autofocus: true });
+  const pkOn = !!(boot.passkeys && passkeySupported());
+  const login = h('input', { class: 'inp', autocomplete: pkOn ? 'username webauthn' : 'username', required: true, autofocus: true });
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'current-password', required: true });
   const eye = h('button', { type: 'button', class: 'pw-eye', title: 'Show password', 'aria-label': 'Show password', 'aria-pressed': 'false',
     onclick: () => {
@@ -1051,22 +1109,24 @@ function signinForm() {
   const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Sign in', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; busy(btn, true, 'Signing in…');
-    try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); await start(); } // with an authenticator app, start() shows the code step
+    try { await api('POST', '/api/login', { login: login.value.trim(), password: pw.value }); stopPasskeyAutofill(); await start(); } // with an authenticator app, start() shows the code step
     catch (x) { err.textContent = x.message; shake(f); pw.select(); } finally { busy(btn, false); }
   } },
   h('label', { class: 'f' }, 'Username', h('div', { class: 'inp-ic' }, icon('user'), login)),
   h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn);
   // passkeys: offered when the hub is on https (or localhost) and the browser can do them
   let pk = null;
-  if (boot.passkeys && passkeySupported()) {
-    passkeyPrefetch('login');
+  if (pkOn) {
     const pkErr = h('div', { class: 'err', role: 'alert' });
+    const autofill = () => { if (login.isConnected) passkeyAutofill(() => start(), (x) => { pkErr.textContent = x.message; autofill(); }, autofill); };
     const pkBtn = h('button', { type: 'button', class: 'btn sso-pk', onclick: async () => {
       pkErr.textContent = ''; busy(pkBtn, true, 'Waiting for your passkey…');
       try { await passkeySignIn(); await start(); }
-      catch (x) { pkErr.textContent = x.message; passkeyPrefetch('login'); } finally { busy(pkBtn, false); }
+      catch (x) { pkErr.textContent = x.message; passkeyPrefetch('login'); autofill(); } finally { busy(pkBtn, false); }
     } }, h('span', { class: 'sso-ic' }, icon('key')), h('span', {}, 'Sign in with a passkey'), icon('right', 'go'));
     pk = h('div', { class: 'sso auth-pk-wrap' }, pkBtn, pkErr);
+    keepPasskeyFresh('login', pkBtn);
+    setTimeout(autofill, 0);
   }
   if (!boot.providers.length) return pk ? [pk, h('div', { class: 'or' }, 'or sign in with a password'), f] : [f];
   const provIcon = (k) => k === 'github' ? 'github' : k === 'google' ? 'google' : 'shield';
@@ -6179,7 +6239,7 @@ function securityCards(me, pks) {
   const addPk = async (btn) => {
     busy(btn, true, 'Waiting for your device…');
     try {
-      const p = await passkeyCreate(uaName(navigator.userAgent));
+      const p = await passkeyCreate(uaName(navigator.userAgent) + (installedApp() ? ' (installed app)' : ''));
       toast('Passkey added: ' + p.name + '. You can now sign in with it.');
       route();
     } catch (e) { fail(e); passkeyPrefetch('create'); } finally { busy(btn, false); }
@@ -6201,7 +6261,8 @@ function securityCards(me, pks) {
       : [h('div', { class: 'sub' }, 'Adds a second step that a stolen password alone cannot pass. You get 10 recovery codes for when the phone is not at hand.'),
         h('div', {}, h('button', { class: 'btn sm primary', type: 'button', onclick: totpSetup }, icon('plus'), 'Set up'))])),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'Passkeys'),
-      h('div', { class: 'sub' }, 'Sign in with your fingerprint, face or device PIN instead of a password. No code needed.')),
+      h('div', { class: 'sub' }, 'Sign in with your fingerprint, face or device PIN instead of a password. No code needed.' +
+        (installedApp() ? ' This installed app only sees passkeys saved where the browser you installed it from keeps them.' : ''))),
       canPk ? h('button', { class: 'btn sm go', type: 'button', onclick: (e) => addPk(e.currentTarget) }, icon('plus'), 'Add a passkey') : null),
     pks.unavailable ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, pks.unavailable))) :
       !passkeySupported() ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, 'This browser cannot use passkeys here.'))) : null,
@@ -6953,6 +7014,7 @@ const GUIDE = [
     dList([
       '**Account & Security** lets every person add a **passkey** (sign in with a fingerprint, face or device PIN, no password) and an **authenticator app** (a 6-digit code after the password or SSO sign-in, with 10 recovery codes).',
       'Passkeys need the hub on `https://` with a domain name and `DOCKUP_URL` set.',
+      'Installed as an app (Chrome **Install** or Safari **Add to Dock**), Dockup only sees the passkeys that browser keeps: install it from the browser that holds your passkey, or sign in with your password in the app once and add one there.',
       'Lost phone or key: use a recovery code, or an admin presses **Reset 2-step** on Users & Roles. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.',
     ]),
     dH('Sessions end when idle'),
