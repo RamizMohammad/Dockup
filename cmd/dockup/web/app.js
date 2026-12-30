@@ -2218,7 +2218,7 @@ async function pageDashboard() {
   const filterInp = h('input', { class: 'inp sm flt', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
   const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' });
   main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn', href: '#/sync/new', title: 'Keep a branch in step with another repository, or zip it to storage' }, icon('refresh'), 'New sync'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
   gsSlot, apSlot, statsSlot,
   h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
     h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, sortSelect(() => drawTable()), h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
@@ -5513,6 +5513,7 @@ function drawSyncs(main, list, refresh) {
 }
 
 async function pageSync(id) {
+  if (id === 'new' || location.hash.split('?')[0].split('/')[3] === 'edit') return pageSyncEdit(id === 'new' ? null : id);
   const main = shell('sync');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
   const x = await api('GET', '/api/syncs/' + id);
@@ -5617,10 +5618,19 @@ function drawSync(main, x, refresh) {
   }
 }
 
-// syncModal creates or edits a sync. o: { cur, kind }
-async function syncModal(o) {
-  const cur = o.cur || null;
-  const [creds, gh] = await Promise.all([api('GET', '/api/credentials').catch(() => []), api('GET', '/api/github').catch(() => ({ installations: [] }))]);
+// syncModal opens the sync editor: o.cur edits that sync, o.kind starts a new
+// one of that kind. The editor is a page, like New compose project.
+function syncModal(o) {
+  go(o && o.cur ? '#/sync/' + o.cur.id + '/edit' : '#/sync/new' + (o && o.kind ? '?kind=' + o.kind : ''));
+}
+// pageSyncEdit creates or edits a sync, one section at a time: a rail of
+// every section on the left, the chosen one on the right, and a save bar.
+async function pageSyncEdit(id) {
+  const main = shell('sync');
+  if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Only admins can create or change syncs.')); return; }
+  const isNew = !id;
+  const [cur, creds, gh] = await Promise.all([isNew ? null : api('GET', '/api/syncs/' + id), api('GET', '/api/credentials').catch(() => []), api('GET', '/api/github').catch(() => ({ installations: [] }))]);
+  const kind0 = (/[?&]kind=(git|archive)/.exec(location.hash) || [])[1];
   const insts = (gh && gh.connected && gh.installations) || [];
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const notify0 = creds.filter((c) => ALERT_KINDS[c.kind]);
@@ -5628,7 +5638,7 @@ async function syncModal(o) {
     : { off: notify0.length !== 1, events: SYNC_ALERT_DEF.slice(), credIds: notify0.length === 1 ? [notify0[0].id] : [] };
   const f = cur ? clone({ name: cur.name, kind: cur.kind, source: cur.source, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
     dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled, alerts: alerts0 })
-    : { name: '', kind: o.kind || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0 };
+    : { name: '', kind: kind0 || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0 };
   // Commit as: push the source's files as one new commit by this person
   const ca0 = cur && cur.commitAs;
   const ca = { on: !!ca0, name: (ca0 && ca0.name) || '', email: (ca0 && ca0.email) || '', own: !!(ca0 && ca0.committerName),
@@ -5636,9 +5646,8 @@ async function syncModal(o) {
   const commitAsOut = () => f.kind === 'git' && ca.on ? { name: ca.name.trim(), email: ca.email.trim(), committerName: ca.own ? ca.committerName.trim() : '',
     committerEmail: ca.own ? ca.committerEmail.trim() : '', message: ca.message.trim() } : null;
   let credList = creds;
-  const body = h('div', { class: 'stack' });
-  const name = h('input', { class: 'inp', value: f.name, maxlength: '60', placeholder: f.kind === 'git' ? 'Mirror app to backup org' : 'Nightly code backup', oninput: (e) => { f.name = e.target.value; } });
-  const txt = (obj, k, ph) => h('input', { class: 'inp mono', value: obj[k] || '', placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value.trim(); } });
+  // typing refreshes the rail (its summaries and states) without redrawing the section
+  const txt = (obj, k, ph) => h('input', { class: 'inp mono', value: obj[k] || '', placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value.trim(); updNav(); } });
   const reloadCreds = async (then) => { credList = await api('GET', '/api/credentials').catch(() => credList); draw(); if (then) then(); };
   // how a repository is reached: public, a saved token or SSH key, or the GitHub App
   const accessSel = (r, write) => {
@@ -5646,14 +5655,15 @@ async function syncModal(o) {
     const git = credList.filter((c) => c.kind === 'git-token' || c.kind === 'ssh-key');
     const sel = h('select', { class: 'inp', onchange: () => {
       const v = sel.value;
-      if (v === 'new') { sel.value = val; credModal({ kind: 'git-token', onSaved: (id) => { r.credentialId = id; r.installation = 0; reloadCreds(); } }); return; }
+      if (v === 'new') { sel.value = val; credModal({ kind: 'git-token', onSaved: (cid) => { r.credentialId = cid; r.installation = 0; reloadCreds(); } }); return; }
       r.installation = v.startsWith('gh:') ? parseInt(v.slice(3), 10) : 0;
       r.credentialId = v.startsWith('cred:') ? v.slice(5) : '';
+      updNav();
     } },
     h('option', { value: '', selected: !val }, 'Public: no credential'),
     git.length ? h('optgroup', { label: 'Saved credentials' }, git.map((c) => h('option', { value: 'cred:' + c.id, selected: val === 'cred:' + c.id }, c.name + (c.kind === 'ssh-key' ? ' (SSH key)' : ' (token)')))) : null,
     insts.length ? h('optgroup', { label: 'GitHub App' }, insts.map((i) => h('option', { value: 'gh:' + i.id, selected: val === 'gh:' + i.id }, 'GitHub App on ' + i.account))) : null,
-    can('admin') ? h('option', { value: 'new' }, '+ Add an access token…') : null);
+    h('option', { value: 'new' }, '+ Add an access token…'));
     return nfL('Access', sel, write ? 'Needs write access. A token: contents read and write. The GitHub App: Contents: Read and write in its settings on GitHub.' : 'Read access is enough.');
   };
   const repoFields = (r, write) => h('div', { class: 'fgrid' },
@@ -5665,10 +5675,11 @@ async function syncModal(o) {
   const destRow = (d, i) => {
     const mine = credList.filter((c) => c.kind === d.kind);
     const sel = h('select', { class: 'inp', onchange: () => {
-      if (sel.value === 'new') { sel.value = d.credentialId || ''; credModal({ kind: d.kind, fixed: true, onSaved: (id) => { d.credentialId = id; reloadCreds(); } }); return; }
+      if (sel.value === 'new') { sel.value = d.credentialId || ''; credModal({ kind: d.kind, fixed: true, onSaved: (cid) => { d.credentialId = cid; reloadCreds(); } }); return; }
       d.credentialId = sel.value;
+      updNav();
     } }, h('option', { value: '', selected: !d.credentialId }, mine.length ? 'Pick a credential' : 'No ' + CRED_KINDS[d.kind].t + ' credential yet'),
-    mine.map((c) => h('option', { value: c.id, selected: d.credentialId === c.id }, c.name)), can('admin') ? h('option', { value: 'new' }, '+ Add a ' + CRED_KINDS[d.kind].t + ' credential…') : null);
+    mine.map((c) => h('option', { value: c.id, selected: d.credentialId === c.id }, c.name)), h('option', { value: 'new' }, '+ Add a ' + CRED_KINDS[d.kind].t + ' credential…'));
     const st = h('span', { class: 'al-status' });
     const probe = h('button', { type: 'button', class: 'btn xs', onclick: async () => {
       probe.disabled = true; clear(st).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Checking…'));
@@ -5689,10 +5700,10 @@ async function syncModal(o) {
       h('div', { class: 'cr-test' }, probe, st)));
   };
   // alerts: which runs send one, and the saved credentials they go to
-  const alertSection = () => {
+  const alertBody = () => {
     const al = f.alerts;
     const notify = credList.filter((c) => ALERT_KINDS[c.kind]);
-    const addCred = () => credModal({ kind: 'telegram', onSaved: (id) => { if (!al.credIds.includes(id)) al.credIds.push(id); al.off = false; reloadCreds(); } });
+    const addCred = () => credModal({ kind: 'telegram', onSaved: (cid) => { if (!al.credIds.includes(cid)) al.credIds.push(cid); al.off = false; reloadCreds(); } });
     const status = h('span', { class: 'al-status' });
     const test = h('button', { type: 'button', class: 'btn xs', disabled: !al.credIds.length, onclick: async () => {
       test.disabled = true;
@@ -5705,94 +5716,195 @@ async function syncModal(o) {
     } }, icon('send'), 'Send test');
     const on = h('input', { type: 'checkbox', checked: !al.off, onchange: (e) => { al.off = !e.target.checked; draw(); } });
     const evs = h('div', { class: 'al-events' }, SYNC_ALERT_EVENTS.map(([k, l]) => h('label', { class: 'al-ev' },
-      h('input', { type: 'checkbox', checked: al.events.includes(k), onchange: (e) => { al.events = e.target.checked ? al.events.concat(k) : al.events.filter((x) => x !== k); } }), h('span', {}, l))));
+      h('input', { type: 'checkbox', checked: al.events.includes(k), onchange: (e) => { al.events = e.target.checked ? al.events.concat(k) : al.events.filter((x) => x !== k); updNav(); } }), h('span', {}, l))));
     const pick = notify.length
-      ? nfD(nfReq('Send with'), multiPick(notify.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), al.credIds, () => { test.disabled = !al.credIds.length; },
+      ? nfD(nfReq('Send with'), multiPick(notify.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), al.credIds, () => { test.disabled = !al.credIds.length; updNav(); },
         { placeholder: 'Pick saved credentials', add: { label: 'Add an alert credential', run: addCred } }), 'Saved credentials. Each one gets one message per alert.')
       : h('div', { class: 'al-nocred' }, icon('key'), h('span', { class: 'grow' }, 'No Telegram, Discord, Slack or email credential saved yet. Add one here or on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page.'),
         h('button', { type: 'button', class: 'btn sm', onclick: addCred }, icon('plus'), 'Add credential'));
-    return section('Alerts', 'Hear about runs on Telegram, Discord, Slack or email.',
-      h('label', { class: 'check' }, on, h('div', {}, h('b', {}, 'Send alerts for this sync'), h('span', { class: 'hint' },
-        'Pushes can start a sync many times a day. Failed and Works again only speak up when something changes; When it starts and Worked send on every run.'))),
-      al.off ? null : nfD('Send when', evs, 'When it starts says what started the run: a push, the schedule, the webhook or a person.'),
-      al.off ? null : pick,
-      al.off || !notify.length ? null : h('div', { class: 'cr-test' }, test, status));
+    return [h('label', { class: 'check' }, on, h('div', {}, h('b', {}, 'Send alerts for this sync'), h('span', { class: 'hint' },
+      'Pushes can start a sync many times a day. Failed and Works again only speak up when something changes; When it starts and Worked send on every run.'))),
+    al.off ? null : nfD('Send when', evs, 'When it starts says what started the run: a push, the schedule, the webhook or a person.'),
+    al.off ? null : pick,
+    al.off || !notify.length ? null : h('div', { class: 'cr-test' }, test, status)];
   };
-  const commitAsSection = () => {
-    const inp = (k, ph, mono) => h('input', { class: 'inp' + (mono ? ' mono' : ''), value: ca[k], placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { ca[k] = e.target.value; } });
+  const commitsBody = () => {
+    const inp = (k, ph, mono) => h('input', { class: 'inp' + (mono ? ' mono' : ''), value: ca[k], placeholder: ph, spellcheck: 'false', autocomplete: 'off', oninput: (e) => { ca[k] = e.target.value; updNav(); } });
     const own = h('input', { type: 'checkbox', checked: ca.own, onchange: (e) => { ca.own = e.target.checked; draw(); } });
-    return section('Commits on the target', null,
+    return [section('How the target gets the changes', null,
       seg([['copy', 'Copy the source commits', 'copy'], ['as', 'Commit as one user', 'user']], ca.on ? 'as' : 'copy', (v) => { ca.on = v === 'as'; }),
       h('div', { class: 'hint' }, ca.on ? 'Each run adds one new commit, by the name and email below, holding the source branch’s files, on top of the target’s history. The source commits and their authors are not copied. Nothing is committed when the files already match.'
         : 'The target gets the source’s own commits, with their original authors.'),
       ca.on ? h('div', { class: 'fgrid' },
         nfL(nfReq('Name'), inp('name', 'Release Bot'), null),
-        nfL(nfReq('Email'), inp('email', 'release-bot@example.com', true), 'GitHub shows the commit under an account only if this email is on that account. Pushing still uses the target’s access above.')) : null,
+        nfL(nfReq('Email'), inp('email', 'release-bot@example.com', true), 'GitHub shows the commit under an account only if this email is on that account. Pushing still uses the target’s access.')) : null,
       ca.on ? h('label', { class: 'check' }, own, h('div', {}, h('b', {}, 'Use a different committer'), h('span', { class: 'hint' }, 'Off: the same person is author and committer.'))) : null,
       ca.on && ca.own ? h('div', { class: 'fgrid' }, nfL(nfReq('Committer name'), inp('committerName', 'Dockup'), null), nfL(nfReq('Committer email'), inp('committerEmail', 'dockup@example.com', true), null)) : null,
-      ca.on ? nfL('Commit message', inp('message', 'Sync {commit}: {subject}', true), 'Fills in {subject}, {commit} (short), {sha}, {branch}, {repo} and {date} from the source. Empty uses Sync {commit}: {subject}.', 'full') : null);
+      ca.on ? nfL('Commit message', inp('message', 'Sync {commit}: {subject}', true), 'Fills in {subject}, {commit} (short), {sha}, {branch}, {repo} and {date} from the source. Empty uses Sync {commit}: {subject}.') : null),
+    ca.on ? section('When the target was changed outside Dockup', null,
+      seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Overwrite: commit on top anyway', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
+      h('div', { class: 'hint' }, f.force ? 'The new commit replaces those changes with the source’s files. Nothing is force-pushed: the target keeps every commit in its history.'
+        : 'If someone pushed to the target since Dockup’s last commit, the run fails and tells you, and nothing is pushed. The first run always goes on top of what the target already has.'))
+      : section('When the target has commits the source does not', null,
+        seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Mirror: overwrite them', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
+        h('div', { class: 'hint' }, f.force ? 'The target branch always ends up equal to the source. Replaced commits are kept on the hub (the run log names where), but they leave the target.'
+          : 'Safe default: new source commits are fast-forwarded onto the target. If someone committed to the target directly, the run fails and tells you, and nothing is pushed.'))];
   };
-  const draw = () => {
-    clear(body);
-    if (!cur) body.append(nfD('What to sync', seg([['git', 'Repo to repo', 'branch'], ['archive', 'Repo to storage', 'box']], f.kind, (v) => { f.kind = v; })));
-    body.append(nfL(nfReq('Name'), name));
-    body.append(section('Source', f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.', repoFields(f.source, false)));
-    if (f.kind === 'git') {
-      body.append(section('Target', 'Repository 2 and its branch (b2). Dockup pushes the source branch here.', repoFields(f.target, true)),
-        commitAsSection(),
-        ca.on ? section('When the target was changed outside Dockup', null,
-          seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Overwrite: commit on top anyway', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
-          h('div', { class: 'hint' }, f.force ? 'The new commit replaces those changes with the source’s files. Nothing is force-pushed: the target keeps every commit in its history.'
-            : 'If someone pushed to the target since Dockup’s last commit, the run fails and tells you, and nothing is pushed. The first run always goes on top of what the target already has.'))
-        : section('When the target has commits the source does not', null,
-          seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Mirror: overwrite them', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
-          h('div', { class: 'hint' }, f.force ? 'The target branch always ends up equal to the source. Replaced commits are kept on the hub (the run log names where), but they leave the target.'
-            : 'Safe default: new source commits are fast-forwarded onto the target. If someone committed to the target directly, the run fails and tells you, and nothing is pushed.')));
-    } else {
-      if (!f.dests.length) f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' });
-      body.append(section('Archive', null, h('div', { class: 'fgrid' },
-        nfD('Format', seg([['zip', '.zip', 'file'], ['tar.gz', '.tar.gz', 'file']], f.format, (v) => { f.format = v; })),
-        nfL('Keep at each destination', h('input', { class: 'inp', type: 'number', min: '0', max: '1000', value: String(f.keep), oninput: (e) => { f.keep = Math.max(0, parseInt(e.target.value, 10) || 0); } }),
-          'The newest N archives. Older ones that Dockup uploaded are removed. 0 keeps all.'))),
-      section('Destinations', 'Each run uploads the archive to every destination.', ...f.dests.map(destRow),
-        f.dests.length < 6 ? h('div', {}, h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' }); draw(); } }, icon('plus'), 'Add destination')) : null));
-    }
-    const push = h('input', { type: 'checkbox', checked: f.onPush, onchange: (e) => { f.onPush = e.target.checked; } });
-    const off = h('input', { type: 'checkbox', checked: !f.disabled, onchange: (e) => { f.disabled = !e.target.checked; } });
-    body.append(section('When it runs', 'Operators and admins can always run it by hand.',
-      h('label', { class: 'check' }, push, h('div', {}, h('b', {}, 'On every push to the source branch'), h('span', { class: 'hint' },
-        'GitHub repositories with the GitHub App installed start it by themselves. Anywhere else, add the sync’s webhook (shown after saving) to the source repository.'))),
-      nfL('Schedule', txt(f, 'cron', '0 2 * * *  (every night at 2:00)'), 'Optional, 5-field cron in the hub’s time zone. A scheduled run is skipped when the source has no new commits.'),
-      h('label', { class: 'check' }, off, h('div', {}, h('b', {}, 'Turned on'), h('span', { class: 'hint' }, 'When off, pushes and the schedule do not start it.')))));
-    body.append(alertSection());
-    if (cur && cur.webhookUrl) {
-      const regen = h('input', { type: 'checkbox', onchange: (e) => { f.regenWebhook = e.target.checked; } });
-      body.append(h('label', { class: 'check' }, regen, h('div', {}, h('b', {}, 'Make a new webhook secret'), h('span', { class: 'hint' }, 'The old webhook stops working.'))));
-    }
+  const archiveBody = () => {
+    if (!f.dests.length) f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' });
+    return [h('div', { class: 'fgrid' },
+      nfD('Format', seg([['zip', '.zip', 'file'], ['tar.gz', '.tar.gz', 'file']], f.format, (v) => { f.format = v; })),
+      nfL('Keep at each destination', h('input', { class: 'inp', type: 'number', min: '0', max: '1000', value: String(f.keep), oninput: (e) => { f.keep = Math.max(0, parseInt(e.target.value, 10) || 0); updNav(); } }),
+        'The newest N archives. Older ones that Dockup uploaded are removed. 0 keeps all.')),
+    section('Destinations', 'Each run uploads the archive to every destination.', ...f.dests.map(destRow),
+      f.dests.length < 6 ? h('div', {}, h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { f.dests.push({ kind: 's3', credentialId: '', bucket: '', prefix: '', folder: '' }); draw(); } }, icon('plus'), 'Add destination')) : null)];
   };
+  const runsBody = () => {
+    const push = h('input', { type: 'checkbox', checked: f.onPush, onchange: (e) => { f.onPush = e.target.checked; updNav(); } });
+    const regen = cur && cur.webhookUrl ? h('input', { type: 'checkbox', checked: !!f.regenWebhook, onchange: (e) => { f.regenWebhook = e.target.checked; } }) : null;
+    return [h('label', { class: 'check' }, push, h('div', {}, h('b', {}, 'On every push to the source branch'), h('span', { class: 'hint' },
+      'GitHub repositories with the GitHub App installed start it by themselves. Anywhere else, add the sync’s webhook (shown on its page after saving) to the source repository.'))),
+    nfL('Schedule', txt(f, 'cron', '0 2 * * *  (every night at 2:00)'), 'Optional, 5-field cron in the hub’s time zone. A scheduled run is skipped when the source has no new commits.'),
+    h('div', { class: 'hint' }, 'Operators and admins can always run it by hand.'),
+    regen ? h('label', { class: 'check' }, regen, h('div', {}, h('b', {}, 'Make a new webhook secret'), h('span', { class: 'hint' }, 'The old webhook stops working.'))) : null];
+  };
+  const checkRows = h('div', { class: 'stack', style: { gap: '6px' } });
+  const runCheck = async () => {
+    clear(checkRows).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Reaching every end…'));
+    try {
+      const res = await api('POST', '/api/syncs/check', Object.assign({}, f, { commitAs: commitAsOut() }));
+      clear(checkRows).append((res.rows || []).map((rw) => h('div', { class: rw.ok ? 'okc' : 'badc' }, icon(rw.ok ? 'check' : 'x'), ' ', h('b', {}, rw.what), ': ' + (rw.note || ''))));
+    } catch (e) { clear(checkRows).append(h('div', { class: 'badc' }, icon('x'), ' ' + e.message)); }
+  };
+  const checkBody = () => [h('div', { class: 'hint' }, 'Reach the source' + (f.kind === 'git' ? ' and the target' : ' and every destination') + ' with the saved access before you ' + (isNew ? 'create the sync.' : 'save.') + ' Nothing is pushed or uploaded.'),
+    h('div', {}, h('button', { type: 'button', class: 'btn', onclick: runCheck }, icon('shield'), 'Check connections')), checkRows];
+  const generalBody = () => {
+    const off = h('input', { type: 'checkbox', checked: !f.disabled, onchange: (e) => { f.disabled = !e.target.checked; updNav(); } });
+    const name = h('input', { class: 'inp', value: f.name, maxlength: '60', placeholder: f.kind === 'git' ? 'Mirror app to backup org' : 'Nightly code backup', oninput: (e) => { f.name = e.target.value; updNav(); } });
+    return [isNew ? nfD('What to sync', seg([['git', 'Repo to repo', 'branch'], ['archive', 'Repo to storage', 'box']], f.kind, (v) => { f.kind = v; })) : null,
+      nfL(nfReq('Name'), name),
+      h('label', { class: 'check' }, off, h('div', {}, h('b', {}, 'Turned on'), h('span', { class: 'hint' }, 'When off, pushes and the schedule do not start it; it still runs by hand.')))];
+  };
+  // the sections, their state on the rail and a one-line summary
+  const destOk = (d) => d.credentialId && (d.kind === 's3' ? d.bucket : d.folder);
+  const alertState = () => { const al = f.alerts; return al.off ? 'opt' : al.events.length && al.credIds.length ? 'done' : 'req'; };
+  const SECS = {
+    general: { title: 'General', sub: 'What it syncs, its name, and whether it runs by itself.', body: generalBody, state: () => f.name.trim() ? 'done' : 'req',
+      sum: () => f.name.trim() ? (f.kind === 'git' ? 'repo → repo' : 'repo → storage') + ' · ' + f.name.trim() : 'needs a name' },
+    source: { title: 'Source', sub: f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.', body: () => [repoFields(f.source, false)],
+      state: () => f.source.repo ? 'done' : 'req', sum: () => f.source.repo ? repoShort(f.source.repo) + ' · ' + (f.source.branch || 'main') : 'needs a repository' },
+    target: { title: 'Target', sub: 'Repository 2 and its branch (b2). Dockup pushes the source branch here.', body: () => [repoFields(f.target, true)],
+      state: () => f.target.repo ? 'done' : 'req', sum: () => f.target.repo ? repoShort(f.target.repo) + ' · ' + (f.target.branch || 'main') : 'needs a repository' },
+    commits: { title: 'Commits', sub: 'Copy the source commits, or commit as one user; and what happens when the target changed.', body: commitsBody,
+      state: () => ca.on && (!ca.name.trim() || !ca.email.trim() || (ca.own && (!ca.committerName.trim() || !ca.committerEmail.trim()))) ? 'req' : 'done',
+      sum: () => ca.on ? 'commit as ' + (ca.name.trim() || '…') + (f.force ? ' · overwrite' : '') : f.force ? 'mirror (force push)' : 'fast-forward only' },
+    archive: { title: 'Archive & destinations', sub: 'The file format, how many to keep, and where each archive goes.', body: archiveBody,
+      state: () => f.dests.length && f.dests.every(destOk) ? 'done' : 'req',
+      sum: () => '.' + f.format + ' · ' + countOf(f.dests.length, 'destination') + (f.keep ? ' · keeps ' + f.keep : '') },
+    runs: { title: 'When it runs', sub: 'On push, on a schedule, or only by hand.', body: runsBody, state: () => 'done',
+      sum: () => [f.onPush ? 'on push' : null, f.cron ? 'schedule' : null, 'by hand'].filter(Boolean).join(' · ') },
+    alerts: { title: 'Alerts', sub: 'Hear about runs on Telegram, Discord, Slack or email.', body: alertBody, state: alertState,
+      sum: () => f.alerts.off ? 'off' : f.alerts.events.length + ' event' + (f.alerts.events.length === 1 ? '' : 's') + ' · ' + countOf(f.alerts.credIds.length, 'credential') },
+    check: { title: isNew ? 'Check & create' : 'Check', sub: 'Reach every end before saving.', body: checkBody, state: () => 'opt', sum: () => 'reach both ends' },
+  };
+  const order = () => f.kind === 'git' ? ['general', 'source', 'target', 'commits', 'runs', 'alerts', 'check'] : ['general', 'source', 'archive', 'runs', 'alerts', 'check'];
+  const required = () => f.kind === 'git' ? ['general', 'source', 'target', 'commits'] : ['general', 'source', 'archive'];
+  const firstMissing = () => required().find((sid) => SECS[sid].state() === 'req');
+  const STATE_TXT = { done: 'done', req: 'required', opt: 'optional' };
+  const pane = h('div', { class: 'ed-pane' });
+  const rail = h('nav', { class: 'ed-rail', 'aria-label': 'Sections' });
+  const counts = h('div', { class: 'ed-count' });
+  let active = null, cards = {};
+  const shake = (sid) => { const el = cards[sid] && cards[sid].el; if (!el) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+  const numOf = (sid, i, st) => st === 'done' ? icon('check') : sid === 'check' ? icon('shield') : String(i + 1);
+  function updNav() {
+    let done = 0, total = 0;
+    clear(rail);
+    order().forEach((sid, i) => {
+      const c = cards[sid]; if (!c) return;
+      const st = SECS[sid].state();
+      if (sid !== 'check') { total++; if (st === 'done') done++; }
+      c.el.dataset.state = st;
+      clear(c.num).append(numOf(sid, i, st));
+      c.num.className = 'ed-num ' + st;
+      c.stateChip.className = 'ed-state badge ' + ({ done: 'ok', req: 'bad' }[st] || 'mute') + (sid === 'check' ? ' hidden' : '');
+      c.stateChip.textContent = STATE_TXT[st] || '';
+      if (sid === 'check') rail.append(h('div', { class: 'ed-rail-sep' }));
+      rail.append(h('button', { type: 'button', class: 'ed-step ' + st + (active === sid ? ' on' : ''), 'aria-current': active === sid ? 'step' : null, onclick: () => open(sid) },
+        h('span', { class: 'ed-num sm ' + st }, numOf(sid, i, st)),
+        h('span', { class: 'ed-step-t' }, h('b', {}, SECS[sid].title), h('span', {}, SECS[sid].sum()))));
+    });
+    const miss = firstMissing();
+    clear(counts).append(h('div', { class: 'ed-bar' }, h('i', { style: { width: Math.round(100 * done / Math.max(1, total)) + '%' } })),
+      h('span', {}, done + ' of ' + total + ' set'), miss ? h('span', { class: 'bad-t' }, SECS[miss].title + ' needs input') : null);
+  }
+  function open(sid, quiet) {
+    const c = cards[sid]; if (!c) return;
+    if (active === sid && !quiet) return;
+    const back = active && cards[active] && cards[active].i > c.i;
+    active = sid;
+    clear(pane).append(c.el);
+    if (!quiet) {
+      c.el.classList.remove('in', 'in-back'); void c.el.offsetWidth; c.el.classList.add(back ? 'in-back' : 'in');
+      try { history.replaceState(null, '', location.hash.split('?')[0] + '?sec=' + sid + (isNew ? '&kind=' + f.kind : '')); lastHash = location.hash; } catch (e) { /* ignore */ }
+      const top = pane.getBoundingClientRect().top;
+      if (top < 70) window.scrollTo({ top: window.scrollY + top - 80, behavior: 'smooth' });
+    }
+    updNav();
+  }
+  const next = (sid) => {
+    const o = order(), i = o.indexOf(sid);
+    if (isNew && required().includes(sid) && SECS[sid].state() === 'req') { toast(SECS[sid].title + ' needs input first', 'bad'); shake(sid); return; }
+    if (o[i + 1]) open(o[i + 1]);
+  };
+  // draw builds every section card again (after a choice that changes what a
+  // section shows) and keeps the open one in place
+  function draw() {
+    const o = order();
+    cards = {};
+    SECS.source.sub = f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.';
+    o.forEach((sid, i) => {
+      const d = SECS[sid];
+      const num = h('span', { class: 'ed-num' }), stateChip = h('span', { class: 'ed-state' });
+      const prev = o[i - 1], nx = o[i + 1];
+      const foot = h('div', { class: 'ed-foot' },
+        prev ? h('button', { type: 'button', class: 'btn ghost', onclick: () => open(prev) }, icon('left'), isNew ? 'Back' : SECS[prev].title) : h('span'),
+        sid === 'check' && isNew ? h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), 'Create sync')
+          : nx ? h('div', { class: 'flex' }, isNew && !required().includes(sid) ? h('span', { class: 'hint' }, 'Optional: skip it if you do not need it.') : null,
+            h('button', { type: 'button', class: 'btn ' + (isNew ? 'primary' : ''), onclick: () => next(sid) }, isNew ? 'Continue' : SECS[nx].title, icon('right'))) : h('span'));
+      const el = h('section', { id: 'sec-' + sid, class: 'card ed-card' },
+        h('div', { class: 'ed-head' }, num, h('div', { class: 'ed-title' }, h('b', {}, d.title), d.sub ? h('span', { class: 'ed-sub' }, d.sub) : null), stateChip),
+        h('div', { class: 'ed-body' }, h('div', { class: 'stack' }, d.body()), foot));
+      cards[sid] = { el, num, stateChip, i };
+    });
+    open(cards[active] ? active : o[0], true);
+  }
+  const saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => save() }, icon('check'), isNew ? 'Create sync' : 'Save changes');
+  const savebar = h('div', { class: 'savebar' }, h('div', { class: 's' }, h('span', { class: 'dot warn' }), isNew ? 'New sync' : 'Editing ' + cur.name),
+    h('div', { class: 'flex' }, h('a', { class: 'btn ghost', href: cur ? '#/sync/' + cur.id : '#/sync' }, 'Cancel'),
+      h('button', { type: 'button', class: 'btn', onclick: () => { open('check'); runCheck(); } }, icon('shield'), 'Check'), saveBtn));
+  const save = async () => {
+    const miss = firstMissing();
+    if (miss) { toast(SECS[miss].title + ' needs input', 'bad'); open(miss); setTimeout(() => shake(miss), 60); return; }
+    const al = f.alerts;
+    if (!al.off && !al.events.length) { toast('Alerts: choose when to send, or turn alerts off', 'bad'); open('alerts'); return; }
+    if (!al.off && !al.credIds.length) { toast('Alerts: pick a credential to send with, or turn alerts off', 'bad'); open('alerts'); return; }
+    const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al, commitAs: commitAsOut() });
+    saveBtn.disabled = true;
+    try {
+      const res = cur ? await api('PUT', '/api/syncs/' + cur.id, out) : await api('POST', '/api/syncs', out);
+      toast(cur ? 'Sync saved' : 'Sync created');
+      go('#/sync/' + (cur ? cur.id : res.id));
+    } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
+  };
+  main.append(pageHeader([{ label: 'sync', href: '#/sync' }, cur ? { label: cur.name, href: '#/sync/' + cur.id } : null, { label: isNew ? 'new' : 'edit' }].filter(Boolean),
+    isNew ? 'New sync' : 'Edit ' + cur.name, { sub: isNew ? 'One step at a time, then a check before it is created. Runs on the hub; tokens and keys stay encrypted there and never appear in logs.'
+      : 'Pick a section on the left. Tokens and keys stay encrypted on the hub and never appear in logs.',
+    actions: [h('a', { class: 'btn ghost', href: cur ? '#/sync/' + cur.id : '#/sync' }, icon('left'), cur ? 'Back to sync' : 'All syncs')] }),
+  h('div', { class: 'ed' }, h('aside', { class: 'ed-side' }, counts, rail), h('div', { class: 'ed-main' }, pane, savebar)));
+  const m = /[?&]sec=([a-z]+)/.exec(location.hash);
+  active = m && order().includes(m[1]) ? m[1] : null;
   draw();
-  const checkBox = h('div', { class: 'stack', style: { gap: '6px' } });
-  modal({ wide: true, sticky: true, title: cur ? 'Edit ' + cur.name : 'New sync', sub: 'Runs on the hub. Tokens and keys stay encrypted there and never appear in logs.',
-    body: [body, checkBox],
-    actions: [{ label: 'Cancel', run: () => true },
-      { label: 'Check connections', icon: 'shield', run: async () => {
-        clear(checkBox).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Reaching every end…'));
-        const res = await api('POST', '/api/syncs/check', Object.assign({}, f, { commitAs: commitAsOut() }));
-        clear(checkBox).append((res.rows || []).map((rw) => h('div', { class: rw.ok ? 'okc' : 'badc' }, icon(rw.ok ? 'check' : 'x'), ' ', h('b', {}, rw.what), ': ' + (rw.note || ''))));
-        return false;
-      } },
-      { label: cur ? 'Save changes' : 'Create sync', kind: 'primary', run: async () => {
-        const al = f.alerts;
-        if (!al.off && !al.events.length) throw new Error('Alerts: choose when to send, or turn alerts off');
-        if (!al.off && !al.credIds.length) throw new Error('Alerts: pick a credential to send with, or turn alerts off');
-        const cao = commitAsOut();
-        if (cao && (!cao.name || !cao.email)) throw new Error('Commit as: enter the name and the email');
-        if (cao && ca.own && (!cao.committerName || !cao.committerEmail)) throw new Error('Commit as: enter the committer name and email, or untick Use a different committer');
-        const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al, commitAs: cao });
-        const res = cur ? await api('PUT', '/api/syncs/' + cur.id, out) : await api('POST', '/api/syncs', out);
-        toast(cur ? 'Sync saved' : 'Sync created');
-        go('#/sync/' + (cur ? cur.id : res.id));
-      } }] });
 }
 
 // ---------- users: grouped by role, each with the ways they may sign in ----------
@@ -7270,7 +7382,8 @@ const GUIDE = [
     dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
     dH('Copy code to another place'),
     dP('The **Sync** page keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
-    dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits on the target** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
+    dP('**New sync** (on the Sync page, or beside **New compose project** on the Dashboard) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Source, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
+    dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
     dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },
   { id: 'operate', n: 8, title: 'Operate day to day', icon: 'terminal', lead: 'What the actions do, and staying informed.', body: () => [
@@ -7374,7 +7487,7 @@ const GUIDE = [
       ['`bind source path does not exist`', 'A volume points at a host path that is missing. Create it, or fix the path (relative to the compose file).'],
       ['Health check times out', 'Make sure the URL is reachable from Dockup (not `localhost` when Dockup runs in Docker), and raise the timeout for slow starts.'],
       ['Agent offline', 'On that server: `systemctl status dockup-agent` or `docker logs dockup-agent`. Deploys wait in the queue for 5 minutes.'],
-      ['A Commit as sync stopped: changed outside Dockup', 'Someone pushed to the target after Dockup\'s last commit. Bring those changes into the source, or set **Edit → When the target was changed outside Dockup** to **Overwrite** to commit on top anyway (nothing is force-pushed).'],
+      ['A Commit as sync stopped: changed outside Dockup', 'Someone pushed to the target after Dockup\'s last commit. Bring those changes into the source, or set **Edit → Commits → When the target was changed outside Dockup** to **Overwrite** to commit on top anyway (nothing is force-pushed).'],
       ['A Commit as commit shows no GitHub account', 'GitHub links a commit to an account only when its email is one of that account\'s emails. Add the email there, or use the account\'s `users.noreply.github.com` address.'],
       ['No sync alert came', 'Open the sync: its **Alerts** card shows whether alerts are on, the events and credentials picked, and the last alert with the reason it was not sent. **Send test** there checks the credentials.'],
       ['No offline alert came', 'Tick **Server or service down** on an alert channel of the project (or pick credentials under Servers → ⋯ → Offline alerts), check that the outage lasted longer than the grace period, and that the server card shows no note about an old agent.'],
