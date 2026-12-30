@@ -62,7 +62,7 @@ On **Users & Roles → Access**, an admin gives each person either:
   server, admin of one project there, and viewer of a project on another server. Where a server role and a project
   role both apply, the higher one counts.
 
-A person on selected servers and projects sees only those projects everywhere: dashboard, Projects page, builds, logs, live
+A person on selected servers and projects sees only those projects everywhere: dashboard, builds, logs, live
 log streams and the API (their API tokens carry the same limit). Other projects answer "not found". They see only
 the servers they were given and the servers their projects run on, and never the hub-wide pages: users, settings, credentials, audit log, backup
 and move, new projects, sections and "Redeploy all".

@@ -24,7 +24,7 @@ for "Load from git" and for deploys.
 ## In the panel
 
 - **Configure > Template** (top of the project form), or **From a file** on the
-  Projects page for a new project.
+  Dashboard for a new project.
 - **Blank** shows every key with an empty line to fill in and a hint for each.
   **This project** (or **What is filled in** for a new one) shows the form's
   current values, unsaved changes included. Keys a deploy also reads from git
