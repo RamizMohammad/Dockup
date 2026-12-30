@@ -2178,6 +2178,7 @@ function projectCard(p) {
     h('div', { class: 'pc-top' }, projIcon(p, 'pc-logo', () => mascot(mood, null, 'pc-dh')),
       h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
       p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
+      p.down && p.down.length ? h('a', { class: 'badge bad', href: '#/projects/' + p.id, title: 'Down: ' + p.down.join(', ') }, h('span', { class: 'dot sm bad' }), p.down.length === 1 ? p.down[0] + ' down' : p.down.length + ' services down') : null,
       h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
     h('div', { class: 'pc-src', title: p.source + (p.liveBranch ? '. Running a one-off deploy of branch ' + p.liveBranch : '') }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, p.source),
       p.liveBranch ? h('span', { class: 'badge warn br-tag' }, icon('branch'), p.liveBranch) : null),
@@ -2310,6 +2311,26 @@ function skippedCard(d) {
     ['check', 'No skipped pushes', 'Pushes that a project\'s tag or path rules do not deploy show up here, with the reason.'], null);
 }
 
+// outagesCard lists servers and services that went offline past their grace
+// period: open ones first, then the latest that came back.
+function outagesCard(d) {
+  const list = d.outages || [];
+  const open = list.filter((o) => isZero(o.until)).length;
+  const rows = list.map((o) => {
+    const down = isZero(o.until);
+    const what = o.kind === 'server' ? o.server : (o.project || '?') + ' / ' + o.service;
+    const href = o.kind === 'server' ? '#/servers' : '#/projects/' + o.projectId;
+    const lasted = dur(new Date(down ? Date.now() : o.until).getTime() - new Date(o.since).getTime());
+    const sub = down ? o.reason + ' · down for ' + lasted + (o.sent ? '' : ' · no alert sent')
+      : (o.ended ? o.ended + ' · was down ' + lasted : 'Back after ' + lasted) + ' · ' + ago(o.until);
+    return h('div', { class: 'row-item' }, h('span', { class: 'dot ' + (down ? 'bad pulse' : 'ok') }),
+      h('a', { class: 'ri-main', href }, h('div', { class: 'ri-t' }, h('b', {}, what), h('span', { class: 'badge ' + (down ? 'bad' : 'mute') }, o.kind === 'server' ? (down ? 'offline' : 'server') : (down ? 'down' : 'service'))),
+        h('div', { class: 'ri-s' + (down ? ' badc' : ''), title: o.reason }, sub)));
+  });
+  return dashCard('Offline', 'alerts', list.length ? (open ? open + ' down now' : 'all back') : null, open ? 'bad' : 'ok', rows,
+    ['check', 'Nothing went offline', 'Servers that stop reporting and services that stop show up here, with the alerts sent.'], h('a', { href: '#/servers' }, 'Servers →'));
+}
+
 // Activity: what is running right now and what just shipped, live.
 async function pageActivity() {
   const main = shell('activity');
@@ -2320,6 +2341,10 @@ async function pageActivity() {
     if (!summary) return;
     clear(slot).append(queueCard(summary), recentCard(summary, 12));
     if ((summary.skipped || []).length) slot.append(skippedCard(summary));
+    // offline servers and services come first while something is down
+    const outs = summary.outages || [];
+    if (outs.some((o) => isZero(o.until))) slot.prepend(outagesCard(summary));
+    else if (outs.length) slot.append(outagesCard(summary));
     if ((summary.approvals || []).length) slot.prepend(approvalsCard(summary, async () => { await refreshSummary(); refreshNav(); draw(); }));
   };
   await refreshSummary(); refreshNav(); draw();
@@ -2455,6 +2480,13 @@ async function pageProject(id, tab) {
     ': the next push, schedule or Deploy goes back to it. To keep ', h('span', { class: 'mono' }, p.liveBranch), ', change the branch in Configure.'),
     op ? h('div', { class: 'row-actions' }, h('button', { class: 'btn xs', type: 'button', onclick: () => deployFlow(p) }, icon('rocket'), 'Deploy ' + (p.source.branch || 'main') + ' now')) : null));
   if (p.disabled) main.append(h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'This project is disabled: webhooks and schedules are ignored. Admins can still deploy manually after enabling it in Configure.')));
+  if (sv && sv.outage) main.append(h('div', { class: 'callout bad' }, icon('server'), h('div', { class: 'grow' },
+    h('b', {}, sv.name + ' is offline'), ' since ' + ago(sv.outage.since) + '. ' + sv.outage.reason + '. Deploys to it wait until it is back.')));
+  if ((p.outages || []).length) main.append(h('div', { class: 'callout bad' }, icon('alert'), h('div', { class: 'grow' },
+    h('b', {}, p.outages.length === 1 ? 'Service ' + p.outages[0].service + ' is down' : p.outages.length + ' services are down'), '. ',
+    p.outages.map((o) => (p.outages.length > 1 ? o.service + ': ' : '') + o.reason + ' (since ' + ago(o.since) + ')').join(' · '),
+    '. Dockup tells the alert channels that send on Server or service down, and again when it is back.')));
+  if (p.watchNote && canP(p.id, 'admin')) main.append(h('div', { class: 'callout warn' }, icon('download'), h('div', {}, p.watchNote)));
   if (p.repoConfig && p.repoConfig.enabled && p.repoFile && p.repoFile.err) main.append(h('div', { class: 'callout warn' }, icon('file'), h('div', { class: 'grow' },
     h('b', {}, (p.repoFile.name || 'dockup.yml') + ' has a mistake. '), p.repoFile.err + '. Deploys fail until it is fixed in the repository' +
     (p.repoFile.triggers ? '; pushes still follow the trigger rules of the last good file.' : '.'))));
@@ -3223,7 +3255,10 @@ const ALERT_KINDS = {
   slack: { t: 'Slack', ic: 'hash', d: 'Incoming webhooks or a bot token' },
   email: { t: 'Email', ic: 'mail', d: 'App password or your own SMTP host' },
 };
-const ALERT_EVENTS = [['success', 'Succeeded'], ['failed', 'Failed'], ['health', 'Health check failed'], ['recovered', 'Back to green'], ['cancelled', 'Cancelled']];
+const ALERT_EVENTS = [['success', 'Succeeded'], ['failed', 'Failed'], ['health', 'Health check failed'], ['recovered', 'Back to green'], ['cancelled', 'Cancelled'],
+  ['down', 'Server or service down'], ['up', 'Back online']];
+// grace periods of offline alerts, in seconds, when none is set
+const WATCH_GRACE = { server: 120, service: 60 };
 const MAIL_PROVIDERS = [
   ['gmail', 'Gmail', 'smtp.gmail.com : 587 · STARTTLS', 'Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords.'],
   ['outlook', 'Outlook.com / Hotmail', 'smtp-mail.outlook.com : 587 · STARTTLS', 'Create an app password in your Microsoft account security settings (needs two-step verification).'],
@@ -3272,7 +3307,8 @@ function projectInput(p) {
     scale: Object.assign({ enabled: false, service: '', port: 0, publish: 0, max: 3, cpuUp: 70, cpuDown: 20 }, p.scale || {}),
     dockerfile: Object.assign({ enabled: false, context: '', dockerfile: '', service: '', port: 0, publish: 0, restart: '', compose: '' }, p.dockerfile || {}),
     triggers: Object.assign({ on: '', tags: [], paths: [], ignore: [] }, p.triggers || {}),
-    repoConfig: Object.assign({ enabled: false, hooks: false }, p.repoConfig || {}) };
+    repoConfig: Object.assign({ enabled: false, hooks: false }, p.repoConfig || {}),
+    watch: { off: !!(p.watch && p.watch.off), grace: (p.watch && p.watch.grace) || 0 } };
 }
 // generatedCompose is the compose file Dockup writes for a Dockerfile-only
 // source. It mirrors DockerfileSpec.Compose in internal/runner/dockerfile.go:
@@ -4135,7 +4171,7 @@ async function pageEdit(id) {
   const kindCreds = (k) => creds.filter((c) => c.kind === k);
   const newAlert = (kind) => {
     const ks = kindCreds(kind);
-    return alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered'], credIds: ks.length === 1 ? [ks[0].id] : [] });
+    return alertInputOf({ id: '', kind, name: '', enabled: true, events: ['failed', 'health', 'recovered', 'down', 'up'], credIds: ks.length === 1 ? [ks[0].id] : [] });
   };
   const fl = (label, input, hint, cls) => h('label', { class: 'f' + (cls ? ' ' + cls : '') }, label, input, hint ? h('span', { class: 'hint' }, hint) : null);
   const fd = (label, input, hint, cls) => h('div', { class: 'f' + (cls ? ' ' + cls : '') }, h('span', {}, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
@@ -4202,13 +4238,26 @@ async function pageEdit(id) {
     h('div', { class: 'al-body' }, h('div', { class: 'fgrid' },
       fl(h('span', {}, 'Webhook URLs ', h('span', { class: 'hint' }, '(one per line)')), notifyTa, 'Gets text, content, project, build, status, action, commit, url and reason.', 'full'),
       fl('Notify on', notifySel))));
+  // --- offline alerts: a service of the stack stops or comes back
+  const watchOn = h('input', { type: 'checkbox', checked: !f.watch.off, onchange: (ev) => { f.watch.off = !ev.target.checked; watchGrace.disabled = f.watch.off; markDirty(); } });
+  const watchGrace = h('input', { class: 'inp', type: 'number', min: '1', max: '1440', step: '1', placeholder: String(WATCH_GRACE.service / 60), disabled: f.watch.off,
+    value: f.watch.grace ? String(Math.round(f.watch.grace / 60)) : '',
+    oninput: (ev) => { const n = Number(ev.target.value); f.watch.grace = ev.target.value === '' || !(n > 0) ? 0 : Math.round(n) * 60; markDirty(); } });
+  const watchTicked = () => f.alerts.some((a) => a.enabled && a.events.includes('down'));
+  const watchBox = h('div', { class: 'stack' }, h('div', { class: 'ed-subh' }, 'Offline alerts'),
+    h('label', { class: 'check' }, watchOn, h('div', {}, h('b', {}, 'Alert when a service of this stack stops'),
+      h('span', { class: 'hint' }, 'A service counts as down when a container keeps restarting or is unhealthy, or when none of its containers runs: it exited with an error, never started, is paused or was removed outside Dockup. Containers that exit with code 0 finished their job and are fine. Nothing is checked while Dockup deploys or restarts the stack, and after Stop or Down until the next deploy.'))),
+    h('div', { class: 'fgrid' }, fl('Grace period (minutes)', watchGrace, 'How long a service has to stay down before it counts, so a quick restart sends nothing. Empty means 1 minute.')),
+    h('div', { class: 'hint' }, 'One message goes to the channels above that send on ', h('b', {}, 'Server or service down'), ' when it goes down, and one to those that send on ', h('b', {}, 'Back online'), ' when it is back. They also hear when this project’s server goes offline. Down services show on the project and on Activity.'),
+    p && p.watchNote ? h('div', { class: 'callout warn' }, icon('download'), h('div', {}, p.watchNote)) : null);
   const alerts = section('alerts', 'Retention & Alerts', 'History size and where build alerts go.',
     h('div', { class: 'fgrid' }, fl('Builds to keep', inp('keep', { type: 'number', min: '0', max: '1000', placeholder: '50' }), 'Older builds and their logs are removed. Empty keeps 50.')),
     h('div', {}, h('div', { class: 'ed-subh' }, 'Alert channels'),
       h('div', { class: 'hint al-lead' }, 'Pick a service, then the saved credentials it sends with and the events, and press Send test. Keys live on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page, encrypted on the hub.'),
       addTiles),
     alertSlot,
-    generic);
+    generic,
+    watchBox);
 
   // --- danger
   const danger = p ? section('danger', 'Danger zone', 'Disable automation or delete the project.',
@@ -4231,7 +4280,8 @@ async function pageEdit(id) {
     steps: () => [f.healthUrl ? 'health check' : 'no health check', f.preCmd ? 'pre hook' : null, f.postCmd ? 'post hook' : null, f.pull ? 'pull images' : null, f.noCache ? 'no cache' : null,
       f.registries.length ? plural(f.registries.length, 'registry login') : null, f.hookSecrets.length ? plural(f.hookSecrets.length, 'hook secret') : null].filter(Boolean).join(' · '),
     triggers: () => (f.cron ? 'schedule ' + f.cron + (f.pollScm ? ' (if changed)' : '') : 'no schedule') + (f.source.kind === 'git' ? ' · deploys on ' + trigDesc(f.triggers, f.source.branch || 'main') + ((f.triggers.paths || []).length || (f.triggers.ignore || []).length ? ' · path rules' : '') : '') + (f.after.length ? ' · after ' + chainNames(f.after).join(', ') : '') + (f.requireApproval ? ' · approval required' : ''),
-    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts'),
+    alerts: () => 'keep ' + (f.keep || 50) + ' builds · ' + ([...new Set(f.alerts.map((a) => (ALERT_KINDS[a.kind] || {}).t))].concat(f.notifyUrls.length ? [plural(f.notifyUrls.length, 'webhook')] : []).join(', ') || 'no alerts') +
+      (f.watch.off ? ' · offline alerts off' : watchTicked() ? ' · offline alerts' : ''),
     check: () => lastCheck || 'Not run yet',
     danger: () => f.disabled ? 'Disabled: webhooks and schedules are ignored' : 'Disable or delete the project',
   };
@@ -4648,11 +4698,36 @@ async function pageServers() {
     if (!Number.isInteger(n) || n < 0 || n > 64) { fail(new Error('Enter a whole number from 0 to 64')); return; }
     try { await api('PUT', '/api/servers/' + s.id + '/slots', { slots: n }); toast(n ? s.name + ' runs up to ' + n + ' build' + (n > 1 ? 's' : '') + ' at once' : s.name + ' has no build limit'); load(); } catch (x) { fail(x); }
   };
+  // offline alerts: on/off, grace period and the credentials that get them
+  const setWatch = async (s) => {
+    let creds = [];
+    try { creds = (await api('GET', '/api/credentials')).filter((c) => ALERT_KINDS[c.kind]); } catch (x) { fail(x); return; }
+    const w = { off: !!(s.watch && s.watch.off), grace: (s.watch && s.watch.grace) || 0, credIds: ((s.watch && s.watch.credIds) || []).slice() };
+    const def = WATCH_GRACE.server / 60;
+    const grace = h('input', { class: 'inp', type: 'number', min: '1', max: '1440', step: '1', placeholder: String(def), value: w.grace ? String(Math.round(w.grace / 60)) : '', disabled: w.off });
+    const on = h('input', { type: 'checkbox', checked: !w.off, onchange: (e) => { grace.disabled = !e.target.checked; } });
+    const pick = creds.length ? multiPick(creds.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), w.credIds, () => {}, { placeholder: 'Only the project channels' })
+      : h('div', { class: 'hint' }, 'No Telegram, Discord, Slack or email credential saved yet. Add one on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page.');
+    modal({ title: 'Offline alerts for ' + s.name, wide: true,
+      sub: s.local ? 'The hub runs this server itself, so it only counts as offline when Docker on it cannot be reached.' : 'Sent when the agent stops reporting to the hub (the machine is down, the agent stopped or the network broke) or Docker on it cannot be reached, and again when it is back.',
+      body: [h('label', { class: 'check' }, on, h('div', {}, h('b', {}, 'Alert when this server goes offline'),
+        h('span', { class: 'hint' }, 'Not while its agent updates itself. After a hub restart, agents get the grace period to reconnect.'))),
+        h('label', { class: 'f' }, 'Grace period (minutes)', grace, h('span', { class: 'hint' }, 'How long it has to stay offline before it counts, so a short network drop sends nothing. Empty means ' + def + ' minutes.')),
+        h('div', { class: 'f' }, h('span', {}, 'Also send to'), pick, h('span', { class: 'hint' }, 'Saved notification credentials that get this server’s alerts. The alert channels of its projects that send on Server or service down hear about it too; each credential gets one message.'))],
+      actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
+        const n = grace.value === '' ? 0 : Number(grace.value);
+        if (!Number.isInteger(n) || n < 0 || n > 1440) throw new Error('Enter whole minutes from 1 to 1440, or leave it empty');
+        await api('PUT', '/api/servers/' + s.id + '/watch', { off: !on.checked, grace: n * 60, credIds: w.credIds });
+        toast(on.checked ? 'Offline alerts on for ' + s.name : 'Offline alerts off for ' + s.name); load(); return true;
+      } }] });
+  };
+  const watchTxt = (s) => s.watch && s.watch.off ? 'off' : 'on · ' + Math.round(((s.watch && s.watch.grace) || WATCH_GRACE.server) / 60) + ' min';
   const actions = (s) => can('admin') ? h('button', { class: 'btn xs ghost srv-more', type: 'button', 'aria-label': 'Server actions', title: 'Server actions', onclick: (e) => {
     e.stopPropagation();
-    if (s.local) { menu(e.currentTarget, [{ header: s.name }, { label: 'Build slots…', icon: 'builds', run: () => setSlots(s) }]); return; }
+    if (s.local) { menu(e.currentTarget, [{ header: s.name }, { label: 'Build slots…', icon: 'builds', run: () => setSlots(s) }, { label: 'Offline alerts…', icon: 'alerts', run: () => setWatch(s) }]); return; }
     menu(e.currentTarget, [{ header: s.name },
       { label: 'Build slots…', icon: 'builds', run: () => setSlots(s) },
+      { label: 'Offline alerts…', icon: 'alerts', run: () => setWatch(s) },
       s.canUpdate ? { label: 'Update agent to ' + boot.version, icon: 'download', run: () => updateAgent(s) } : null,
       { label: 'Move to another machine', icon: 'rocket', run: () => moveServerFlow(s, load) },
       s.filePaths ? { label: 'Save server files now', icon: 'file', run: () => saveServerFiles(s, load) } : null,
@@ -4713,7 +4788,11 @@ async function pageServers() {
           fact('Agent version', s.version ? (outdated ? h('span', { title: 'Hub runs ' + boot.version }, s.version + ' ⚠') : s.version) : '–', outdated ? 'warnc' : ''),
           fact('Projects', String(s.projects)),
           fact('Build slots', s.slots ? s.slots + ' at once' + (s.slotWait ? ' · ' + s.slotWait + ' waiting' : '') : 'no limit', s.slotWait ? 'warnc' : ''),
-          fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc')),
+          fact('Last seen', s.local ? 'now' : isZero(s.lastSeen) ? 'never connected' : ago(s.lastSeen), s.online ? '' : 'badc'),
+          fact('Offline alerts', watchTxt(s), s.watch && s.watch.off ? 'faint' : '')),
+        s.outage ? h('div', { class: 'srv-upd bad', role: 'status' }, icon('alert'), h('span', { class: 'srv-upd-t' }, 'Offline since ' + ago(s.outage.since) + ': ' + s.outage.reason + '. ' +
+          (s.outage.sent ? 'Alert sent.' : 'No alert sent: no channel picked for it.'))) : null,
+        s.oldAgent && s.online ? h('div', { class: 'srv-upd warn', role: 'status' }, h('span', { class: 'srv-upd-t' }, 'This agent is too old to report its containers, so its projects get no service offline alerts. Update it to ' + boot.version + '.')) : null,
         updateRow(s), movedRow(s, load),
         h('div', { class: 'srv-act' }, h('span', { class: 'srv-act-l' }, 'Activity'),
           s.running.length ? h('span', { class: 'runc m' }, h('span', { class: 'dot sm run pulse' }), ' ', s.running.join(', ')) : h('span', { class: 'faint m' }, 'idle'),
@@ -6699,6 +6778,7 @@ const READY = [
   ['first', 'The first deploy succeeded and the app answers'],
   ['auto', 'Deploys are automated: webhook, GitHub App or schedule'],
   ['notify', 'Failure notifications go to Slack, Discord or a webhook'],
+  ['offline', 'An alert channel sends on **Server or service down** and **Back online**, so you hear when a server or a service stops'],
   ['rollback', 'A rollback has been tried once, so the team knows how'],
   ['https', 'Dockup is behind HTTPS and `DOCKUP_URL` is set'],
   ['backup', 'A Dockup backup from System Settings → Backup & move is kept somewhere safe, with its passphrase'],
@@ -6983,10 +7063,24 @@ const GUIDE = [
     ]),
     dList([
       '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
-      '**Activity** (under Dashboard): what is running right now, with Cancel, and the latest deployments.',
+      '**Offline alerts**: tick **Server or service down** and **Back online** on an alert channel to hear when the project\'s server goes offline or a service of its stack stops. See below.',
+      '**Activity** (under Dashboard): what is running right now, with Cancel, the latest deployments, and servers and services that went offline.',
       '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
       '**History**: keep 50 builds per project by default (Retention & Alerts → Builds to keep); older logs are removed. Builds and the audit log live in a small SQLite file, `history.db`, so memory stays flat as history grows.',
       '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
+    ]),
+    dH('Server and service offline alerts'),
+    dP('Dockup tells you once when a server or a service goes down, and once when it is back. It only uses what it already sees: whether the agent reports to the hub, and the state of the stack\'s containers. It is not a monitoring system; keep your own for metrics and URL checks.'),
+    dTable(['What', 'Counts as down when', 'Set it in'], [
+      ['**Server**', 'Its agent is not connected or stopped reporting, or Docker on it cannot be reached. The hub\'s own server only counts when Docker cannot be reached.', 'Servers → **⋯** → **Offline alerts**: on or off, the grace period (2 minutes by default) and saved credentials that also get them.'],
+      ['**Service**', 'A container keeps restarting (3 restarts in 5 minutes) or is unhealthy, or none of its containers runs: it exited with an error, never started, is paused or was removed outside Dockup. Exit code 0 counts as a finished job, and the load balancer\'s stopped spare copies are fine.', 'Configure → Retention & Alerts → **Offline alerts**: on or off and the grace period (1 minute by default).'],
+    ]),
+    dList([
+      'Alert channels that tick **Server or service down** get the down message, those that tick **Back online** get the recovery, with how long it lasted. New channels tick both.',
+      'A server alert also goes to the channels of every project on it. Each saved credential gets one message, and services that go down together come in one message.',
+      'No alert while Dockup deploys, restarts, stops or takes the stack down, for 45 seconds after, while an agent updates itself, or for a grace period after the hub restarts. After **Stop** or **Down** the project is not watched until its next deploy.',
+      'Down servers and services show on the server card, the project page, the project card and on Activity, and each change is in the audit log.',
+      'Service alerts need agents of this version or later: older agents get a note on their server card, and their projects only get server alerts until they are updated.',
     ]),
   ] },
   { id: 'production', n: 9, title: 'Production safety & scale', icon: 'shield', lead: 'Optional settings for stacks where a bad release costs real money.', body: () => [
@@ -7055,6 +7149,8 @@ const GUIDE = [
       ['`bind source path does not exist`', 'A volume points at a host path that is missing. Create it, or fix the path (relative to the compose file).'],
       ['Health check times out', 'Make sure the URL is reachable from Dockup (not `localhost` when Dockup runs in Docker), and raise the timeout for slow starts.'],
       ['Agent offline', 'On that server: `systemctl status dockup-agent` or `docker logs dockup-agent`. Deploys wait in the queue for 5 minutes.'],
+      ['No offline alert came', 'Tick **Server or service down** on an alert channel of the project (or pick credentials under Servers → ⋯ → Offline alerts), check that the outage lasted longer than the grace period, and that the server card shows no note about an old agent.'],
+      ['A service shows as down but runs fine', 'It may be a container left from earlier that exited with an error. Remove it, or redeploy: a deploy resets what Dockup expects to see.'],
       ['Agent stops with `DOCKUP_HUB uses plain http://`', 'Put the hub behind HTTPS and use that address. Localhost and Tailscale addresses are allowed; on a closed network set `DOCKUP_ALLOW_INSECURE=1` on the agent.'],
       ['`repo must use https:// or ssh`', 'Change the repository URL to its `https://` or `git@` form.'],
       ['`already uses the compose name`', 'Two projects on one server would share containers. Pick a more distinct project name.'],

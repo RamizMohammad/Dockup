@@ -342,6 +342,36 @@ type Server struct {
 	// Slots is how many builds may run on this server at once; others wait
 	// in the queue for a free slot. 0 = no limit. SCM polls do not use one.
 	Slots int `json:"slots,omitempty"`
+	// Watch sets the offline alerts for this server; nil = on, defaults.
+	Watch *Watch `json:"watch,omitempty"`
+}
+
+// Watch sets offline alerts for a server (its agent stops reporting) or a
+// project (a service of its stack stops). Nil or zero is on, with the
+// default grace period.
+type Watch struct {
+	Off   bool `json:"off,omitempty"`   // no offline alerts
+	Grace int  `json:"grace,omitempty"` // seconds down before it counts, 0 = default
+	// CredIDs (servers only) are the saved notification credentials that
+	// get the server's alerts, beside the alert channels of its projects
+	// that send on "down" and "up".
+	CredIDs []string `json:"credIds,omitempty"`
+}
+
+// Outage is a server or a service that stayed down past its grace period.
+// Open outages (Until zero) are kept until they end; ended ones are kept as
+// recent history for the Activity page.
+type Outage struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // server | service
+	ServerID  string    `json:"serverId"`
+	ProjectID string    `json:"projectId,omitempty"`
+	Service   string    `json:"service,omitempty"`
+	Reason    string    `json:"reason"`
+	Since     time.Time `json:"since"`
+	Until     time.Time `json:"until,omitempty"`
+	Sent      int       `json:"sent"`            // alerts sent when it began (0 = no channel picked or none worked)
+	Ended     string    `json:"ended,omitempty"` // why it ended without coming back: alerts turned off, project or server removed
 }
 
 type Credential struct {
@@ -526,6 +556,9 @@ type Project struct {
 	RepoFile *RepoFile `json:"repoFile,omitempty"`
 	// Skips are the newest pushes the trigger rules did not deploy.
 	Skips []Skip `json:"skips,omitempty"`
+	// Watch sets the service offline alerts; nil = on, defaults. Its
+	// alert channels choose whether they send on "down" and "up".
+	Watch *Watch `json:"watch,omitempty"`
 }
 
 // Triggers are a project's trigger rules; see repocfg.Triggers.
@@ -653,7 +686,7 @@ type Alert struct {
 	Kind    string   `json:"kind"` // telegram | discord | slack | email
 	Name    string   `json:"name,omitempty"`
 	Enabled bool     `json:"enabled"`
-	Events  []string `json:"events"`            // success | failed | health | recovered | cancelled
+	Events  []string `json:"events"`            // success | failed | health | recovered | cancelled | down | up
 	CredIDs []string `json:"credIds,omitempty"` // saved notification credentials of the same kind
 	// The fields below are from before alerts used saved credentials. They
 	// are moved into credentials on start and stay empty after that.
@@ -1008,6 +1041,7 @@ type State struct {
 	NextNum    map[string]int  `json:"nextNum"`
 	Instance   *Instance       `json:"instance,omitempty"`
 	Backups    []*BackupRecord `json:"backups,omitempty"`
+	Outages    []*Outage       `json:"outages,omitempty"`
 }
 
 type Store struct {

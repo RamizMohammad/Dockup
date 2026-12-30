@@ -80,6 +80,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/servers/{id}/stacks/adopt", h.auth("admin", h.adoptStack))
 	m.HandleFunc("POST /api/servers/{id}/moved/dismiss", h.auth("admin", h.dismissMoved))
 	m.HandleFunc("PUT /api/servers/{id}/slots", h.auth("admin", h.setServerSlots))
+	m.HandleFunc("PUT /api/servers/{id}/watch", h.auth("admin", h.setServerWatch))
 	m.HandleFunc("GET /api/credentials", h.authProjectAdmin(h.listCreds))
 	m.HandleFunc("POST /api/credentials", h.auth("admin", h.createCred))
 	m.HandleFunc("PUT /api/credentials/{id}", h.auth("admin", h.updateCred))
@@ -238,6 +239,10 @@ type serverView struct {
 	FilePaths int          `json:"filePaths"`        // paths of this server a backup collects
 	Unpack    *unpackState `json:"unpack,omitempty"` // latest write-back of saved files
 
+	Watch    *store.Watch  `json:"watch,omitempty"`    // offline alerts (nil = on, defaults)
+	Outage   *store.Outage `json:"outage,omitempty"`   // open outage: offline past its grace period
+	OldAgent bool          `json:"oldAgent,omitempty"` // its agent sends no container states (no service alerts)
+
 	Slots    int `json:"slots"`    // builds that may run at once, 0 = no limit
 	SlotWait int `json:"slotWait"` // queued builds waiting for a free slot
 }
@@ -267,6 +272,17 @@ func (h *Hub) serverViews(u *store.User) []serverView {
 				}
 			}
 			v.Slots = sv.Slots
+			if sv.Watch != nil {
+				c := *sv.Watch
+				c.CredIDs = append([]string{}, sv.Watch.CredIDs...)
+				v.Watch = &c
+			}
+			for _, o := range s.Outages {
+				if o.Kind == "server" && o.ServerID == sv.ID && o.Until.IsZero() {
+					c := *o
+					v.Outage = &c
+				}
+			}
 			for _, b := range s.Builds {
 				if b.ServerID == sv.ID && b.Status == "queued" && b.Wait != "" && sees(vis, b.ProjectID) {
 					v.SlotWait++
@@ -291,6 +307,7 @@ func (h *Hub) serverViews(u *store.User) []serverView {
 		h.mu.Unlock()
 		h.updateView(&out[i])
 		out[i].AutoUpdate = out[i].AutoUpdate && auto
+		out[i].OldAgent = h.svcWatchNote(out[i].ID, out[i].Local) != ""
 	}
 	return out
 }
@@ -392,6 +409,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var week []map[string]int
 	var approvals []approvalView
 	var skipped []skipView
+	var outages []outageView
 	// the last 7 days and each project's last deploy can be older than the
 	// builds kept in memory: read them from the history first, outside the lock
 	now := time.Now()
@@ -465,6 +483,16 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 			if p.LiveBranch != "" && p.Source.Kind == "git" {
 				m["liveBranch"] = p.LiveBranch // a one-off deploy of another branch is running
 			}
+			var down []string // services down past their grace period
+			for _, o := range s.Outages {
+				if o.Kind == "service" && o.ProjectID == p.ID && o.Until.IsZero() {
+					down = append(down, o.Service)
+				}
+			}
+			if len(down) > 0 {
+				sort.Strings(down)
+				m["down"] = down
+			}
 			m["section"], m["pinned"] = placeProject(s, p, active, time.Now())
 			m["active"] = active
 			if sv != nil {
@@ -532,6 +560,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		week = days
 		approvals = h.approvalViews(s, u)
 		skipped = skipViews(s, vis, 10)
+		outages = h.outageViews(s, u, 12)
 	})
 	if projects == nil {
 		projects = []map[string]any{}
@@ -543,7 +572,7 @@ func (h *Hub) dashboard(w http.ResponseWriter, r *http.Request, u *store.User) {
 		}
 	}
 	stats["servers"], stats["online"] = len(servers), online
-	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week, "approvals": approvals, "skipped": skipped})
+	writeJSON(w, 200, map[string]any{"servers": servers, "projects": projects, "sections": sections, "recent": recent, "stats": stats, "week": week, "approvals": approvals, "skipped": skipped, "outages": outages})
 }
 
 func (h *Hub) listServers(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -664,6 +693,16 @@ func credUsers(s *store.State, c *store.Credential) []string {
 		}
 		if hit {
 			used = append(used, p.Name)
+		}
+	}
+	for _, sv := range s.Servers {
+		if sv.Watch != nil {
+			for _, id := range sv.Watch.CredIDs {
+				if id == c.ID {
+					used = append(used, "server "+sv.Name+" (offline alerts)")
+					break
+				}
+			}
 		}
 	}
 	return append(used, syncUsers(s, c)...)
@@ -858,6 +897,10 @@ type projectView struct {
 	// AfterHidden counts the projects this one deploys after that the
 	// caller cannot see; they are left out of After and kept on save.
 	AfterHidden int `json:"afterHidden,omitempty"`
+	// Outages are the project's services that are down past their grace
+	// period; WatchNote says why it gets no service alerts, if it does not.
+	Outages   []store.Outage `json:"outages,omitempty"`
+	WatchNote string         `json:"watchNote,omitempty"`
 }
 
 // view is what a user may see of a project. Only admins (who can edit it)
@@ -943,15 +986,27 @@ func (h *Hub) listProjects(w http.ResponseWriter, r *http.Request, u *store.User
 
 func (h *Hub) getProject(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var v *projectView
+	local := false
 	h.db.View(func(s *store.State) {
 		if p := h.projectByID(s, r.PathValue("id")); p != nil {
 			x := h.view(p, u, r)
 			v = &x
+			for _, o := range s.Outages {
+				if o.Kind == "service" && o.ProjectID == p.ID && o.Until.IsZero() {
+					v.Outages = append(v.Outages, *o)
+				}
+			}
+			if sv := h.serverByID(s, p.ServerID); sv != nil {
+				local = sv.Local
+			}
 		}
 	})
 	if v == nil {
 		fail(w, 404, "not found")
 		return
+	}
+	if !watchOff(v.Watch) {
+		v.WatchNote = h.svcWatchNote(v.ServerID, local)
 	}
 	writeJSON(w, 200, v)
 }
@@ -1015,6 +1070,8 @@ type projectInput struct {
 
 	Triggers   *store.Triggers   `json:"triggers"`
 	RepoConfig *store.RepoConfig `json:"repoConfig"`
+	// Watch is the service offline alerts; nil keeps the saved setting.
+	Watch *store.Watch `json:"watch"`
 }
 
 var serviceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -1293,6 +1350,10 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 		if err = checkProjectCreds(s, &in); err != nil {
 			return
 		}
+		if err = cleanWatch(s, in.Watch, false); err != nil {
+			err = errors.New("offline alerts: " + err.Error())
+			return
+		}
 		alerts, aerr := resolveAlerts(s, in.Alerts)
 		if aerr != nil {
 			err = aerr
@@ -1341,6 +1402,14 @@ func (h *Hub) saveProject(w http.ResponseWriter, r *http.Request, u *store.User)
 			p.RepoFile = nil
 		}
 		p.Triggers, p.RepoConfig = in.Triggers, in.RepoConfig
+		if in.Watch != nil {
+			if !in.Watch.Off && in.Watch.Grace == 0 {
+				p.Watch = nil
+			} else {
+				c := *in.Watch
+				p.Watch = &c
+			}
+		}
 		saved = *p
 	})
 	if err != nil {

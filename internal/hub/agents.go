@@ -139,6 +139,11 @@ type agentInfo struct {
 	SelfUpdate *string `json:"selfUpdate"`
 	// Scale is what the agent's autoscalers last saw (nil from older agents)
 	Scale []runner.ScaleStatus `json:"scale"`
+	// Services is every container of the Compose stacks on the agent's
+	// server, for service offline alerts (nil from older agents);
+	// ServicesErr says why the agent could not read them.
+	Services    *[]runner.ContainerState `json:"services"`
+	ServicesErr string                   `json:"servicesErr"`
 }
 
 // scaleStatus is the latest autoscaler reading for a project: from this
@@ -176,6 +181,7 @@ func (h *Hub) touch(id string, in *agentInfo) {
 		h.reconcile(id, *in.Running)
 	}
 	if in != nil {
+		h.noteAgent(id, in.Services, in.ServicesErr)
 		h.mu.Lock()
 		h.scaleMu.Lock()
 		h.scaleStat[id] = in.Scale

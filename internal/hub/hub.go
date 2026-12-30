@@ -72,6 +72,8 @@ type Hub struct {
 	scaleMu   sync.Mutex                      // guards scaleStat only, so views can read it under the state lock
 	scaleStat map[string][]runner.ScaleStatus // serverID -> its agent's autoscaler readings
 	httpSrv   *http.Server
+	watchMu   sync.Mutex  // guards watch only; never held while taking the state lock
+	watch     *watchState // offline alerts: pings, container states, pending outages
 }
 
 func New(cfg Config) (*Hub, error) {
@@ -114,6 +116,7 @@ func New(cfg Config) (*Hub, error) {
 		packs:     map[string]*packWait{},
 		stackReqs: map[string]*stackWait{},
 		unpacks:   map[string]*unpackState{},
+		watch:     newWatchState(),
 	}
 	h.logs.onStage = h.stageEvent
 	if err := db.CheckKey(); err != nil {
@@ -178,6 +181,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	go h.previewLoop(ctx)
 	go h.janitor(ctx)
 	go h.syncLoop(ctx)
+	go h.watchLoop(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- h.httpSrv.ListenAndServe() }()
 	log.Printf("dockup %s listening on %s (data: %s)", h.cfg.Version, h.cfg.Addr, h.cfg.DataDir)

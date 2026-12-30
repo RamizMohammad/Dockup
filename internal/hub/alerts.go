@@ -28,7 +28,8 @@ import (
 // URLs and SMTP host the user entered. Keys are sealed with the instance key
 // and never sent back to the UI.
 
-var alertEvents = map[string]bool{"success": true, "failed": true, "health": true, "recovered": true, "cancelled": true}
+// down and up are server and service offline alerts (watch.go).
+var alertEvents = map[string]bool{"success": true, "failed": true, "health": true, "recovered": true, "cancelled": true, "down": true, "up": true}
 
 // smtpPresets fill host, port and security for the app password mode.
 var smtpPresets = map[string]store.AlertEmail{
@@ -518,7 +519,7 @@ func (h *Hub) migrateAlerts(s *store.State) {
 // alertMsg is one notification, shaped once and drawn by each channel in its
 // own format (Telegram HTML, Discord embed, Slack blocks, HTML email).
 type alertMsg struct {
-	Event    string // success | failed | health | recovered | cancelled | approval | test
+	Event    string // success | failed | health | recovered | cancelled | approval | test | down | up
 	Emoji    string
 	Head     string // "api #42 deployed", without the emoji
 	Summary  string // one plain sentence
@@ -544,11 +545,11 @@ func (m alertMsg) title() string { return strings.TrimSpace(m.Emoji + " " + m.He
 // color is the status colour used for Discord embeds, Slack bars and email.
 func (m alertMsg) color() int {
 	switch m.Event {
-	case "success", "recovered", "test":
+	case "success", "recovered", "test", "up":
 		return 0x22C55E
 	case "health", "approval":
 		return 0xF59E0B
-	case "failed":
+	case "failed", "down":
 		return 0xEF4444
 	}
 	return 0x94A3B8

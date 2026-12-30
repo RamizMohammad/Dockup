@@ -641,7 +641,7 @@ func Render(v *Values) ([]byte, []Field) {
 				[2]string{"events", flow(a.Events)}, [2]string{"credentials", flow(a.Credentials)})
 			rows = append(rows, r)
 		}
-		w.items("alerts", "Alerts: kind telegram | discord | slack | email, events success | failed |\nhealth | recovered | cancelled, credentials by name", "- kind: telegram\n      events: [failed, recovered]\n      credentials: [ops-bot]", rows)
+		w.items("alerts", "Alerts: kind telegram | discord | slack | email, events success | failed |\nhealth | recovered | cancelled | down | up, credentials by name", "- kind: telegram\n      events: [failed, recovered]\n      credentials: [ops-bot]", rows)
 	})
 	return []byte(w.b.String()), w.fields
 }

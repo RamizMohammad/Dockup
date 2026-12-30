@@ -104,7 +104,16 @@ func (a *Agent) ping() {
 		why = err.Error()
 	}
 	cancel()
-	b, _ := json.Marshal(map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running, "selfUpdate": why, "scale": runner.ScaleStatuses()})
+	// services: every container of the Compose stacks here, for the hub's
+	// service offline alerts; servicesErr when Docker could not be asked
+	sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
+	svcs, serr := a.run.ServiceStates(sctx)
+	scancel()
+	msg := map[string]any{"hostname": h, "os": o, "docker": d, "version": a.Version, "running": running, "selfUpdate": why, "scale": runner.ScaleStatuses(), "services": svcs}
+	if serr != nil {
+		msg["services"], msg["servicesErr"] = []runner.ContainerState{}, serr.Error()
+	}
+	b, _ := json.Marshal(msg)
 	a.do("POST", "/api/agent/ping", bytes.NewReader(b), "application/json")
 }
 
