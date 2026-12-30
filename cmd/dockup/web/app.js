@@ -5353,6 +5353,79 @@ function syncLogModal(x, r) {
   load();
 }
 
+// ---- sync flow: source and target as matched cards joined by a moving link ----
+// The link shows direction and mode, moves while a run is going, and keeps the
+// last result's colour when idle. Reduced motion: the link stays still.
+const repoParts = (u) => { const s = repoShort(u); const i = s.indexOf('/'); return i > 0 ? { host: s.slice(0, i), path: s.slice(i + 1) } : { host: '', path: s }; };
+const repoIcon = (u) => /github\.com/i.test(u || '') ? 'github' : 'git';
+// run = moving now; wait = queued; ok / bad = the last result; idle = never ran or cancelled
+function syncState(r) {
+  if (!r) return 'idle';
+  return { running: 'run', queued: 'wait', success: 'ok', failed: 'bad' }[r.status] || 'idle';
+}
+const syncMode = (x) => x.kind === 'git' ? (x.force ? 'force' : 'ff') : 'arc';
+function syncLink(x, r, mini) {
+  const st = syncState(r), mode = syncMode(x);
+  const n = st === 'run' ? 3 : st === 'ok' && !mini ? 1 : 0;
+  const pk = (i) => h('span', { class: 'sf-pk', style: { '--i': i } }, mode === 'arc' && !mini ? icon('box') : null);
+  const mark = st === 'bad' ? icon('x') : st === 'wait' ? icon('clock') : null;
+  const what = { run: 'syncing now', wait: 'waiting to run', ok: 'last run worked', bad: 'last run failed', idle: r ? 'last run cancelled' : 'not run yet' }[st];
+  return h('div', { class: 'sf-link ' + st + ' ' + mode + (mini ? ' mini' : '') + (x.disabled ? ' off' : ''), role: 'img', 'aria-label': 'From source to target, ' + what },
+    h('span', { class: 'sf-port a' }), h('span', { class: 'sf-line' }, Array.from({ length: n }, (_, i) => pk(i))),
+    mark ? h('span', { class: 'sf-mark' }, mark) : null,
+    h('span', { class: 'sf-head' }, icon('right'), mode === 'force' ? icon('right') : null), h('span', { class: 'sf-port b' }));
+}
+// the list page's From → to cell
+function syncMini(x) {
+  const r = x.last && x.running && x.last.status !== 'running' && x.last.status !== 'queued' ? { status: 'running' } : x.last;
+  return h('div', { class: 'sf-row' },
+    h('span', { class: 'sf-chip', title: x.source.repo }, icon(repoIcon(x.source.repo)), h('span', { class: 'sf-ct' }, repoParts(x.source.repo).path), h('span', { class: 'sf-cb' }, x.source.branch)),
+    syncLink(x, r, true),
+    x.kind === 'git'
+      ? h('span', { class: 'sf-chip', title: x.target.repo }, icon(repoIcon(x.target.repo)), h('span', { class: 'sf-ct' }, repoParts(x.target.repo).path), h('span', { class: 'sf-cb' }, x.target.branch))
+      : h('span', { class: 'sf-chip', title: syncTo(x) }, icon('box'), h('span', { class: 'sf-ct' }, syncTo(x) || 'no destination')));
+}
+// the detail page's flow: Source card, the link, Target card, all the same height
+function syncFlow(x, r0, access, cred, row) {
+  const st = syncState(r0), mode = syncMode(x), live = st === 'run' || st === 'wait';
+  const repoId = (repo, branch) => { const p = repoParts(repo);
+    return h('div', { class: 'sf-id' }, h('span', { class: 'sf-ic' }, icon(repoIcon(repo))),
+      h('div', { class: 'sf-nm' }, h('b', { title: repo }, p.path || repo), h('span', {}, p.host || 'repository')),
+      h('span', { class: 'sf-br m', title: 'Branch' }, icon('branch'), branch)); };
+  const cap = (a) => live ? h('span', { class: 'sf-cap live' }, h('i'), a ? 'reading' : mode === 'arc' ? 'uploading' : 'writing') : h('span', { class: 'sf-cap' }, a ? 'from' : 'to');
+  const end = (side, ic, title, id, rows) => h('div', { class: 'card sf-end ' + side }, h('div', { class: 'card-h' }, h('h2', {}, icon(ic), title), cap(side === 'a')),
+    h('div', { class: 'card-b sf-body' }, id, h('dl', { class: 'cr-fp' }, rows)));
+  const src = end('a', 'git', 'Source', repoId(x.source.repo, x.source.branch), [row('Repository', h('span', { class: 'm' }, x.source.repo)), row('Access', access(x.source)),
+    row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
+  let dst;
+  if (x.kind === 'git') {
+    dst = end('b', 'branch', 'Target', repoId(x.target.repo, x.target.branch), [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Access', access(x.target)),
+      row('Mode', x.force ? 'Mirror (force push)' : 'Fast-forward only')]);
+  } else {
+    const ds = x.dests || [];
+    const done = r0 && r0.status !== 'running' && r0.status !== 'queued' ? r0.sent || [] : [];
+    const sdot = (d) => { const s = done.find((y) => y.dest === d.id); return s ? h('span', { class: 'dot ' + (s.ok ? 'ok' : 'bad'), title: s.ok ? 'uploaded in run #' + r0.number : s.err || 'upload failed' }) : null; };
+    const id = h('div', { class: 'sf-id' }, h('span', { class: 'sf-ic' }, icon('box')),
+      h('div', { class: 'sf-nm' }, h('b', {}, countOf(ds.length, 'destination')), h('span', {}, x.keep ? 'keeps the newest ' + x.keep + ' at each' : 'keeps every copy')),
+      h('span', { class: 'sf-br m' }, icon('file'), '.' + (x.format || 'zip')));
+    dst = end('b', 'box', 'Destinations', id, ds.length ? ds.map((d) => row(d.kind === 's3' ? 'S3' : 'Drive', h('span', { class: 'sf-dest' }, sdot(d),
+      h('span', { class: 'm' }, d.kind === 's3' ? d.bucket + (d.prefix ? '/' + d.prefix : '') : d.folder), h('span', { class: 'faint' }, ' · ' + cred(d.credentialId)))))
+      : [row('Where', 'none set')]);
+  }
+  const modeTxt = { force: 'Mirror · force push', ff: 'Fast-forward only', arc: (x.format || 'zip') + ' upload' }[mode];
+  const modeIc = { force: 'copy', ff: 'right', arc: 'send' }[mode];
+  const stTxt = { run: 'Syncing now', wait: 'Waiting to start', ok: r0 && r0.result === 'same' ? 'Already in sync' : 'In sync', bad: 'Last run failed', idle: r0 ? 'Last run cancelled' : 'Not run yet' }[st];
+  const stIc = { run: icon('loader', 'spin'), wait: icon('clock'), ok: icon('check'), bad: icon('x'), idle: icon('info') }[st];
+  const commit = st === 'ok' && x.lastCommit ? x.lastCommit : live && r0.commit ? r0.commit : null;
+  const sub = r0 ? '#' + r0.number + ' · ' + (live ? (SYNC_TRIG[r0.trigger] || r0.trigger) : ago(r0.finished && !isZero(r0.finished) ? r0.finished : r0.queued)) : can('operator') ? 'press Run now' : '';
+  const mid = h('div', { class: 'sf-mid' },
+    h('span', { class: 'sf-mode ' + mode, title: x.kind === 'git' ? (x.force ? 'The target branch is made the same as the source' : 'Commits only the target has stop the sync') : 'The branch is packed and uploaded' }, icon(modeIc), modeTxt),
+    syncLink(x, r0),
+    h('div', { class: 'sf-st ' + st, title: st === 'bad' && r0.reason ? r0.reason : '' }, stIc, h('b', {}, stTxt)),
+    h('div', { class: 'sf-sub' }, commit ? h('span', { class: 'sf-commit m', title: commit }, icon('commit'), short(commit)) : null, h('span', { class: 'm' }, sub)));
+  return h('div', { class: 'sf ' + st + ' ' + mode + (x.disabled ? ' off' : '') }, src, mid, dst);
+}
+
 async function pageSyncs() {
   const main = shell('sync');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
@@ -5379,7 +5452,7 @@ async function pageSyncs() {
     return h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
       h('td', {}, h('a', { class: 'cell-title', href: '#/sync/' + x.id, style: { fontWeight: 600 } }, x.name), x.disabled ? h('span', { class: 'badge mute', style: { marginLeft: '6px' } }, 'off') : null),
       h('td', {}, h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + (x.format || 'zip'))),
-      h('td', { class: 'm' }, repoShort(x.source.repo) + ' · ' + x.source.branch, h('div', { class: 'faint' }, '→ ' + syncTo(x))),
+      h('td', { class: 'sf-cell' }, syncMini(x)),
       h('td', { class: 'nowrap' }, syncTriggers(x).map((t) => h('span', { class: 'tag', style: { marginRight: '4px' } }, t))),
       h('td', { class: 'nowrap' }, r ? [badge(r.status), h('span', { class: 'm mute', title: fmtDate(r.queued) }, ' ' + ago(r.queued))] : h('span', { class: 'faint' }, 'never run')),
       h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } },
@@ -5419,20 +5492,19 @@ async function pageSync(id) {
   const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
   const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
   const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
-  const endCard = (title, ic, rows) => h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon(ic), title)), h('div', { class: 'card-b' }, h('dl', { class: 'cr-fp' }, rows)));
-  const src = endCard('Source', 'git', [row('Repository', h('span', { class: 'm' }, x.source.repo)), row('Branch', h('span', { class: 'm' }, x.source.branch)), row('Access', access(x.source)),
-    row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
-  const dst = x.kind === 'git'
-    ? endCard('Target', 'branch', [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Branch', h('span', { class: 'm' }, x.target.branch)), row('Access', access(x.target)),
-      row('Mode', x.force ? 'Mirror (force push)' : 'Fast-forward only')])
-    : endCard('Destinations', 'box', (x.dests || []).map((d) => row(d.kind === 's3' ? 'S3' : 'Google Drive', h('span', {}, h('span', { class: 'm' }, d.kind === 's3' ? d.bucket + (d.prefix ? '/' + d.prefix : '') : d.folder), h('span', { class: 'faint' }, ' · ' + cred(d.credentialId))))));
-  const trig = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs')),
-    h('div', { class: 'card-b stack' }, h('dl', { class: 'cr-fp' },
-      row('On push', x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'yes: GitHub App push events, or the webhook below' : 'yes: add the webhook below to the source repository') : 'no'),
-      row('Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'none'), row('By hand', 'Run now, for operators and admins')),
+  main.append(syncFlow(x, r0, access, cred, row));
+  const tile = (ic, k, v, on) => h('div', { class: 'sf-tile' + (on ? ' on' : '') }, h('span', { class: 'sf-tic' }, icon(ic)),
+    h('div', { class: 'sf-tx' }, h('span', { class: 'sf-tk' }, k), h('div', { class: 'sf-tv' }, v)));
+  const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook below' : 'Add the webhook below to the source repository') : 'Off';
+  const trig = h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs'),
+    h('span', { class: 'sub' }, syncTriggers(x).join(' · '))),
+    h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
+      tile('webhook', 'On push', pushTxt, x.onPush),
+      tile('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
+      tile('play', 'By hand', 'Run now, for operators and admins', true)),
     x.webhookUrl && x.onPush ? h('label', { class: 'f' }, 'Webhook for the source repository', h('div', { class: 'code-box' }, h('code', {}, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
       h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. The token in it is the secret; regenerate it under Edit.')) : null));
-  main.append(h('div', { class: 'grid g3', style: { alignItems: 'start' } }, src, dst, trig));
+  main.append(trig);
   const runs = x.runs || [];
   main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
     runs.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
