@@ -1940,7 +1940,7 @@ function projectCards(projects, opts) {
 
 // folderChips filters the cards by folder; nothing when no project has one
 function folderChips(projects, folders, folder, opts) {
-  if (folders.length < 2 && folders[0] === '') return null;
+  if (folders.length < 2) return null;
   const chip = (v, label, n) => h('button', { type: 'button', class: 'pc-chip' + (folder === v ? ' on' : ''),
     onclick: () => { if (opts.folder) opts.folder.v = v; if (opts.redraw) opts.redraw(); } }, v !== null ? icon('folder') : null, label, h('span', {}, n));
   return h('div', { class: 'pc-chips' }, chip(null, 'All', projects.length),
@@ -2125,8 +2125,9 @@ function projectSections(projects, sections, opts) {
           out.querySelectorAll('.sec.drop').forEach((x) => x.classList.remove('drop')); });
       }
       return card;
-    })) : h('div', { class: 'sec-empty' }, edit ? 'No projects here yet. Drag a card here, or use Move to section in a card\'s menu.' : 'No projects here yet.');
-    const el = h('section', { class: 'sec' + (isClosed ? ' closed' : '') }, head, body);
+    })) : h('div', { class: 'sec-empty' }, edit ? (board ? 'Drag a card here' : 'No projects here yet. Drag a card here, or use Move to section in a card\'s menu.') : 'No projects here yet.');
+    // an empty section takes less room: a narrow column, or a slim row
+    const el = h('section', { class: 'sec' + (isClosed ? ' closed' : '') + (list.length ? '' : ' empty') }, head, body);
     if (edit) {
       el.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop'); });
       el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
@@ -2186,17 +2187,19 @@ async function pageDashboard() {
   const main = shell('dashboard');
   let filter = '';
   const folder = { v: null };
-  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), cardsSlot = h('div', { class: 'grid g2 dash-row' });
-  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' }), draftsSlot = h('div'), slot = h('div', {}, skeleton('cards'));
+  const statsSlot = h('div', { class: 'dash-strip' }), cardsSlot = h('div', { class: 'grid g2 dash-row' });
+  const gsSlot = h('div', { class: 'gs-slot' }), apSlot = h('div', { class: 'ap-slot' }), draftsSlot = h('div', { class: 'drafts-slot' }), slot = h('div', {}, skeleton('cards'));
   const filterInp = h('input', { class: 'inp flt', style: { width: '300px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; drawProjects(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
-  main.append(pageHeader([], 'Dashboard', { sub: 'What needs you, then every project. Each project is one Docker Compose stack on one server. Updates live.',
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'),
-      h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  gsSlot, apSlot, statsSlot, cardsSlot,
-  h('section', { class: 'home-projects' }, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects')),
-    h('div', { class: 'filters' }, filterInp, sortSelect(() => drawProjects(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
-      h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot));
+  // one page: the title, a slim strip of numbers, anything that needs you,
+  // then one toolbar for the projects and the projects themselves
+  main.append(pageHeader([], 'Dashboard'),
+    gsSlot, apSlot, statsSlot, cardsSlot,
+    h('div', { class: 'filters dash-tools' }, filterInp, sortSelect(() => drawProjects(), { height: '34px', fontSize: '13px' }), layoutSlot,
+      h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize'), h('span', { class: 'grow' }),
+      can('admin') ? [h('a', { class: 'btn sm', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'),
+        h('a', { class: 'btn sm primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null),
+    draftsSlot, slot);
   draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
   const drawProjects = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: drawProjects, view: projView() })); };
   // the Rows / Board switch beside Customize, redrawn when the dialog changes it
@@ -2215,24 +2218,25 @@ async function pageDashboard() {
     const active = d.projects.filter((p) => !p.disabled).length;
     clear(apSlot);
     if ((d.approvals || []).length) apSlot.append(approvalsCard(d, redraw));
+    // the same shape for every number: icon, label, value, one line under it;
+    // colour only where something is wrong
+    const cell = (ic, label, value, foot, tone, extra) => h('div', { class: 'ds-cell' + (tone ? ' tone-' + tone : '') },
+      h('span', { class: 'ds-ic' }, icon(ic)), h('div', { class: 'ds-tx' }, h('span', { class: 'ds-k' }, label), h('b', { class: 'ds-v' }, value), h('span', { class: 'ds-f' }, foot)), extra || null);
+    const servers = new Set(d.projects.map((p) => p.serverId)).size;
     clear(statsSlot).append(
-      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, dh: active ? 'happy' : 'calm', chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
-        sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
-        foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + st.servers + ' server' + (st.servers > 1 ? 's' : '') : 'Create your first project' }),
-      kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
-        dh: !st.servers ? 'calm' : st.online < st.servers ? 'worried' : 'happy',
-        foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
-      kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
-        dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
-        foot: st.today ? 'Started since midnight' : 'Nothing deployed yet today' }),
-      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days',
-        dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[rateTone(rate, 90, 70)] || 'sleepy', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
-        body: h('div', { class: 'spark' }, d.week.map((x, i) => {
+      cell('folder', 'Active projects', String(active) + (active !== d.projects.length ? ' of ' + d.projects.length : ''),
+        d.projects.length ? 'On ' + servers + ' of ' + st.servers + ' server' + (st.servers === 1 ? '' : 's') + (folders ? ' · ' + folders + ' folder' + (folders > 1 ? 's' : '') : '') : 'No projects yet'),
+      cell('server', 'Servers online', st.online + ' / ' + st.servers,
+        offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : st.servers ? 'All agents connected' : 'No servers yet', offline.length ? 'warn' : null),
+      cell('rocket', 'Deployments today', String(st.today), st.running ? st.running + ' running now' : st.today ? 'Since midnight' : 'Nothing deployed yet today'),
+      cell('activity', 'Pass rate · 7 days', rate === null ? 'No builds' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
+        rate === null ? 'Nothing finished this week' : okc + ' of ' + fin + ' passed', rateTone(rate, 90, 70) === 'bad' ? 'bad' : rateTone(rate, 90, 70) === 'warn' ? 'warn' : null,
+        rate === null ? null : h('div', { class: 'spark ds-spark' }, d.week.map((x, i) => {
           const n = x.success + x.failed;
           const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
             title: dd.toLocaleDateString(undefined, { weekday: 'short' }) + ': ' + x.success + ' passed, ' + x.failed + ' failed' });
-        })) }));
+        }))));
     // builds and events live under System logs; the dashboard keeps what
     // went wrong: outages and pushes that were turned away
     clear(cardsSlot);
