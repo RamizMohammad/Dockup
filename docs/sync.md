@@ -57,6 +57,50 @@ The two ends can use different hosts and different credentials (for example GitH
   git --git-dir /var/lib/dockup/sync/<sync id> push <target url> refs/dockup/replaced/<time>:refs/heads/recovered
   ```
 
+### Commit as one user
+
+By default the target gets the source's own commits, so its history shows the original authors. To have
+the target show one person instead, open the sync's **Edit** form and under **Commits on the target** pick
+**Commit as one user**, then enter:
+
+- **Name** and **Email:** the author of every commit Dockup makes on the target.
+- **Use a different committer** (optional): a committer name and email. Off, the author is also the
+  committer.
+- **Commit message** (optional): a template. `{subject}` (the source commit's first line), `{commit}` (its
+  short hash), `{sha}` (the full hash), `{branch}` (the source branch), `{repo}` (the source repository) and
+  `{date}` (UTC) are filled in. Empty uses `Sync {commit}: {subject}`. Keep `{repo}` out when the source is
+  private and the target is not.
+
+Then each run:
+
+1. Fetches the source branch, as above.
+2. Compares the files at the tip of the source with the files at the tip of the target. When they match,
+   nothing is committed.
+3. Otherwise makes **one new commit** holding exactly the source's files, by that name and email, on top of
+   the target branch's history (or as the first commit of a new branch), and pushes it. Nothing is
+   force-pushed: the target's history is kept, and several source commits since the last run become one
+   commit on the target. The source commits and their authors never reach the target.
+
+The first run goes on top of whatever the target branch already has. After that, Dockup remembers the
+commit it made. If someone pushes to the target outside Dockup:
+
+- **Stop and change nothing** (the default): the run fails, says how many commits came from outside, and
+  pushes nothing. Bring those changes into the source, or switch to Overwrite.
+- **Overwrite: commit on top anyway:** the new commit replaces their changes with the source's files. Their
+  commits stay in the target's history.
+
+A few things to know:
+
+- GitHub (and GitLab) show the commit under an account only when its email is one of that account's
+  emails; otherwise they show the name alone. GitHub's `<id>+<login>@users.noreply.github.com` address works.
+- The push still uses the target's access (a credential or the GitHub App). Commit as changes only the name
+  and email written in the commit, not who is allowed to push.
+- The commits are not signed, so a branch rule that requires signed commits refuses them.
+- Turning Commit as on or off, or changing the target, starts afresh: the next run counts as a first run.
+
+The sync's page shows a **Commit as** card with the author, the committer and the message. Each run in the
+history shows the commit Dockup made, and alerts carry **Commit as** and a linked **New commit**.
+
 Pushes that change `.github/workflows/` need a token with the `workflow` scope (GitHub App: *Workflows: Read and
 write*). A branch protection rule on the target can also refuse the push; the run log says which.
 
@@ -150,7 +194,8 @@ New syncs start with **Failed** and **Works again**: a sync that runs on every p
 well and speaks up when something changes. Add **When it starts** or **Worked** to hear about every run.
 
 Each alert names the sync and run number, the source and target (or destinations), what started it, the
-commit with its subject (linked on GitHub, GitLab and Bitbucket), the mode and the duration. **Open in Dockup**
+commit with its subject (linked on GitHub, GitLab and Bitbucket), the mode, for Commit as syncs the author and
+the new commit, and the duration. **Open in Dockup**
 links to the sync's page when `DOCKUP_URL` is set.
 
 The sync's page has an **Alerts** card: when it sends, the credentials it uses, and the last alert with how
@@ -159,7 +204,8 @@ it. A run that a hub restart cut short counts as failed and sends a Failed alert
 
 ## History and logs
 
-Each sync keeps its newest 40 runs, with the commit, what happened (fast-forwarded, force-pushed, archived…),
+Each sync keeps its newest 40 runs, with the commit, what happened (fast-forwarded, force-pushed, committed as
+a user, archived…),
 how long it took and the log. Logs are in the hub's `logs/` folder beside build logs and are deleted with
 the run or the sync. Tokens and keys are masked in every log line, also in their base64 form, and never put in
 a repository URL (a URL with a token in it is refused: save the token as a credential).
@@ -171,7 +217,7 @@ a repository URL (a URL with a token in it is refused: save the token as a crede
 | `GET /api/syncs` | viewer | all syncs, each with its last run |
 | `GET /api/syncs/{id}` | viewer | one sync with its runs and kept archives |
 | `GET /api/syncs/{id}/runs/{run}/log` | viewer | a run's log, as text |
-| `POST /api/syncs` / `PUT /api/syncs/{id}` | admin | create or change a sync (the body is what the form sends) |
+| `POST /api/syncs` / `PUT /api/syncs/{id}` | admin | create or change a sync (the body is what the form sends; `"commitAs": {"name", "email", "committerName", "committerEmail", "message"}` or `null`) |
 | `DELETE /api/syncs/{id}` | admin | delete a sync, its history and its cache |
 | `POST /api/syncs/{id}/run` | operator | run now |
 | `POST /api/syncs/{id}/cancel` | operator | stop the running run |
