@@ -33,7 +33,8 @@ Every account can add both from **Account & Security**.
   the domain means adding passkeys again. Removing a passkey signs out the sessions it started. The sign-in page also
   offers passkeys in the username field's suggestions where the browser supports it.
 - **Installed app**: Dockup installed with Chrome's **Install** or Safari's **Add to Dock** only sees the passkeys
-  that browser keeps. A passkey saved in Chrome (Google Password Manager) is not offered to a Safari Dock app, and one
+  that browser and Chrome profile keep, at the address it was installed from. If that address is not the one in
+  `DOCKUP_URL` (an IP, another domain, `www.`), the sign-in page says so: install the app again from `DOCKUP_URL`. A passkey saved in Chrome (Google Password Manager) is not offered to a Safari Dock app, and one
   in iCloud Keychain may not be offered to Chrome unless Chrome is allowed to use iCloud Keychain. Install from the
   browser that holds your passkey, or sign in with your password in the app once and add a passkey there.
 - **Authenticator app** (TOTP: Google Authenticator, Microsoft Authenticator, 1Password, Authy…): after a password,

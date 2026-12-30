@@ -863,7 +863,12 @@ function keepPasskeyFresh(kind, el) {
 // Dockup opened as an installed app (Chrome "Install", Safari "Add to Dock",
 // Home Screen) rather than in a browser tab.
 const installedApp = () => !!((window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches)) || navigator.standalone);
-const PK_APP_HELP = 'This app only sees passkeys saved where the browser you installed it from keeps them. A passkey saved in Chrome (Google Password Manager) is not offered to an app added to the Dock from Safari, and one in iCloud Keychain may not be offered to Chrome. Sign in with your password here once and add a passkey for this app on your Account page, or install Dockup from the browser that holds your passkey.';
+const pkHelp = () => 'This window found no passkey for ' + (boot.pkRpId || location.hostname) + '. ' + (installedApp()
+  ? 'An installed app only sees the passkeys of the browser and the Chrome profile it was installed from, at the address it was installed from. Check that the passkey shows in that profile\'s password manager, or sign in with your password here once and add a passkey on your Account page.'
+  : 'Passkeys are kept per browser and Chrome profile: use the one where you added it, or sign in with your password and add one here.');
+// pkElsewhere says when this page is on another address than the one the
+// hub's passkeys belong to (DOCKUP_URL), where the browser can offer none.
+const pkElsewhere = () => !!(boot.pkOrigin && location.origin !== boot.pkOrigin);
 // Only one passkey request can be open at a time: the username field's
 // autofill request (conditional) is cancelled before any other.
 let pkCond = null;
@@ -881,7 +886,7 @@ async function passkeySignIn() {
     cred = await navigator.credentials.get({ publicKey: { challenge: b64uDec(o.challenge), rpId: o.rpId, userVerification: o.userVerification, timeout: o.timeout, allowCredentials: [] } });
   } catch (e) {
     const x = passkeyErr(e);
-    if (e && e.name === 'NotAllowedError' && installedApp()) x.message += '. ' + PK_APP_HELP;
+    if (e && e.name === 'NotAllowedError') x.message += '. ' + (pkElsewhere() ? 'Passkeys for this Dockup work at ' + boot.pkOrigin + ', not here.' : pkHelp());
     throw x;
   }
   await passkeyFinish(cred);
@@ -1124,7 +1129,9 @@ function signinForm() {
       try { await passkeySignIn(); await start(); }
       catch (x) { pkErr.textContent = x.message; passkeyPrefetch('login'); autofill(); } finally { busy(pkBtn, false); }
     } }, h('span', { class: 'sso-ic' }, icon('key')), h('span', {}, 'Sign in with a passkey'), icon('right', 'go'));
-    pk = h('div', { class: 'sso auth-pk-wrap' }, pkBtn, pkErr);
+    pk = h('div', { class: 'sso auth-pk-wrap' }, pkElsewhere() ? h('div', { class: 'callout' }, icon('info'), h('div', {},
+      'This window is on ' + location.origin + ', but passkeys for this Dockup belong to ', h('a', { href: boot.pkOrigin + '/' }, boot.pkOrigin),
+      '. The browser offers none here.' + (installedApp() ? ' Remove this app and install it again from that address.' : ''))) : null, pkBtn, pkErr);
     keepPasskeyFresh('login', pkBtn);
     setTimeout(autofill, 0);
   }
@@ -6518,7 +6525,7 @@ function securityCards(me, pks) {
         h('div', {}, h('button', { class: 'btn sm primary', type: 'button', onclick: totpSetup }, icon('plus'), 'Set up'))])),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'Passkeys'),
       h('div', { class: 'sub' }, 'Sign in with your fingerprint, face or device PIN instead of a password. No code needed.' +
-        (installedApp() ? ' This installed app only sees passkeys saved where the browser you installed it from keeps them.' : ''))),
+        (installedApp() ? ' This installed app only sees the passkeys of the browser and Chrome profile it was installed from.' : ''))),
       canPk ? h('button', { class: 'btn sm go', type: 'button', onclick: (e) => addPk(e.currentTarget) }, icon('plus'), 'Add a passkey') : null),
     pks.unavailable ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, pks.unavailable))) :
       !passkeySupported() ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, 'This browser cannot use passkeys here.'))) : null,
@@ -7286,7 +7293,7 @@ const GUIDE = [
     dList([
       '**Account & Security** lets every person add a **passkey** (sign in with a fingerprint, face or device PIN, no password) and an **authenticator app** (a 6-digit code after the password or SSO sign-in, with 10 recovery codes).',
       'Passkeys need the hub on `https://` with a domain name and `DOCKUP_URL` set.',
-      'Installed as an app (Chrome **Install** or Safari **Add to Dock**), Dockup only sees the passkeys that browser keeps: install it from the browser that holds your passkey, or sign in with your password in the app once and add one there.',
+      'Installed as an app (Chrome **Install** or Safari **Add to Dock**), Dockup only sees the passkeys of the browser and Chrome profile it was installed from, at the address it was installed from. The sign-in page warns when the app is on another address than `DOCKUP_URL`.',
       'Lost phone or key: use a recovery code, or an admin presses **Reset 2-step** on Users & Roles. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.',
     ]),
     dH('Sessions end when idle'),

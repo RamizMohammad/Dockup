@@ -394,9 +394,14 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 	for _, p := range h.providers() {
 		provs = append(provs, map[string]string{"id": p.ID, "name": p.Label, "kind": p.Kind})
 	}
-	_, _, pkErr := h.rp(r)
+	pkID, pkOrigin, pkErr := h.rp(r)
 	out := map[string]any{"needSetup": needSetup, "providers": provs, "version": h.cfg.Version, "instance": h.instanceName(r),
 		"tls": h.secureCookie(r), "passkeys": pkErr == nil}
+	if pkErr == nil {
+		// the page compares this with its own address: a passkey is only
+		// offered at the address it was made for
+		out["pkOrigin"], out["pkRpId"] = pkOrigin, pkID
+	}
 	if p := h.authenticate(r); p != nil {
 		out["user"] = publicUser(&p.user)
 		out["session"] = h.sessionInfo(p.sessionID)
