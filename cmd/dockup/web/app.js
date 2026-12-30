@@ -6530,7 +6530,7 @@ function securityCards(me, pks) {
     pks.unavailable ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, pks.unavailable))) :
       !passkeySupported() ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, 'This browser cannot use passkeys here.'))) : null,
     list.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Added'), h('th', {}, 'Last used'), h('th', { class: 'num' }, ''))),
-      h('tbody', {}, list.map((p) => h('tr', {}, h('td', { class: 'm cell-title' }, p.name), h('td', { class: 'm mute' }, fmtDate(p.created)), h('td', { class: 'm mute' }, isZero(p.used) ? 'never' : ago(p.used)),
+      h('tbody', {}, list.map((p) => h('tr', {}, h('td', { class: 'm cell-title' }, p.name, p.savedIn ? h('div', { class: 'faint', title: 'Where this passkey is saved: browsers and apps that use it offer it at sign-in' }, 'Saved in ' + p.savedIn) : null), h('td', { class: 'm mute' }, fmtDate(p.created)), h('td', { class: 'm mute' }, isZero(p.used) ? 'never' : ago(p.used)),
         h('td', { class: 'num' }, h('div', { class: 'flex', style: { justifyContent: 'flex-end' } },
           h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => {
             const n = await promptDialog('Rename passkey', null, { value: p.name, label: 'Name', max: 60 });

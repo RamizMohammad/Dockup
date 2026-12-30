@@ -190,6 +190,7 @@ type Passkey struct {
 	SignCount uint32    `json:"signCount"`
 	Created   time.Time `json:"created"`
 	Used      time.Time `json:"used"`
+	AAGUID    string    `json:"aaguid,omitempty"` // which kind of authenticator made it, when reported
 }
 
 // HasTOTP reports whether the authenticator app is turned on.
