@@ -19,6 +19,27 @@ Syncs belong to the hub as a whole, like credentials.
 | Viewer | See syncs, their runs and logs |
 | Account limited to some projects or servers | Does not see Sync |
 
+## Setting up a sync
+
+**New sync** is on the Sync page and beside **New compose project** on the Dashboard (admins). It opens the
+sync editor, laid out like the project editor: a rail of sections on the left, one section at a time on the
+right, and a save bar at the bottom.
+
+| Section | What it holds |
+|---|---|
+| General | Repo to repo or repo to storage (new syncs only), the name, and Turned on |
+| Source | The repository, branch and access to read it |
+| Target (repo to repo) | The repository, branch and access to push to |
+| Commits (repo to repo) | Copy the source commits or Commit as one user, and what happens when the target has its own commits |
+| Archive & destinations (repo to storage) | .zip or .tar.gz, how many to keep, and the S3 or Google Drive destinations |
+| When it runs | On push, a schedule, and (when editing) a new webhook secret |
+| Alerts | When it sends and the credentials it uses |
+| Check | Reach every end with the saved access before saving |
+
+The rail shows each section as done, required or optional, with a one-line summary. A new sync walks through
+the sections with **Continue** and ends with **Check & create**; editing jumps straight to any section. The
+address keeps the open section (`#/sync/<id>/edit?sec=alerts`), so a reload comes back to it.
+
 ## Repo to repo
 
 Pick the source repository and branch, the target repository and branch, and how each is reached:
@@ -60,7 +81,7 @@ The two ends can use different hosts and different credentials (for example GitH
 ### Commit as one user
 
 By default the target gets the source's own commits, so its history shows the original authors. To have
-the target show one person instead, open the sync's **Edit** form and under **Commits on the target** pick
+the target show one person instead, open the sync's **Edit** page and in the **Commits** section pick
 **Commit as one user**, then enter:
 
 - **Name** and **Email:** the author of every commit Dockup makes on the target.
@@ -153,7 +174,7 @@ Add a **Google Drive** credential, then in the sync paste the folder's address (
 
 Old archives are moved to Drive's trash, not deleted outright.
 
-**Check** beside a destination, and **Check connections** in the sync form, reach the bucket or folder with
+**Check** beside a destination, and **Check connections** in the editor's **Check** section, reach the bucket or folder with
 the saved keys before you save.
 
 ## When a sync runs
@@ -175,7 +196,7 @@ paused, pushes and schedules do not start syncs.
 ## Alerts
 
 A sync can tell you about its runs on Telegram, Discord, Slack or email, through the notification credentials
-saved under **Credentials** (the same ones project alerts use). In the sync's **Edit** form, under **Alerts**:
+saved under **Credentials** (the same ones project alerts use). In the sync's **Edit** page, in the **Alerts** section:
 
 - **Send alerts for this sync:** on or off. Turning it off keeps the picks for later.
 - **Send when:** any of
