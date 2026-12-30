@@ -5,7 +5,7 @@
 | Jobs | **Projects**: a compose stack on one server, from a path **or** git repo/branch/compose-file |
 | Import existing jobs | **Adopt running stacks**: list the Compose stacks already running on a server and make one a project with the same compose files and project name, without redeploying it ([details](adopting-stacks.md)) |
 | Dockerfile builds | **Dockerfile only** mode for repositories with no compose file: Dockup writes a small compose file at deploy time, outside the repository, editable in the settings ([details](dockerfile-projects.md)) |
-| Views | **Sections** on the Projects page: Active, Every few months and Rarely updated to start, filled by last deploy; rename, add, reorder, collapse, drag cards between them; shown as rows or a board of columns, with card width and size you choose |
+| Views | Dashboard project cards sorted by name, recent deploy, failing first or server. **Sections** on the Projects page: Active, Every few months and Rarely updated to start, filled by last deploy; rename, add, reorder, collapse, drag cards between them; shown as rows or a board of columns, with card width and size you choose |
 | Project icons | Upload a logo per project in Configure (PNG, JPEG, GIF, WebP or SVG); shown on cards, the project page, the side panel, search and builds; Dockhand when none is set |
 | Console output | Live streaming logs (SSE), downloadable, secrets masked |
 | Build history, retention | Numbered builds, per-project retention, status sparkline |
@@ -28,11 +28,16 @@
 | Config diff | Every deploy records its compose file and env; the build page shows what changed since the last good deploy, with secrets fingerprinted, never stored ([details](config-diff.md)) |
 | Failure summary | A failed build shows the failing stage, step, command, exit code and the telling log lines at the top, and in failure alerts ([details](failure-summary.md)) |
 | Cancel | Kills the whole process group, locally or on a remote agent |
+| Executors | **Build slots** per server: cap how many builds run at once, the rest wait in order ([details](slots-and-chains.md)) |
+| Downstream jobs | **Deploy chains**: deploy a project after another one deploys successfully, loops refused ([details](slots-and-chains.md#deploy-chains)) |
+| Scaling | **Load balancer**: one service as 1 to 3 copies behind a small load balancer, started and stopped by CPU load ([details](load-balancer.md)) |
 | Approvals | **Production approvals** per project: every deploy and rollback waits until an admin of the project approves it; optional self-approval, requests expire, alerts go to every channel. See [Production approvals](approvals.md) |
 | Notifications | Slack/Discord/any JSON webhook: always / failures / status changes |
-| Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). Roles: admin / operator / viewer, on all projects or per project |
+| Auth | Local accounts + **OAuth**: GitHub, Google, any OIDC provider (PKCE). **Passkeys** and **authenticator apps** with recovery codes; sessions end when idle (admin 1 h, operator 30 min, viewer 15 min). Roles: admin / operator / viewer, on all projects or on chosen servers and projects ([details](authentication.md)) |
 | API | Bearer API tokens (`dk_...`) for scripts and CI |
 | Audit | Who did what, when |
+| Backup and restore | One encrypted file with the whole hub; restore on a fresh hub, move the hub or an agent to another server ([details](moving.md)) |
+| Mobile | The panel works on phones, with bottom tabs and Approve, Reject and Cancel within reach ([details](usage.md)) |
 
 One build per stack runs at a time (the project's own, or one preview); others queue. Repeated webhook/schedule triggers coalesce into one pending deploy.
 

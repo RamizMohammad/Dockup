@@ -13,9 +13,10 @@
 - [Pull request previews](previews.md): a short-lived stack and link for every open pull request
 - [Sync](sync.md): keep a branch in step with another repository, or send it as a zip to S3 or Google Drive
 - [Private registries and hook secrets](registries-and-secrets.md): pull private images without docker login, and give hooks saved secrets
-- [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, project access
+- [Sign-in: OAuth / SSO](authentication.md): GitHub, Google, OIDC, first admin, invites, passkeys, authenticator apps, session length, server and project access
 - [Build slots and deploy chains](slots-and-chains.md): cap builds per server, deploy one project after another
 - [Production approvals](approvals.md): deploys that wait for an admin of the project to approve them
+- [Load balancer and autoscale](load-balancer.md): one service as 1 to 3 copies that start and stop with CPU load
 - [Automatic rollback and deploy timeouts](rollback-and-timeouts.md): going back to the last good deploy when the health check fails, and stopping hung builds
 - [Backups and moving](moving.md): one-file backups, restoring, moving a hub or an agent to another server
 - [Compose and env changes](config-diff.md): what changed in the compose file and env between two deploys

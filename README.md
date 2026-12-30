@@ -22,11 +22,15 @@ schedules. Agents dial *out* to the hub, so remote servers need no open ports.
 - **Live console**: streaming logs folded by pipeline stage, with secrets masked
 - **Triggers**: manual, git webhooks (GitHub, Gitea, GitLab), cron schedules and git polling
 - **GitHub App**: pick repositories in one click and deploy on every push
-- **Rollback**: redeploy any earlier successful commit
+- **Rollback**: redeploy any earlier successful commit, or go back by itself when the health check fails
+- **Pull request previews**: a short-lived stack and link for every open pull request
+- **Production approvals**: deploys that wait for a project admin to say yes
+- **Load balancer**: one service as 1 to 3 copies, started and stopped by CPU load
+- **Backups**: one encrypted file to restore the hub or move it, and its agents, to another server
 - **Sync**: keep a branch in step with another repository, or zip it to S3 or Google Drive
 - **Agents**: deploy to any Linux host with Docker over one outbound connection
 - **Alerts**: Telegram, Discord, Slack, email or any JSON webhook
-- **Team access**: local accounts or SSO (GitHub, Google, OIDC), admin / operator / viewer roles on all or chosen projects, audit log
+- **Team access**: local accounts or SSO (GitHub, Google, OIDC), passkeys and authenticator apps, admin / operator / viewer roles on all or chosen servers and projects, audit log
 - **Secrets**: tokens, SSH keys and env encrypted at rest (AES-256-GCM)
 
 ## Why Dockup
