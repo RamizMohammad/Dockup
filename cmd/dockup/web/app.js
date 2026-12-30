@@ -5280,7 +5280,7 @@ async function pageCredentials() {
         h('div', { class: 'cr-chips' }, projs.length ? [
           shown.map((n) => h('span', { class: 'cr-chip', title: n }, n)),
           more > 0 ? h('button', { type: 'button', class: 'cr-chip more', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'See all ' + projs.length + ' projects', onclick: (e) => credUsesPop(e.currentTarget, c) }, '+' + more + ' more') : null,
-        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts.' : isStorage(c.kind) ? 'Pick it as a destination of a sync.'
+        ] : h('span', { class: 'cr-none' }, nt ? 'Pick it under a project’s Retention & Alerts, or under a sync’s Alerts.' : isStorage(c.kind) ? 'Pick it as a destination of a sync.'
           : c.kind === 'registry' ? 'Pick the servers it logs in on, or pick it under a project’s Build Steps.' : c.kind === 'secret-text' ? 'Pick it under a project’s Build Steps, as a hook secret.' : 'Pick it under a project’s Source & Compose, or in a sync.'))),
       h('div', { class: 'cr-foot' },
         h('div', { class: 'cr-meta' },
@@ -5327,6 +5327,9 @@ function runResult(x, r) {
   const n = r.ahead ? ' · ' + countOf(r.ahead, 'commit') : '';
   return h('span', { title: r.saved ? 'Replaced commits kept on the hub as ' + r.saved : '' }, (SYNC_RESULT[r.result] || r.result || 'done') + n + (r.dropped ? ' · ' + countOf(r.dropped, 'commit') + ' replaced' : ''));
 }
+// sync alerts: the run events that can send one
+const SYNC_ALERT_EVENTS = [['started', 'When it starts'], ['success', 'Worked'], ['failed', 'Failed'], ['recovered', 'Works again'], ['cancelled', 'Cancelled']];
+const SYNC_ALERT_DEF = ['failed', 'recovered'];
 const gbytes = (n) => !n ? '0 B' : n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : n >= 1 << 10 ? Math.round(n / 1024) + ' KB' : n + ' B';
 async function runSync(x, after) {
   try { const r = await api('POST', '/api/syncs/' + x.id + '/run'); toast(x.name + ': run #' + r.number + ' started'); if (after) after(); } catch (e) { fail(e); }
@@ -5505,6 +5508,28 @@ async function pageSync(id) {
     x.webhookUrl && x.onPush ? h('label', { class: 'f' }, 'Webhook for the source repository', h('div', { class: 'code-box' }, h('code', {}, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
       h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. The token in it is the secret; regenerate it under Edit.')) : null));
   main.append(trig);
+  // alerts: when the sync sends one, where to, and the last one it sent
+  const al = x.alerts, alEv = (al && al.events) || [], alIds = (al && al.credIds) || [];
+  const alOn = !!(al && !al.off && alEv.length && alIds.length);
+  const la = x.lastAlert;
+  const alStatus = h('span', { class: 'al-status' });
+  const alTest = can('admin') && alIds.length ? h('button', { class: 'btn xs', type: 'button', onclick: async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    clear(alStatus).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending…'));
+    try { await api('POST', '/api/syncs/alerts/test', { name: x.name, credIds: alIds }); clear(alStatus).append(h('span', { class: 'okc' }, icon('check'), ' Test sent')); toast('Test alert sent'); }
+    catch (er) { clear(alStatus).append(h('span', { class: 'badc' }, icon('x'), ' ' + er.message)); } finally { b.disabled = false; }
+  } }, icon('send'), 'Send test') : null;
+  const lastTxt = la ? h('div', {}, h('div', { class: 'ellip', title: la.head }, la.head),
+    h('div', { class: la.sent ? 'faint' : 'badc', title: la.err || fmtDate(la.time) }, ago(la.time) + ' · ' + (la.sent ? 'sent to ' + countOf(la.sent, 'credential') : 'not sent')),
+    la.err && la.sent ? h('div', { class: 'badc', title: la.err }, 'some not sent: ' + la.err.slice(0, 80)) : null) : 'None yet';
+  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('alerts'), 'Alerts'),
+    h('span', { class: 'sub' }, alOn ? 'on' : al ? 'off' : 'not set up')),
+  h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
+    tile('alerts', 'Sends when', alEv.length ? h('div', { class: 'al-events' }, SYNC_ALERT_EVENTS.filter(([k]) => alEv.includes(k)).map(([, l]) => h('span', { class: 'tag' }, l))) : 'No events picked', alOn),
+    tile('send', 'Sends to', alIds.length ? alIds.map((id) => (x.creds && x.creds[id]) || 'a deleted credential').join(', ') : 'No credential picked', alOn),
+    tile('history', 'Last alert', lastTxt, !!la)),
+  !alOn && can('admin') ? h('div', { class: 'hint' }, al && al.off ? 'Alerts are turned off. ' : 'This sync sends no alerts yet. ', 'Under ', h('b', {}, 'Edit → Alerts'), ' pick when it sends and the saved credentials it uses.') : null,
+  alTest ? h('div', { class: 'cr-test' }, alTest, alStatus) : null)));
   const runs = x.runs || [];
   main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
     runs.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
@@ -5538,9 +5563,12 @@ async function syncModal(o) {
   const [creds, gh] = await Promise.all([api('GET', '/api/credentials').catch(() => []), api('GET', '/api/github').catch(() => ({ installations: [] }))]);
   const insts = (gh && gh.connected && gh.installations) || [];
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  const notify0 = creds.filter((c) => ALERT_KINDS[c.kind]);
+  const alerts0 = cur ? (cur.alerts ? { off: !!cur.alerts.off, events: cur.alerts.events || [], credIds: cur.alerts.credIds || [] } : { off: true, events: SYNC_ALERT_DEF.slice(), credIds: [] })
+    : { off: notify0.length !== 1, events: SYNC_ALERT_DEF.slice(), credIds: notify0.length === 1 ? [notify0[0].id] : [] };
   const f = cur ? clone({ name: cur.name, kind: cur.kind, source: cur.source, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
-    dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled })
-    : { name: '', kind: o.kind || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false };
+    dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled, alerts: alerts0 })
+    : { name: '', kind: o.kind || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0 };
   let credList = creds;
   const body = h('div', { class: 'stack' });
   const name = h('input', { class: 'inp', value: f.name, maxlength: '60', placeholder: f.kind === 'git' ? 'Mirror app to backup org' : 'Nightly code backup', oninput: (e) => { f.name = e.target.value; } });
@@ -5594,6 +5622,36 @@ async function syncModal(o) {
         d.kind === 's3' ? nfL('Folder in the bucket', txt(d, 'prefix', 'dockup/app'), 'Optional. Archives go under it.') : null),
       h('div', { class: 'cr-test' }, probe, st)));
   };
+  // alerts: which runs send one, and the saved credentials they go to
+  const alertSection = () => {
+    const al = f.alerts;
+    const notify = credList.filter((c) => ALERT_KINDS[c.kind]);
+    const addCred = () => credModal({ kind: 'telegram', onSaved: (id) => { if (!al.credIds.includes(id)) al.credIds.push(id); al.off = false; reloadCreds(); } });
+    const status = h('span', { class: 'al-status' });
+    const test = h('button', { type: 'button', class: 'btn xs', disabled: !al.credIds.length, onclick: async () => {
+      test.disabled = true;
+      clear(status).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Sending…'));
+      try {
+        await api('POST', '/api/syncs/alerts/test', { name: f.name, credIds: al.credIds });
+        clear(status).append(h('span', { class: 'okc' }, icon('check'), ' Test sent'));
+        toast('Test alert sent');
+      } catch (e) { clear(status).append(h('span', { class: 'badc' }, icon('x'), ' ' + e.message)); } finally { test.disabled = !al.credIds.length; }
+    } }, icon('send'), 'Send test');
+    const on = h('input', { type: 'checkbox', checked: !al.off, onchange: (e) => { al.off = !e.target.checked; draw(); } });
+    const evs = h('div', { class: 'al-events' }, SYNC_ALERT_EVENTS.map(([k, l]) => h('label', { class: 'al-ev' },
+      h('input', { type: 'checkbox', checked: al.events.includes(k), onchange: (e) => { al.events = e.target.checked ? al.events.concat(k) : al.events.filter((x) => x !== k); } }), h('span', {}, l))));
+    const pick = notify.length
+      ? nfD(nfReq('Send with'), multiPick(notify.map((c) => ({ v: c.id, t: c.name, sub: credSummary(c) || CRED_KINDS[c.kind].t })), al.credIds, () => { test.disabled = !al.credIds.length; },
+        { placeholder: 'Pick saved credentials', add: { label: 'Add an alert credential', run: addCred } }), 'Saved credentials. Each one gets one message per alert.')
+      : h('div', { class: 'al-nocred' }, icon('key'), h('span', { class: 'grow' }, 'No Telegram, Discord, Slack or email credential saved yet. Add one here or on the ', h('a', { href: '#/credentials' }, 'Credentials'), ' page.'),
+        h('button', { type: 'button', class: 'btn sm', onclick: addCred }, icon('plus'), 'Add credential'));
+    return section('Alerts', 'Hear about runs on Telegram, Discord, Slack or email.',
+      h('label', { class: 'check' }, on, h('div', {}, h('b', {}, 'Send alerts for this sync'), h('span', { class: 'hint' },
+        'Pushes can start a sync many times a day. Failed and Works again only speak up when something changes; When it starts and Worked send on every run.'))),
+      al.off ? null : nfD('Send when', evs, 'When it starts says what started the run: a push, the schedule, the webhook or a person.'),
+      al.off ? null : pick,
+      al.off || !notify.length ? null : h('div', { class: 'cr-test' }, test, status));
+  };
   const draw = () => {
     clear(body);
     if (!cur) body.append(nfD('What to sync', seg([['git', 'Repo to repo', 'branch'], ['archive', 'Repo to storage', 'box']], f.kind, (v) => { f.kind = v; })));
@@ -5621,6 +5679,7 @@ async function syncModal(o) {
         'GitHub repositories with the GitHub App installed start it by themselves. Anywhere else, add the sync’s webhook (shown after saving) to the source repository.'))),
       nfL('Schedule', txt(f, 'cron', '0 2 * * *  (every night at 2:00)'), 'Optional, 5-field cron in the hub’s time zone. A scheduled run is skipped when the source has no new commits.'),
       h('label', { class: 'check' }, off, h('div', {}, h('b', {}, 'Turned on'), h('span', { class: 'hint' }, 'When off, pushes and the schedule do not start it.')))));
+    body.append(alertSection());
     if (cur && cur.webhookUrl) {
       const regen = h('input', { type: 'checkbox', onchange: (e) => { f.regenWebhook = e.target.checked; } });
       body.append(h('label', { class: 'check' }, regen, h('div', {}, h('b', {}, 'Make a new webhook secret'), h('span', { class: 'hint' }, 'The old webhook stops working.'))));
@@ -5638,7 +5697,11 @@ async function syncModal(o) {
         return false;
       } },
       { label: cur ? 'Save changes' : 'Create sync', kind: 'primary', run: async () => {
-        const res = cur ? await api('PUT', '/api/syncs/' + cur.id, f) : await api('POST', '/api/syncs', f);
+        const al = f.alerts;
+        if (!al.off && !al.events.length) throw new Error('Alerts: choose when to send, or turn alerts off');
+        if (!al.off && !al.credIds.length) throw new Error('Alerts: pick a credential to send with, or turn alerts off');
+        const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al });
+        const res = cur ? await api('PUT', '/api/syncs/' + cur.id, out) : await api('POST', '/api/syncs', out);
         toast(cur ? 'Sync saved' : 'Sync created');
         go('#/sync/' + (cur ? cur.id : res.id));
       } }] });
@@ -7119,6 +7182,7 @@ const GUIDE = [
     dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
     dH('Copy code to another place'),
     dP('The **Sync** page keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
+    dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },
   { id: 'operate', n: 8, title: 'Operate day to day', icon: 'terminal', lead: 'What the actions do, and staying informed.', body: () => [
     dH('When a deploy fails'),
@@ -7221,6 +7285,7 @@ const GUIDE = [
       ['`bind source path does not exist`', 'A volume points at a host path that is missing. Create it, or fix the path (relative to the compose file).'],
       ['Health check times out', 'Make sure the URL is reachable from Dockup (not `localhost` when Dockup runs in Docker), and raise the timeout for slow starts.'],
       ['Agent offline', 'On that server: `systemctl status dockup-agent` or `docker logs dockup-agent`. Deploys wait in the queue for 5 minutes.'],
+      ['No sync alert came', 'Open the sync: its **Alerts** card shows whether alerts are on, the events and credentials picked, and the last alert with the reason it was not sent. **Send test** there checks the credentials.'],
       ['No offline alert came', 'Tick **Server or service down** on an alert channel of the project (or pick credentials under Servers → ⋯ → Offline alerts), check that the outage lasted longer than the grace period, and that the server card shows no note about an old agent.'],
       ['A service shows as down but runs fine', 'It may be a container left from earlier that exited with an error. Remove it, or redeploy: a deploy resets what Dockup expects to see.'],
       ['Agent stops with `DOCKUP_HUB uses plain http://`', 'Put the hub behind HTTPS and use that address. Localhost and Tailscale addresses are allowed; on a closed network set `DOCKUP_ALLOW_INSECURE=1` on the agent.'],

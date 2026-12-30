@@ -519,7 +519,7 @@ func (h *Hub) migrateAlerts(s *store.State) {
 // alertMsg is one notification, shaped once and drawn by each channel in its
 // own format (Telegram HTML, Discord embed, Slack blocks, HTML email).
 type alertMsg struct {
-	Event    string // success | failed | health | recovered | cancelled | approval | test | down | up
+	Event    string // success | failed | health | recovered | cancelled | approval | test | down | up | started (syncs)
 	Emoji    string
 	Head     string // "api #42 deployed", without the emoji
 	Summary  string // one plain sentence
@@ -551,6 +551,8 @@ func (m alertMsg) color() int {
 		return 0xF59E0B
 	case "failed", "down":
 		return 0xEF4444
+	case "started":
+		return 0x3B82F6
 	}
 	return 0x94A3B8
 }

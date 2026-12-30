@@ -91,6 +91,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/syncs", h.auth("viewer", h.listSyncs))
 	m.HandleFunc("POST /api/syncs", h.auth("admin", h.saveSync))
 	m.HandleFunc("POST /api/syncs/check", h.auth("admin", h.checkSync))
+	m.HandleFunc("POST /api/syncs/alerts/test", h.auth("admin", h.testSyncAlert))
 	m.HandleFunc("GET /api/syncs/{id}", h.auth("viewer", h.getSync))
 	m.HandleFunc("PUT /api/syncs/{id}", h.auth("admin", h.saveSync))
 	m.HandleFunc("DELETE /api/syncs/{id}", h.auth("admin", h.deleteSync))

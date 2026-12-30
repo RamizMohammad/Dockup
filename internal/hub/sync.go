@@ -114,6 +114,9 @@ func syncCredIDs(x *store.Sync) []string {
 			out = append(out, d.CredentialID)
 		}
 	}
+	if x.Alerts != nil {
+		out = append(out, x.Alerts.CredIDs...)
+	}
 	return out
 }
 
@@ -192,18 +195,19 @@ func (h *Hub) syncLog(w http.ResponseWriter, r *http.Request, u *store.User) {
 // ---------------- create, edit, delete ----------------
 
 type syncInput struct {
-	Name      string           `json:"name"`
-	Kind      string           `json:"kind"`
-	Source    store.SyncRepo   `json:"source"`
-	Target    store.SyncRepo   `json:"target"`
-	Force     bool             `json:"force"`
-	Format    string           `json:"format"`
-	Dests     []store.SyncDest `json:"dests"`
-	Keep      int              `json:"keep"`
-	OnPush    bool             `json:"onPush"`
-	Cron      string           `json:"cron"`
-	Disabled  bool             `json:"disabled"`
-	RegenHook bool             `json:"regenWebhook"`
+	Name      string            `json:"name"`
+	Kind      string            `json:"kind"`
+	Source    store.SyncRepo    `json:"source"`
+	Target    store.SyncRepo    `json:"target"`
+	Force     bool              `json:"force"`
+	Format    string            `json:"format"`
+	Dests     []store.SyncDest  `json:"dests"`
+	Keep      int               `json:"keep"`
+	OnPush    bool              `json:"onPush"`
+	Cron      string            `json:"cron"`
+	Disabled  bool              `json:"disabled"`
+	RegenHook bool              `json:"regenWebhook"`
+	Alerts    *store.SyncAlerts `json:"alerts"`
 }
 
 var (
@@ -308,6 +312,11 @@ func (h *Hub) cleanSync(s *store.State, id string, in *syncInput) error {
 			return fmt.Errorf("schedule: %w", err)
 		}
 	}
+	a, err := cleanSyncAlerts(s, in.Alerts)
+	if err != nil {
+		return err
+	}
+	in.Alerts = a
 	return nil
 }
 
@@ -374,6 +383,7 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 		}
 		x.Name, x.Kind, x.Source, x.Target, x.Force = in.Name, in.Kind, in.Source, in.Target, in.Force
 		x.Format, x.Dests, x.Keep, x.OnPush, x.Cron, x.Disabled = in.Format, in.Dests, in.Keep, in.OnPush, in.Cron, in.Disabled
+		x.Alerts = in.Alerts
 		prevKind := map[string]string{}
 		for _, d := range x.Dests {
 			prevKind[d.ID] = d.Kind
@@ -802,6 +812,7 @@ func (h *Hub) runSync(id, runID string) {
 	if x.ID == "" {
 		return // deleted meanwhile
 	}
+	h.syncAlert(id, runID, true)
 	l.Printf("Run of %s started on the hub", x.Name)
 	var res gitsync.Result
 	var err error
@@ -975,20 +986,26 @@ func (h *Hub) endRun(id, runID string, l *gitsync.Log, res *gitsync.Result, err 
 			x.LastCommit = res.Commit
 		}
 	})
+	h.syncAlert(id, runID, false)
 }
 
 // syncBoot fails the runs a restart cut short.
 func (h *Hub) syncBoot() {
+	var ended [][2]string
 	h.db.Update(func(s *store.State) {
 		for _, x := range s.Syncs {
 			for _, r := range x.Runs {
 				if r.Status == "running" || r.Status == "queued" {
 					r.Status, r.Finished, r.Reason = "failed", time.Now(), "hub restarted while the sync was running"
+					ended = append(ended, [2]string{x.ID, r.ID})
 				}
 			}
 		}
 	})
 	os.RemoveAll(h.syncTmp())
+	for _, c := range ended {
+		h.syncAlert(c[0], c[1], false)
+	}
 }
 
 // syncLoop runs scheduled syncs. A scheduled run only starts when the source

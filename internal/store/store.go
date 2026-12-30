@@ -954,6 +954,28 @@ type Sync struct {
 	// Uploads are the archives Dockup uploaded and has not removed yet,
 	// oldest first: Keep removes the oldest of each destination.
 	Uploads []SyncUpload `json:"uploads,omitempty"`
+	// Alerts say which runs send an alert, and where to.
+	Alerts *SyncAlerts `json:"alerts,omitempty"`
+	// LastAlert is the last alert the sync sent, or tried to.
+	LastAlert *SyncAlertNote `json:"lastAlert,omitempty"`
+}
+
+// SyncAlerts are a sync's alerts: the run events that send one and the
+// saved notification credentials (Telegram, Discord, Slack, email) they go to.
+type SyncAlerts struct {
+	Off     bool     `json:"off,omitempty"`
+	Events  []string `json:"events,omitempty"` // started | success | failed | recovered | cancelled
+	CredIDs []string `json:"credIds,omitempty"`
+}
+
+// SyncAlertNote is what happened to a sync's last alert.
+type SyncAlertNote struct {
+	Time  time.Time `json:"time"`
+	Event string    `json:"event"`
+	Run   int       `json:"run"`
+	Head  string    `json:"head"`
+	Sent  int       `json:"sent"`          // credentials that took it
+	Err   string    `json:"err,omitempty"` // why the others did not
 }
 
 // SyncRunsKept is how many runs each sync keeps.
