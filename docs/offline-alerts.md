@@ -49,6 +49,7 @@ projects use it. Services of one project that go down together come in one messa
   **Offline alerts** line shows the setting.
 - **Project page and project cards**: down services are named, with the reason.
 - **Dashboard**: an **Offline** card lists what is down now and what came back recently.
+- **System logs**: pick **Offline** to see each outage with its reason and how long it lasted.
 - **Audit log**: `server.offline`, `server.online`, `service.down` and `service.up`, by `system`.
 
 ## Agents

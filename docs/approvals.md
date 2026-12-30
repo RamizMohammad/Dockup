@@ -40,7 +40,7 @@ one that is already waiting, and that one deploys the head of the branch when it
 - **Project page**: an *approval required* badge, and a banner for each waiting build.
 - **Build page**: the request, when it expires, and Approve and Reject. After a decision it shows who approved it,
   or who rejected it and why.
-- **Builds & Logs**: an *Awaiting approval* filter.
+- **System logs**: an *Awaiting approval* filter.
 
 Approving asks for a confirmation, then the build joins the queue like any other. Rejecting asks for an optional
 reason, which is shown on the build and in its log.
@@ -58,7 +58,7 @@ with who rejected it and the reason.
 
 ## Audit log
 
-Each step is recorded in the **Audit Log** page:
+Each step is recorded in the audit trail (**System logs → Audit**):
 
 | Action | When |
 | --- | --- |
