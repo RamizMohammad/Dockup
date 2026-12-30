@@ -1293,10 +1293,10 @@ const NAV = [
         href: '#/projects/' + p.id, prefix: true, label: p.name, logo: projLogoUrl(p) ? p : null,
         dot: p.running ? 'run pulse' : p.last ? (p.last.status === 'success' ? 'ok' : p.last.status === 'failed' ? 'bad' : '') : '' })))
       .concat(can('admin') ? [{ href: '#/projects/new', label: 'New project', icon: 'plus' }] : []) },
-  { id: 'builds', href: '#/builds', icon: 'terminal', label: 'Builds & Logs',
-    subs: () => [{ href: '#/builds', label: 'All builds', icon: 'list' },
-      { href: '#/builds?status=running', label: 'Running', dot: 'run', n: () => (summary && summary.stats.running) || null },
-      { href: '#/builds?status=failed', label: 'Failed', dot: 'bad' }] },
+  { id: 'logs', href: '#/logs', icon: 'terminal', label: 'System logs',
+    subs: () => [{ href: '#/logs', label: 'Everything', icon: 'list' },
+      { href: '#/logs?status=running', label: 'Running', dot: 'run', n: () => (summary && summary.stats.running) || null },
+      { href: '#/logs?status=failed', label: 'Failed or down', dot: 'bad' }] },
   { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers),
     tone: () => summary && summary.stats.online < summary.stats.servers ? 'warn' : 'ok',
     subs: () => [{ href: '#/servers', label: 'All servers', icon: 'list' }].concat(can('admin') ? [{ href: '#/servers?add=1', label: 'Add server', icon: 'plus' }] : []) },
@@ -1308,7 +1308,6 @@ const NAV = [
     subs: () => [{ href: '#/settings?sec=github-app', label: 'GitHub App', icon: 'git' }, { href: '#/settings?sec=sso', label: 'Sign-in providers', icon: 'shield' },
       { href: '#/settings?sec=signup', label: 'Auto sign-up', icon: 'users' }, { href: '#/settings?sec=instance', label: 'Instance', icon: 'info' },
       { href: '#/settings?sec=backup', label: 'Backup & move', icon: 'download' }] },
-  { id: 'audit', href: '#/audit', icon: 'list', label: 'Audit Log', role: 'admin' },
   { h: 'Help' },
   { id: 'guide', href: '#/guide', icon: 'book', label: 'Guide & tutorial',
     subs: () => GUIDE.map((g) => ({ href: '#/guide/' + g.id, label: (g.n ? g.n + '. ' : '') + g.title, icon: g.n ? null : g.icon })) },
@@ -1429,7 +1428,7 @@ function syncTop() {
     face.append(avatarFace(u, face));
     const first = (u.name || u.login || '').trim().split(/\s+/)[0];
     userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + topRole(u) }, roleLabel(u))), icon('down', 'chev'));
-    s.pill = h('a', { class: 'pill', href: '#/', title: 'Running and queued builds' });
+    s.pill = h('a', { class: 'pill', href: '#/logs', title: 'Running and queued builds' });
     s.pillQ = null;
     s.navBtn = h('button', { class: 'icon-btn nav-btn', type: 'button', 'aria-controls': 'side-nav', 'aria-expanded': 'false', 'aria-label': 'Open menu',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, icon('menu'));
@@ -1449,8 +1448,9 @@ function syncTop() {
   if (q !== s.pillQ) {
     s.pillQ = q;
     const parts = [run ? run + ' running' : null, wait ? wait + ' queued' : null, appr ? appr + ' to approve' : null].filter(Boolean);
+    s.pill.setAttribute('href', run || wait ? '#/logs?status=running' : appr ? '#/' : '#/logs');
     s.pill.className = 'pill build-st ' + (run ? 'is-run' : wait || appr ? 'is-wait' : 'is-idle');
-    s.pill.title = parts.length ? parts.join(', ') + ' · open the dashboard' : 'No builds running · open the dashboard';
+    s.pill.title = parts.length ? parts.join(', ') + ' · open system logs' : 'No builds running · open system logs';
     // a phone shows the icon and one count; the words come back on wider screens
     clear(s.pill).append(run ? icon('loader', 'spin') : wait ? icon('clock') : appr ? icon('shield') : icon('success'),
       h('span', { class: 'bs-full' }, parts.length ? parts.join(' · ') : 'Idle'), parts.length ? h('span', { class: 'bs-short', 'aria-hidden': 'true' }, String(run || wait || appr)) : null);
@@ -1472,7 +1472,7 @@ function syncTabs() {
   clear(s.tabs).append(
     tab('#/', appr ? 'shield' : 'grid', appr ? 'Approve' : 'Home', a === 'dashboard', actBadge),
     tab('#/projects', 'folder', 'Projects', a === 'projects'),
-    tab('#/builds', 'terminal', 'Builds', a === 'builds'),
+    tab('#/logs', 'terminal', 'Logs', a === 'logs'),
     tab('#/servers', 'server', 'Servers', a === 'servers'),
     h('button', { class: 'tab tab-menu' + (document.body.classList.contains('nav-open') ? ' on' : ''), type: 'button', 'aria-controls': 'side-nav',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, h('span', { class: 'tab-ic' }, icon('menu')), h('span', { class: 'tab-l' }, 'Menu')));
@@ -1642,9 +1642,9 @@ function openPalette() {
   let items = [], sel = 0;
   const all = () => {
     const out = [];
-    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['System logs', '#/logs', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
     if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh']);
-    if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit Log', '#/audit', 'list']);
+    if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
     for (const p of (summary ? summary.projects : [])) {
@@ -1768,7 +1768,7 @@ function approvalsCard(d, done) {
       h('div', { class: 'ri-s' }, (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires))),
     h('div', { class: 'row-actions' }, approveActs(b, null, done))));
   return dashCard('Waiting for approval', 'shield', list.length ? list.length + ' waiting' : 'none', list.length ? 'warn' : 'mute', rows,
-    ['check', 'Nothing to approve', 'Deploys of projects that require approval wait here.'], h('a', { href: '#/builds?status=awaiting' }, 'All waiting deploys →'));
+    ['check', 'Nothing to approve', 'Deploys of projects that require approval wait here.'], h('a', { href: '#/logs?status=awaiting' }, 'All waiting deploys →'));
 }
 // the one-off deploy that does the opposite of the project's cache setting
 const cacheFlip = (p) => p.noCache ? { cache: 'on', label: 'Deploy with cache' } : { cache: 'off', label: 'Deploy without cache' };
@@ -2178,25 +2178,15 @@ function projectCard(p) {
     run && run.status === 'running' ? h('div', { class: 'progress pc-prog' }, h('i')) : null);
 }
 
-function recentRow(b) {
-  const d = buildDur(b);
-  const sub = b.status === 'failed' && b.reason ? b.reason : (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + b.server;
-  return h('a', { class: 'row-item', href: '#/builds/' + b.id, title: sub },
-    h('span', { class: 'dot ' + ({ success: 'ok', failed: 'bad', running: 'run pulse', queued: 'warn', awaiting: 'warn' }[b.status] || '') }),
-    h('div', { class: 'ri-main' }, h('div', { class: 'ri-t' }, h('b', {}, (b.project || '?')), h('span', { class: 'm faint' }, '#' + b.number),
-      b.action !== 'deploy' ? h('span', { class: 'badge mute' }, b.action) : null, prTag(b)),
-      h('div', { class: 'ri-s' + (b.status === 'failed' ? ' badc' : '') }, sub)),
-    h('div', { class: 'ri-r' }, h('b', { class: stc(b.status) }, b.status === 'success' ? 'passed' : b.status), h('span', {}, (d !== null ? dur(d) + ' · ' : '') + ago(b.queued))));
-}
 // =====================================================================
 //  pages: dashboard & projects
 // =====================================================================
 async function pageDashboard() {
   const main = shell('dashboard');
-  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), cardsSlot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
+  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), cardsSlot = h('div', { class: 'grid g2 dash-row' });
   const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' }), emptySlot = h('div');
-  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', { sub: 'What needs you, what is running and what just shipped. Updates live.',
-    actions: [h('a', { class: 'btn', href: '#/projects' }, icon('folder'), 'All projects'), h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs'),
+  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', { sub: 'What needs you right now, at a glance. Updates live.',
+    actions: [h('a', { class: 'btn', href: '#/projects' }, icon('folder'), 'All projects'), h('a', { class: 'btn', href: '#/logs' }, icon('terminal'), 'System logs'),
       can('admin') ? h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project') : null] }),
   gsSlot, apSlot, statsSlot, emptySlot, cardsSlot);
   const redraw = async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } };
@@ -2230,12 +2220,12 @@ async function pageDashboard() {
         })) }));
     clear(emptySlot);
     if (!d.projects.length) emptySlot.append(projectsEmpty());
-    // offline servers and services come first while something is down
-    clear(cardsSlot).append(queueCard(d), recentCard(d, 12));
+    // builds and events live under System logs; the dashboard keeps what
+    // something went wrong with: outages and pushes that were turned away
+    clear(cardsSlot);
+    if ((d.outages || []).length) cardsSlot.append(outagesCard(d));
     if ((d.skipped || []).length) cardsSlot.append(skippedCard(d));
-    const outs = d.outages || [];
-    if (outs.some((o) => isZero(o.until))) cardsSlot.prepend(outagesCard(d));
-    else if (outs.length) cardsSlot.append(outagesCard(d));
+    cardsSlot.classList.toggle('hidden', !cardsSlot.childElementCount);
   };
   await refreshSummary();
   if (!summary) { main.append(emptyState('alert', 'Could not load the dashboard', 'Check that the hub is running.')); return; }
@@ -2270,25 +2260,6 @@ function dashCard(title, ic, count, countTone, rows, empty, foot) {
     rows.length ? h('div', { class: 'dash-list' }, rows) : h('div', { class: 'dash-empty' }, mascot(DH_MOOD[empty[0]] || 'happy', empty[0], 'sm'), h('b', {}, empty[1]), h('span', {}, empty[2])),
     foot ? h('div', { class: 'dash-f' }, foot) : null);
 }
-function queueCard(d) {
-  const q = [];
-  for (const p of d.projects) if (p.running) q.push(Object.assign({ project: p.name, server: p.server }, p.running));
-  q.sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1));
-  const rows = q.map((b) => h('div', { class: 'row-item' },
-    h('span', { class: 'dot ' + (b.status === 'running' ? 'run pulse' : 'warn') }),
-    h('a', { class: 'ri-main', href: '#/builds/' + b.id }, h('div', { class: 'ri-t' }, h('b', {}, b.project), h('span', { class: 'm faint' }, '#' + b.number)),
-      h('div', { class: 'ri-s' }, b.status === 'awaiting' ? 'Waiting for approval · ' + ago(b.queued) : b.status === 'queued' ? waitTxt(b) + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
-    canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
-  return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
-    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], null);
-}
-function recentCard(d, limit) {
-  const recent = d.recent.slice(0, limit || 6);
-  const bad = recent.filter((b) => b.status === 'failed').length;
-  return dashCard('Recent deployments', 'history', recent.length ? (bad ? bad + ' failed' : 'all passed') : null, bad ? 'bad' : 'ok',
-    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], null);
-}
-
 // skippedCard lists pushes that trigger rules (tags, changed paths) turned away.
 function skippedCard(d) {
   const list = d.skipped || [];
@@ -2736,108 +2707,176 @@ function webhookPanel(p) {
 }
 
 // =====================================================================
-//  builds list & build console
+//  system logs & build console
 // =====================================================================
-// Builds & Logs: every build, grouped by day, project, server or status.
-// Each group is a collapsible card with its own pass/fail summary; the
-// column a group is keyed on is left out of its table.
-const BUILD_GROUPS = [['day', 'Day', 'clock'], ['project', 'Project', 'folder'], ['server', 'Server', 'server'], ['status', 'Status', 'activity'], ['none', 'None', 'list']];
-const STATUS_ORDER = ['running', 'awaiting', 'queued', 'failed', 'success', 'cancelled'];
-let buildsGroup = (() => { try { return localStorage.getItem('dockup-builds-group') || 'day'; } catch (e) { return 'day'; } })();
-const buildsClosed = new Set(), buildsOpenAll = new Set();
-async function pageBuilds() {
-  const main = shell('builds');
-  let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
-  const slot = h('div', { class: 'bg-wrap' }, skeleton('rows'));
-  const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
-  const search = h('input', { class: 'inp flt', style: { width: '260px' }, placeholder: 'Search project, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
-  const chips = h('div', { class: 'pc-chips' });
-  const groupSeg = h('div', { class: 'seg bg-seg' });
-  const setStatus = (v) => {
-    status = v; draw();
-    // keep the address (and the sidebar's Running / Failed item) in step
-    history.replaceState(null, '', '#/builds' + (status ? '?status=' + status : '')); lastHash = location.hash; refreshNav();
+// System logs: builds, sync runs, offline events and the audit trail in one
+// timeline. Source and status chips narrow it, rows group by day or source,
+// and it updates live. A build row opens its console.
+const LOG_SRC = { build: ['Builds', 'terminal'], sync: ['Syncs', 'refresh'], offline: ['Offline', 'alerts'], audit: ['Audit', 'list'] };
+const LOG_GROUPS = [['day', 'Day', 'clock'], ['source', 'Source', 'layers'], ['none', 'None', 'list']];
+let logsGroup = (() => { try { const v = localStorage.getItem('dockup-logs-group'); return LOG_GROUPS.some((g) => g[0] === v) ? v : 'day'; } catch (e) { return 'day'; } })();
+const logsClosed = new Set(), logsOpenAll = new Set();
+// audit actions that another row already shows: the build, the sync run or the outage
+const LOG_DUP = /^(build\.(deploy|restart|pull|stop|down|rollback|poll|auto-rollback)|sync\.run|server\.(offline|online)|service\.(down|up))$/;
+const auditTone = (a) => /failed|denied|delete|revoke|rotate/.test(a) ? 'bad' : /login|setup/.test(a) ? 'run' : /build/.test(a) ? 'ok' : 'mute';
+async function pageLogs() {
+  const main = shell('logs');
+  const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+  const admin = can('admin'), syncsOn = !(boot.user && boot.user.limited);
+  let src = qs.get('src') || '', status = qs.get('status') || '', q = '';
+  if (!LOG_SRC[src] || (src === 'audit' && !admin) || (src === 'sync' && !syncsOn)) src = '';
+  if (!['running', 'awaiting', 'failed'].includes(status)) status = '';
+  const slot = h('div', { class: 'bg-wrap lg-wrap' }, skeleton('rows'));
+  const srcChips = h('div', { class: 'pc-chips' }), stChips = h('div', { class: 'pc-chips lg-st' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  let qTimer = null;
+  const search = h('input', { class: 'inp flt', style: { width: '300px' }, placeholder: 'Search project, sync, server, person, commit…',
+    oninput: () => { q = search.value.trim().toLowerCase(); draw(); clearTimeout(qTimer); if (admin) qTimer = setTimeout(load, 300); } });
+  const exp = admin ? h('a', { class: 'btn', href: '/api/audit?format=csv', title: 'The audit trail as a spreadsheet' }, icon('download'), 'Export audit CSV') : null;
+  main.append(pageHeader([{ label: 'logs' }], 'System logs', { sub: 'Builds, syncs, offline events' + (admin ? ' and the audit trail' : '') + ' in one place. Updates live.', actions: exp ? [exp] : null }),
+    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
+    srcChips, stChips, slot);
+  // keep the address (and the side panel's Running / Failed items) in step
+  const setUrl = () => {
+    const p = new URLSearchParams(); if (src) p.set('src', src); if (status) p.set('status', status);
+    history.replaceState(null, '', '#/logs' + (p.toString() ? '?' + p : '')); lastHash = location.hash; refreshNav();
   };
-  main.append(pageHeader([{ label: 'builds' }], 'Builds & Logs', { sub: 'Every deployment, restart and rollback with its console output.' }),
-    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search, pSel), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
-    chips, slot);
-  await refreshSummary(); refreshNav();
-  (summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => pSel.append(h('option', { value: p.id }, p.name)));
-  let builds = [];
+  let builds = [], audit = [], syncs = [], runs = {}, sig = '';
+  const syncSig = {};
+  async function load() {
+    const jobs = [api('GET', '/api/builds?limit=300'), refreshSummary(),
+      admin ? api('GET', '/api/audit?q=' + encodeURIComponent(q)) : Promise.resolve(null),
+      syncsOn ? api('GET', '/api/syncs').catch(() => []) : Promise.resolve([])];
+    try {
+      const [b, , a, s] = await Promise.all(jobs);
+      builds = b; if (a) audit = a; syncs = s || [];
+      if (exp) exp.href = '/api/audit?format=csv&q=' + encodeURIComponent(q);
+      // a sync's runs are read again only when its latest run changed
+      await Promise.all(syncs.map(async (x) => {
+        const k = JSON.stringify(x.last || null) + (x.running ? 'r' : '');
+        if (syncSig[x.id] === k && runs[x.id]) return;
+        try { runs[x.id] = (await api('GET', '/api/syncs/' + x.id)).runs || []; syncSig[x.id] = k; } catch (e) { /* removed meanwhile */ }
+      }));
+      const ns = JSON.stringify([builds.map((x) => x.id + x.status + (x.stages || []).length), audit.length && audit[0].time, audit.length, syncs.map((x) => syncSig[x.id]), summary && summary.outages]);
+      if (ns !== sig || builds.some(isLive)) { sig = ns; draw(); }
+    } catch (e) { fail(e); }
+  }
+  const T = (t) => new Date(t).getTime();
+  function rowsAll() {
+    const out = [];
+    for (const b of builds) {
+      const d = buildDur(b);
+      out.push({ src: 'build', t: T(b.queued), st: b.status, href: '#/builds/' + b.id,
+        subj: [logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, h('b', {}, b.project || '?'), h('span', { class: 'm ' + stc(b.status) }, ' #' + b.number)],
+        what: [h('span', { class: 'm' }, b.action), b.preview ? [' ', prTag(b)] : null, b.branch ? [' ', branchTag(b)] : null, b.tag ? [' ', tagTag(b)] : null, b.commit ? h('span', { class: 'm faint' }, ' ' + short(b.commit)) : null,
+          b.status === 'failed' && b.reason ? h('div', { class: 'lg-why badc', title: b.reason }, b.reason) : null],
+        who: (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' · ' + b.by : ''), where: b.server || '', dur: d === null ? '' : dur(d),
+        act: isLive(b) && b.status !== 'awaiting' && canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async (e) => {
+          e.stopPropagation(); try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); load(); } catch (x) { fail(x); } } }, 'Cancel') : null,
+        text: [b.project, '#' + b.number, b.action, b.commit, b.by, b.server, b.trigger, b.branch, b.reason].join(' ') });
+    }
+    for (const x of syncs) for (const r of runs[x.id] || []) {
+      const d = runDur(r);
+      out.push({ src: 'sync', t: T(r.queued), st: r.status, href: '#/sync/' + x.id,
+        subj: [h('b', {}, x.name), h('span', { class: 'm ' + stc(r.status) }, ' #' + r.number)],
+        what: [h('span', { class: 'm' }, x.kind === 'git' ? 'sync' : 'archive'), r.commit ? h('span', { class: 'm faint' }, ' ' + short(r.commit)) : null, h('div', { class: 'lg-why' }, runResult(x, r))],
+        who: (SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' · ' + r.by : ''), where: 'hub', dur: d === null ? '' : dur(d),
+        act: h('button', { class: 'btn xs', type: 'button', onclick: (e) => { e.stopPropagation(); syncLogModal(x, r); } }, icon('terminal'), 'Log'),
+        text: [x.name, '#' + r.number, r.commit, r.by, r.trigger, r.reason, r.result].join(' ') });
+    }
+    for (const o of (summary && summary.outages) || []) {
+      const down = isZero(o.until);
+      const name = o.kind === 'server' ? o.server : (o.project || '?') + ' / ' + o.service;
+      const lasted = dur((down ? Date.now() : T(o.until)) - T(o.since));
+      out.push({ src: 'offline', t: T(o.since), st: down ? 'down' : 'back', href: o.kind === 'server' ? '#/servers' : '#/projects/' + o.projectId,
+        subj: [h('b', {}, name)],
+        what: [h('span', { class: 'm' }, o.kind === 'server' ? 'server offline' : 'service down'), h('div', { class: 'lg-why' + (down ? ' badc' : ''), title: o.reason }, o.reason)],
+        who: down ? (o.sent ? 'alert sent' : 'no alert sent') : (o.ended || 'back') + ' ' + ago(o.until), where: o.server || '', dur: lasted,
+        text: [name, o.reason, o.server, o.service, o.project].join(' ') });
+    }
+    if (admin) for (const a of audit) {
+      out.push({ src: 'audit', t: T(a.time), st: auditTone(a.action) === 'bad' ? 'bad' : 'info', dup: LOG_DUP.test(a.action),
+        subj: [h('span', { class: 'm', title: a.target || '' }, a.target || '–')],
+        what: [h('span', { class: 'badge ' + auditTone(a.action) }, a.action.replace(/\./g, '_'))],
+        who: a.user || 'system', where: a.ip || '', whereTitle: 'IP address', dur: '',
+        text: [a.user, a.action, a.target, a.ip].join(' ') });
+    }
+    return out.sort((a, b) => b.t - a.t);
+  }
+  const ST = {
+    running: (r) => r.st === 'running' || r.st === 'queued',
+    awaiting: (r) => r.st === 'awaiting',
+    failed: (r) => r.st === 'failed' || r.st === 'down' || r.st === 'bad',
+  };
+  const stBadge = (r) => r.src === 'offline' ? h('span', { class: 'badge ' + (r.st === 'down' ? 'bad' : 'mute') }, r.st === 'down' ? 'down now' : 'back')
+    : r.src === 'audit' ? null : badge(r.st);
+  const stDot = (r) => r.src === 'build' || r.src === 'sync' ? dot(r.st) : h('span', { class: 'dot ' + ({ down: 'bad pulse', back: 'ok', bad: 'bad' }[r.st] || 'mute') });
   const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const dayLabel = (k) => {
-    const today = dayKey(Date.now()), yest = dayKey(Date.now() - 864e5);
-    if (k === today) return 'Today';
-    if (k === yest) return 'Yesterday';
+    if (k === dayKey(Date.now())) return 'Today';
+    if (k === dayKey(Date.now() - 864e5)) return 'Yesterday';
     const [y, m, d] = k.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
   };
-  const keyOf = (b) => buildsGroup === 'day' ? dayKey(b.queued) : buildsGroup === 'project' ? (b.project || '?') : buildsGroup === 'server' ? (b.server || '?') : buildsGroup === 'status' ? b.status : 'all';
-  const labelOf = (k) => buildsGroup === 'day' ? dayLabel(k) : buildsGroup === 'status' ? ({ success: 'Passed', failed: 'Failed', running: 'Running', queued: 'Queued', awaiting: 'Awaiting approval', cancelled: 'Cancelled' }[k] || k) : k;
   const table = (list) => {
-    const showP = buildsGroup !== 'project', showS = buildsGroup !== 'server', showSt = buildsGroup !== 'status';
-    return h('table', { class: 'bl-table' },
-      h('thead', {}, h('tr', {}, h('th', {}, ''), showP ? h('th', {}, 'Project') : null, h('th', {}, 'Build'), h('th', {}, 'Action'), showSt ? h('th', {}, 'Status') : null,
-        h('th', {}, 'Trigger'), showS ? h('th', {}, 'Server') : null, h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, buildsGroup === 'day' ? 'Time' : 'Queued'))),
-      // the bl-* classes let a phone lay each row out as a two-line card
-      h('tbody', {}, list.map((b) => h('tr', { class: 'bg-row', onclick: (e) => { if (e.target.tagName !== 'A') go('#/builds/' + b.id); } },
-        h('td', { class: 'c bl-dot' }, dot(b.status)), showP ? h('td', { class: 'bl-proj' }, h('a', { class: 'cell-title with-logo', href: '#/projects/' + b.projectId }, logoOf(b.projectId) ? projIcon(logoOf(b.projectId), 'xs') : null, b.project || '?')) : null,
-        h('td', { class: 'bl-no' }, h('a', { class: 'm ' + stc(b.status), href: '#/builds/' + b.id, style: { fontWeight: 600 } }, '#' + b.number)),
-        h('td', { class: 'm bl-act' }, b.action, b.preview ? [' ', prTag(b)] : null), showSt ? h('td', { class: 'bl-st' }, badge(b.status)) : null,
-        h('td', { class: 'bl-trig' }, h('span', { class: 'm' }, TRIGGER[b.trigger] || b.trigger), b.by ? h('span', { class: 'faint' }, ' · ' + b.by) : null),
-        showS ? h('td', { class: 'bl-srv' }, h('span', { class: 'tag' }, b.server || '?')) : null, h('td', { class: 'm bl-commit' }, short(b.commit) || h('span', { class: 'faint' }, '–')),
-        h('td', { class: 'm bl-dur' }, buildDur(b) === null ? '–' : dur(buildDur(b))),
-        h('td', { class: 'm mute bl-time', title: fmtDate(b.queued) }, buildsGroup === 'day' ? new Date(b.queued).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(b.queued))))));
+    const showSrc = logsGroup !== 'source' && !src;
+    return h('table', { class: 'bl-table lg-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, logsGroup === 'day' ? 'Time' : 'When'), showSrc ? h('th', {}, 'Source') : null, h('th', {}, 'Subject'),
+        h('th', {}, 'What'), h('th', {}, 'Status'), h('th', {}, 'By / trigger'), h('th', {}, 'Where'), h('th', {}, 'Duration'), h('th', { class: 'num' }, ''))),
+      h('tbody', {}, list.map((r) => h('tr', { class: r.href ? 'bg-row' : '', onclick: r.href ? (e) => { if (!e.target.closest('a, button')) go(r.href); } : null },
+        h('td', { class: 'c bl-dot' }, stDot(r)),
+        h('td', { class: 'm mute nowrap bl-time', title: fmtDate(new Date(r.t).toISOString()) }, logsGroup === 'day' ? new Date(r.t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(new Date(r.t).toISOString())),
+        showSrc ? h('td', { class: 'bl-srv' }, h('span', { class: 'lg-src' }, icon(LOG_SRC[r.src][1]), LOG_SRC[r.src][0].replace(/s$/, ''))) : null,
+        h('td', { class: 'bl-proj' }, r.href ? h('a', { class: 'cell-title with-logo', href: r.href }, r.subj) : h('span', { class: 'cell-title' }, r.subj)),
+        h('td', { class: 'bl-act' }, r.what), h('td', { class: 'bl-st' }, stBadge(r)),
+        h('td', { class: 'bl-trig' }, r.who), h('td', { class: 'm mute bl-commit', title: r.whereTitle || '' }, r.where ? (r.whereTitle ? r.where : h('span', { class: 'tag' }, r.where)) : ''),
+        h('td', { class: 'm bl-dur nowrap' }, r.dur || '–'), h('td', { class: 'num lg-act' }, r.act || null)))));
   };
-  const draw = () => {
-    const matchQ = (b) => !q || [b.project, b.commit, b.by, b.server, b.action, '#' + b.number].some((v) => (v || '').toLowerCase().includes(q));
-    const base = builds.filter(matchQ);
-    const count = (st) => base.filter((b) => !st || b.status === st).length;
-    clear(chips).append([['', 'All'], ['running', 'Running'], ['awaiting', 'Awaiting approval'], ['failed', 'Failed'], ['success', 'Passed'], ['cancelled', 'Cancelled']].filter(([v]) => v !== 'awaiting' || status === v || count(v)).map(([v, l]) =>
-      h('button', { type: 'button', class: 'pc-chip' + (status === v ? ' on' : ''), onclick: () => setStatus(v) },
-        v ? h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', success: 'ok', awaiting: 'warn' }[v] || '') }) : null, l, h('span', {}, count(v)))));
-    clear(groupSeg).append(BUILD_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: buildsGroup === k ? 'on' : '',
-      onclick: () => { buildsGroup = k; try { localStorage.setItem('dockup-builds-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
-    const list = base.filter((b) => !status || b.status === status);
-    if (!list.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('terminal', 'No builds', status || project || q ? 'Nothing matches the filters.' : 'Deploy a project to see builds here.'))); return; }
-    if (buildsGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(list))); return; }
+  function draw() {
+    const all = rowsAll();
+    const match = (r) => !q || r.text.toLowerCase().includes(q);
+    // "All" leaves out audit lines that repeat a build, sync run or outage
+    const base = all.filter((r) => match(r) && (src ? r.src === src : !r.dup));
+    const pool = base.filter((r) => !status || ST[status](r));
+    const srcs = ['build', 'sync', 'offline', 'audit'].filter((k) => (k !== 'audit' || admin) && (k !== 'sync' || syncsOn));
+    clear(srcChips).append([''].concat(srcs).map((k) => h('button', { type: 'button', class: 'pc-chip' + (src === k ? ' on' : ''), onclick: () => { src = k; setUrl(); draw(); } },
+      k ? icon(LOG_SRC[k][1]) : null, k ? LOG_SRC[k][0] : 'All', h('span', {}, all.filter((r) => match(r) && (k ? r.src === k : !r.dup) && (!status || ST[status](r))).length))));
+    clear(stChips).append([['', 'Any status'], ['running', 'Running'], ['awaiting', 'Awaiting approval'], ['failed', 'Failed or down']].filter(([v]) => v !== 'awaiting' || status === v || base.some(ST.awaiting)).map(([v, l]) =>
+      h('button', { type: 'button', class: 'pc-chip' + (status === v ? ' on' : ''), onclick: () => { status = v; setUrl(); draw(); } },
+        v ? h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', awaiting: 'warn' }[v]) }) : null, l, h('span', {}, v ? base.filter(ST[v]).length : base.length))));
+    clear(groupSeg).append(LOG_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: logsGroup === k ? 'on' : '',
+      onclick: () => { logsGroup = k; try { localStorage.setItem('dockup-logs-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
+    if (!pool.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('terminal', 'Nothing here', status || src || q ? 'Nothing matches the filters.' : 'Builds, syncs and events show up here as they happen.'))); return; }
+    if (logsGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(pool.slice(0, 300)))); return; }
+    const keyOf = (r) => logsGroup === 'day' ? dayKey(r.t) : r.src;
     const groups = new Map();
-    for (const b of list) { const k = keyOf(b); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+    for (const r of pool) { const k = keyOf(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     let keys = [...groups.keys()];
-    if (buildsGroup === 'day') keys.sort().reverse();
-    else if (buildsGroup === 'status') keys.sort((a, b) => STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b));
-    else keys.sort((a, b) => new Date(groups.get(b)[0].queued) - new Date(groups.get(a)[0].queued)); // most recent activity first
+    if (logsGroup === 'day') keys.sort().reverse(); else keys.sort((a, b) => srcs.indexOf(a) - srcs.indexOf(b));
     clear(slot).append(keys.map((k) => {
-      const g = groups.get(k), id = buildsGroup + ':' + k;
-      const ok = g.filter((b) => b.status === 'success').length, bad = g.filter((b) => b.status === 'failed').length, live = g.filter(isLive).length;
-      const done = ok + bad;
-      const total = g.reduce((a, b) => a + (buildDur(b) || 0), 0);
-      const closed = buildsClosed.has(id);
-      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (g[0].status === 'failed' && buildsGroup !== 'status' ? ' has-bad' : '') });
+      const g = groups.get(k), id = logsGroup + ':' + k;
+      const live = g.filter(ST.running).length, bad = g.filter(ST.failed).length;
+      const closed = logsClosed.has(id);
+      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (g[0] && ST.failed(g[0]) ? ' has-bad' : '') });
       const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
         const now = !card.classList.contains('closed');
         card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
-        if (now) buildsClosed.add(id); else buildsClosed.delete(id);
+        if (now) logsClosed.add(id); else logsClosed.delete(id);
       } },
         icon('down', 'bg-chev'),
-        h('span', { class: 'bg-title' }, buildsGroup === 'status' ? h('span', { class: 'dot ' + ({ running: 'run pulse', failed: 'bad', success: 'ok', queued: 'warn', awaiting: 'warn' }[k] || '') }) : buildsGroup === 'day' ? null : icon(buildsGroup === 'project' ? 'folder' : 'server'),
-          h('b', {}, labelOf(k)), h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' build' : ' builds'))),
-        h('span', { class: 'bg-stats' },
-          live ? h('span', { class: 'badge run' }, live + ' active') : null,
-          ok ? h('span', { class: 'badge ok' }, ok + ' passed') : null, bad ? h('span', { class: 'badge bad' }, bad + ' failed') : null,
-          done ? h('span', { class: 'bg-bar-m', title: Math.round(ok / done * 100) + '% passed' }, h('i', { style: { width: (ok / done * 100) + '%' } })) : null,
-          total ? h('span', { class: 'm faint' }, dur(total)) : null));
-      // long groups show their latest 8 until you ask for the rest
-      const all = buildsOpenAll.has(id), cut = !all && g.length > 8;
-      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 8) : g),
-        g.length > 8 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (all) buildsOpenAll.delete(id); else buildsOpenAll.add(id); draw(); } },
-          all ? 'Show the latest 8' : 'Show all ' + g.length + ' builds', icon(all ? 'down' : 'right')) : null)));
+        h('span', { class: 'bg-title' }, logsGroup === 'source' ? icon(LOG_SRC[k][1]) : null, h('b', {}, logsGroup === 'day' ? dayLabel(k) : LOG_SRC[k][0]),
+          h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' entry' : ' entries'))),
+        h('span', { class: 'bg-stats' }, live ? h('span', { class: 'badge run' }, live + ' running') : null, bad ? h('span', { class: 'badge bad' }, bad + ' failed or down') : null,
+          logsGroup === 'day' && !src ? srcs.map((s) => { const n = g.filter((r) => r.src === s).length; return n ? h('span', { class: 'm faint' }, n + ' ' + LOG_SRC[s][0].toLowerCase()) : null; }) : null));
+      // long groups show their latest 12 until you ask for the rest
+      const allOpen = logsOpenAll.has(id), cut = !allOpen && g.length > 12;
+      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 12) : g),
+        g.length > 12 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (allOpen) logsOpenAll.delete(id); else logsOpenAll.add(id); draw(); } },
+          allOpen ? 'Show the latest 12' : 'Show all ' + g.length, icon(allOpen ? 'down' : 'right')) : null)));
       return card;
     }));
-  };
-  const load = async () => { try { builds = await api('GET', '/api/builds?limit=300' + (project ? '&project=' + project : '')); draw(); } catch (e) { fail(e); } };
+  }
   await load();
-  every(4000, load);
+  every(5000, load);
 }
 
 function parseLine(raw) {
@@ -2856,7 +2895,7 @@ function lineClass(tx) {
 const fmtTs = (ts) => { if (!ts) return ''; const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString(undefined, { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
 
 async function pageBuild(id) {
-  const main = shell('builds');
+  const main = shell('logs');
   let b;
   try { b = await api('GET', '/api/builds/' + id); } catch (e) { main.append(emptyState('alert', 'Build not found', e.message)); return; }
   let project = null;
@@ -6247,104 +6286,6 @@ async function pageSettings() {
   rp.open(jump && items.some((x) => x.id === jump) ? jump : items[0].id);
 }
 
-// Audit log: grouped by user, operation or day, like Builds & Logs. Each
-// group is a collapsible card with its own summary; the column a group is
-// keyed on is left out of its table.
-const AUDIT_OPS = {
-  login: ['Sign-in', 'lock'], setup: ['Sign-in', 'lock'], session: ['Sessions', 'user'], user: ['Users', 'users'], token: ['API tokens', 'key'],
-  build: ['Builds', 'terminal'], project: ['Projects', 'folder'], server: ['Servers', 'server'], credential: ['Credentials', 'key'],
-  github: ['GitHub', 'git'], settings: ['Settings', 'sliders'],
-};
-const opOf = (a) => (AUDIT_OPS[a.split('.')[0]] || [a.split('.')[0]])[0];
-const AUDIT_GROUPS = [['user', 'User', 'user'], ['op', 'Operation', 'activity'], ['day', 'Day', 'clock'], ['none', 'None', 'list']];
-let auditGroup = (() => { try { return localStorage.getItem('dockup-audit-group') || 'user'; } catch (e) { return 'user'; } })();
-const auditClosed = new Set(), auditOpenAll = new Set();
-async function pageAudit() {
-  const main = shell('audit'); if (adminOnly(main)) return;
-  const slot = h('div', { class: 'bg-wrap au' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
-  const q = h('input', { class: 'inp flt', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
-  let t = null, list = [], op = '';
-  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
-  const exp = h('a', { class: 'btn', href: '/api/audit?format=csv' }, icon('download'), 'Export CSV');
-  main.append(pageHeader([{ label: 'admin' }, { label: 'audit' }], 'Security & Audit Log', { sub: 'Who did what, when and from where. Keeps the latest 5,000 events.', actions: [exp] }),
-    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, q), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
-    chips, slot);
-  // pink: denied, failed or destructive; indigo: sign-in; green: builds
-  const color = (a) => /failed|denied|delete|revoke|rotate/.test(a) ? 'bad' : /login|setup/.test(a) ? 'run' : /build/.test(a) ? 'ok' : 'mute';
-  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  const dayLabel = (k) => {
-    if (k === dayKey(Date.now())) return 'Today';
-    if (k === dayKey(Date.now() - 864e5)) return 'Yesterday';
-    const [y, m, d] = k.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
-  };
-  const keyOf = (a) => auditGroup === 'user' ? (a.user || 'system') : auditGroup === 'op' ? opOf(a.action) : auditGroup === 'day' ? dayKey(a.time) : 'all';
-  const table = (rows) => {
-    const showU = auditGroup !== 'user';
-    return h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, auditGroup === 'day' ? 'Time' : 'When'), showU ? h('th', {}, 'Actor') : null, h('th', {}, 'Action'), h('th', {}, 'Target'), h('th', {}, 'IP address'))),
-      h('tbody', {}, rows.map((a) => h('tr', {},
-        h('td', { class: 'm mute', title: new Date(a.time).toLocaleString() }, auditGroup === 'day' ? new Date(a.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ago(a.time)),
-        showU ? h('td', { class: 'm' }, a.user) : null,
-        h('td', {}, h('span', { class: 'badge ' + color(a.action) }, a.action.replace(/\./g, '_'))),
-        h('td', { class: 'm', title: a.target || '' }, a.target || '–'), h('td', { class: 'm mute' }, a.ip || '–')))));
-  };
-  const draw = () => {
-    // operation chips filter the list; their counts follow the search
-    const ops = [...new Set(list.map((a) => opOf(a.action)))].sort();
-    if (op && !ops.includes(op)) op = '';
-    clear(chips).append([''].concat(ops).map((o) => h('button', { type: 'button', class: 'pc-chip' + (op === o ? ' on' : ''), onclick: () => { op = o; draw(); } },
-      o ? icon((Object.values(AUDIT_OPS).find(([l]) => l === o) || [0, 'list'])[1]) : null, o || 'All', h('span', {}, o ? list.filter((a) => opOf(a.action) === o).length : list.length))));
-    clear(groupSeg).append(AUDIT_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: auditGroup === k ? 'on' : '',
-      onclick: () => { auditGroup = k; try { localStorage.setItem('dockup-audit-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
-    const rows = list.filter((a) => !op || opOf(a.action) === op);
-    if (!rows.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('list', 'No events', q.value || op ? 'Nothing matches.' : 'Actions are recorded here.'))); return; }
-    if (auditGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(rows))); return; }
-    const groups = new Map();
-    for (const a of rows) { const k = keyOf(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
-    let keys = [...groups.keys()];
-    if (auditGroup === 'day') keys.sort().reverse();
-    else keys.sort((a, b) => new Date(groups.get(b)[0].time) - new Date(groups.get(a)[0].time)); // most recently active first
-    clear(slot).append(keys.map((k) => {
-      const g = groups.get(k), id = auditGroup + ':' + k;
-      const bad = g.filter((a) => color(a.action) === 'bad').length;
-      const fails = g.filter((a) => /login\.(failed|denied)/.test(a.action)).length;
-      const others = auditGroup === 'user' ? new Set(g.map((a) => opOf(a.action))) : new Set(g.map((a) => a.user));
-      const ips = new Set(g.map((a) => a.ip).filter(Boolean));
-      const closed = auditClosed.has(id);
-      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (fails ? ' has-bad' : '') });
-      const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
-        const now = !card.classList.contains('closed');
-        card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
-        if (now) auditClosed.add(id); else auditClosed.delete(id);
-      } },
-        icon('down', 'bg-chev'),
-        h('span', { class: 'bg-title' },
-          auditGroup === 'user' ? h('span', { class: 'avatar sm' }, (k[0] || '?').toUpperCase()) : auditGroup === 'op' ? icon((Object.values(AUDIT_OPS).find(([l]) => l === k) || [0, 'list'])[1]) : null,
-          h('b', {}, auditGroup === 'day' ? dayLabel(k) : k), h('span', { class: 'bg-n' }, g.length + (g.length === 1 ? ' event' : ' events'))),
-        h('span', { class: 'bg-stats' },
-          fails ? h('span', { class: 'badge bad', title: 'Failed or denied sign-ins' }, fails + ' failed sign-in' + (fails > 1 ? 's' : '')) : null,
-          bad - fails > 0 ? h('span', { class: 'badge warn', title: 'Deletes, revokes and rotations' }, (bad - fails) + ' sensitive') : null,
-          h('span', { class: 'badge mute' }, others.size + (auditGroup === 'user' ? (others.size === 1 ? ' operation' : ' operations') : (others.size === 1 ? ' person' : ' people'))),
-          ips.size ? h('span', { class: 'm faint', title: [...ips].join(', ') }, ips.size + ' IP' + (ips.size > 1 ? 's' : '')) : null,
-          h('span', { class: 'm faint', title: new Date(g[0].time).toLocaleString() }, '· latest ' + ago(g[0].time))));
-      const all = auditOpenAll.has(id), cut = !all && g.length > 8;
-      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(cut ? g.slice(0, 8) : g),
-        g.length > 8 ? h('button', { type: 'button', class: 'bg-more', onclick: () => { if (all) auditOpenAll.delete(id); else auditOpenAll.add(id); draw(); } },
-          all ? 'Show the latest 8' : 'Show all ' + g.length + ' events', icon(all ? 'down' : 'right')) : null)));
-      return card;
-    }));
-  };
-  async function load() {
-    try {
-      list = await api('GET', '/api/audit?q=' + encodeURIComponent(q.value.trim()));
-      exp.href = '/api/audit?format=csv&q=' + encodeURIComponent(q.value.trim());
-      draw();
-    } catch (e) { fail(e); }
-  }
-  await load();
-}
-
 // =====================================================================
 //  account
 // =====================================================================
@@ -7051,15 +6992,14 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'One live page: deploys waiting for approval, headline cards, the build queue, the latest deployments, skipped pushes and servers or services that went offline.'],
+      ['**Dashboard**', 'What needs you: deploys waiting for approval, headline cards, servers or services that went offline and skipped pushes.'],
       ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, **New compose project** and **From a file**.'],
-      ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running, Failed and Awaiting approval filters.'],
+      ['**System logs**', 'One live timeline of builds, sync runs, offline events and, for admins, the audit trail. Filter by source and by Running, Awaiting approval or Failed; group by **day or source**; a build opens its console.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
       ['**Sync**', 'Keep a branch in step with another repository, or send it as a zip to S3 or Google Drive.'],
       ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
       ['**Users & Roles**', 'Accounts, invites, each person\'s **Access** (all projects, or chosen servers and projects) and **Reset 2-step** (admins).'],
       ['**System Settings**', 'GitHub App, sign-in providers, auto sign-up, instance information and **Backup & move**.'],
-      ['**Audit Log**', 'Who changed, viewed, approved or deployed what, and when (admins).'],
     ]),
     dH('A project page'),
     dCards([
@@ -7072,7 +7012,7 @@ const GUIDE = [
     ]),
     dP('A project that deploys a Dockerfile also gets a **Compose** tab with the compose file Dockup writes for it. Admins can give each project its own logo under **Configure → General → Project icon**.'),
     dH('On your phone'),
-    dP('The panel works on phone screens. Tabs at the bottom open Home (it reads **Approve** with a count when deploys wait), Projects, Builds and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
+    dP('The panel works on phone screens. Tabs at the bottom open Home (it reads **Approve** with a count when deploys wait), Projects, Logs and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
     dH('Reading the stage view'),
     ANIM.stages(),
   ] },
@@ -7162,7 +7102,7 @@ const GUIDE = [
     dSteps([
       ['Run the pre-deploy check', 'In the project form, click **Check configuration**. It tests the server, repository access and branch, the compose file, env file and required files, and offers one-click fixes. Nothing is deployed.'],
       ['Create the project', 'Fix anything marked as a problem, then **Create project**.'],
-      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; the **Dashboard** shows it live too.'],
+      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; **System logs** shows it live too.'],
       ['Confirm', 'Open the app. The project page shows the commit that is live, its duration and the health result.'],
     ]),
     ANIM.pipeline(),
@@ -7208,8 +7148,7 @@ const GUIDE = [
     dList([
       '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Offline alerts**: tick **Server or service down** and **Back online** on an alert channel to hear when the project\'s server goes offline or a service of its stack stops. See below.',
-      '**Dashboard**: what is running right now, with Cancel, the latest deployments, and servers and services that went offline.',
-      '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
+      '**System logs**: what is running right now, with Cancel, every build and sync run, servers and services that went offline and (admins) who changed what. Pick **Audit** to see only the audit trail, with Export audit CSV.',
       '**History**: keep 50 builds per project by default (Retention & Alerts → Builds to keep); older logs are removed. Builds and the audit log live in a small SQLite file, `history.db`, so memory stays flat as history grows.',
       '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
     ]),
@@ -7223,7 +7162,7 @@ const GUIDE = [
       'Alert channels that tick **Server or service down** get the down message, those that tick **Back online** get the recovery, with how long it lasted. New channels tick both.',
       'A server alert also goes to the channels of every project on it. Each saved credential gets one message, and services that go down together come in one message.',
       'No alert while Dockup deploys, restarts, stops or takes the stack down, for 45 seconds after, while an agent updates itself, or for a grace period after the hub restarts. After **Stop** or **Down** the project is not watched until its next deploy.',
-      'Down servers and services show on the server card, the project page, the project card and on the Dashboard, and each change is in the audit log.',
+      'Down servers and services show on the server card, the project page, the project card, on the Dashboard and in System logs.',
       'Service alerts need agents of this version or later: older agents get a note on their server card, and their projects only get server alerts until they are updated.',
     ]),
   ] },
@@ -7231,7 +7170,7 @@ const GUIDE = [
     dH('Production approvals'),
     dP('Triggers & Scheduling → **Production approvals**: every deploy and rollback waits until an admin of the project approves it, whatever started it. By default the person who started it cannot approve it; turn on self-approval if you are the only admin. Requests expire after 24 hours unless you set another time.'),
     dList([
-      'Waiting deploys show on the Dashboard with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
+      'Waiting deploys show on the Dashboard with **Approve** and **Reject**, in System logs under Awaiting approval, in the top bar, on the project and on the build page. Every alert channel is told.',
       'Restart, stop, down and pull do not wait. An automatic rollback does not wait either.',
     ]),
     dH('Load balancer and autoscale'),
@@ -7400,14 +7339,17 @@ async function route() {
     else if (a === 'projects') await pageProject(b, c);
     else if (a === 'activity') { history.replaceState(null, '', '#/'); lastHash = location.hash; await pageDashboard(); } // the old Activity page
     else if (a === 'builds' && b) await pageBuild(b);
-    else if (a === 'builds') await pageBuilds();
+    else if (a === 'logs') await pageLogs();
+    else if (a === 'builds' || a === 'audit') { // the old Builds & Logs and Audit Log pages
+      const st = new URLSearchParams(location.hash.split('?')[1] || '').get('status');
+      history.replaceState(null, '', '#/logs' + (a === 'audit' ? '?src=audit' : '?src=build' + (st ? '&status=' + st : ''))); lastHash = location.hash; await pageLogs();
+    }
     else if (a === 'servers') await pageServers();
     else if (a === 'credentials') await pageCredentials();
     else if (a === 'sync' && b) await pageSync(b);
     else if (a === 'sync') await pageSyncs();
     else if (a === 'users') await pageUsers();
     else if (a === 'settings') await pageSettings(); // opens the section in ?sec=
-    else if (a === 'audit') await pageAudit();
     else if (a === 'move') await pageMove();
     else if (a === 'account') await pageAccount();
     else if (a === 'welcome') await pageWelcome(b);
