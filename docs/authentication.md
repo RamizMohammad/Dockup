@@ -46,29 +46,34 @@ Every account can add both from **Account & Security**.
 
 ## Forgot password
 
-**Forgot password?** on the sign-in page makes a one-time reset link for an account that signs in with a password.
-The page answers the same way whether or not the account exists, and shows how Dockup tries to reach you:
+**Forgot password?** on the sign-in page makes a one-time reset code for an account that signs in with a password,
+and the same panel then asks for it. The panel answers the same way whether or not the account exists, and shows
+how Dockup tries to get the code to you:
 
-1. **Authenticator app.** If the account has one, the reset page asks for its code (or a recovery code) as well, so
-   the link alone is not enough. `DOCKUP_DEV_MODE=1` skips this (see below).
+1. **Authenticator app.** If the account has one, the panel asks for its code (or a recovery code) as well, so the
+   reset code alone is not enough. `DOCKUP_DEV_MODE=1` skips this (see below).
 2. **Your own reset channel.** Under **Account & Security → Password reset messages** each person can choose their
    private chat with a saved Telegram bot, or their own email address through a saved email credential. Setting it
-   needs the current password. Telegram group and channel IDs (starting with `-`) are refused, and the link never
+   needs the current password. Telegram group and channel IDs (starting with `-`) are refused, and the code never
    goes to a project's alert channels or to a credential's usual recipients, because those are often shared.
 3. **The hub log**, when there is no reset channel or sending fails: `docker logs dockup`.
 4. **A file on the server, always:** `<data dir>/password-reset/<account id>.txt`. The folder is mode `0700` and the
    file `0600`, so only the hub's own user (root in the container) and people with root on the server can read it.
    Read it with `docker exec dockup sh -c 'cat /var/lib/dockup/password-reset/*.txt'` or, on the server,
-   `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The sign-in page shows both commands with your data path.
+   `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The panel shows both commands with your data path.
 
-How the link is protected:
+Type the code (like `K7QM-2XPA-9RTD`) in the panel. Once it matches, the panel asks for the new password, and the
+authenticator code if the account has one.
 
-- It works **once, for 15 minutes**. Asking again replaces it, and at most 3 links per account are made per 15
-  minutes. Only its SHA-256 is kept, in memory, so a restart ends every open link (and removes the files).
-- Without `DOCKUP_URL`, Dockup only writes a whole link when you opened the page on `localhost`; otherwise it writes
-  the path (`/#/reset/…`) to put after your own address, so a forged `Host` header cannot make a link to another site.
-- The token stays in the part of the address after `#`, which browsers never send to servers or in a `Referer`.
-- Five wrong authenticator codes end the link. Requests, checks and codes are rate limited per address and account.
+How the code is protected:
+
+- It works **once, for 15 minutes, and only for the account it was made for**. Asking again replaces it, and at most
+  3 codes per account are made per 15 minutes. Only its SHA-256 is kept, in memory, so a restart ends every open
+  code (and removes the files).
+- It has about 59 random bits, and guessing is cut off after 10 wrong codes per account and 20 per address in
+  15 minutes.
+- Five wrong authenticator codes end the reset code. Requests and codes are rate limited per address and account.
+- No link is involved, so no address has to be trusted and `DOCKUP_URL` is not needed.
 - A reset signs out **every session** of the account, lifts the sign-in lockout, is written to the audit log, is
   sent to every other admin's own reset channel, and shows as a notice to admins the next time they open Dockup.
 
