@@ -2459,16 +2459,401 @@ function syncStateOf(x) {
   return x.last.status === 'success' ? 'ok' : x.last.status === 'failed' ? 'bad' : 'never';
 }
 
+// lineChart: one line over days on a single axis, the area under it tinted
+// with the same colour; points carry the tip. Days with no value leave a gap.
+function lineChart(cols, tone, fmt, top) {
+  fmt = fmt || ((v) => v);
+  const vals = cols.map((c) => c.v);
+  top = top || niceMax(Math.max(0, ...vals.filter((v) => v !== null)));
+  const n = cols.length, X = (i) => n > 1 ? i / (n - 1) * 100 : 50, Y = (v) => 100 - (v / top) * 100;
+  // split into runs of days that have a value
+  const runs = []; let cur = [];
+  cols.forEach((c, i) => { if (c.v === null) { if (cur.length) runs.push(cur); cur = []; } else cur.push([X(i), Y(c.v)]); });
+  if (cur.length) runs.push(cur);
+  const line = runs.map((r) => 'M' + r.map((p) => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' L')).join(' ');
+  const area = runs.filter((r) => r.length > 1).map((r) => 'M' + r[0][0].toFixed(2) + ' 100 L' + r.map((p) => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' L') + ' L' + r[r.length - 1][0].toFixed(2) + ' 100 Z').join(' ');
+  const svg = h('span', { class: 'cv-svg' });
+  svg.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="cv-area" d="' + area + '"/><path class="cv-ln" d="' + line + '" vector-effect="non-scaling-stroke"/></svg>';
+  const every2 = n > 10;
+  return h('div', { class: 'cv-cols cv-linechart tone-' + tone },
+    h('div', { class: 'cv-axis' }, [top, top / 2, 0].map((v) => h('span', {}, fmt(v)))),
+    h('div', { class: 'cv-plot' },
+      h('div', { class: 'cv-grid' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'cv-lwrap' }, svg,
+        cols.map((c, i) => c.v === null ? null : h('i', { class: 'cv-pt', tabindex: '0', style: { left: X(i) + '%', top: Y(c.v) + '%' },
+          dataset: { tip: [c.full].concat(c.tip || [fmt(c.v)]).join('\n') } }))),
+      h('div', { class: 'cv-xs' }, cols.map((c, i) => h('span', { class: every2 && (n - 1 - i) % 2 ? 'sr' : '', style: { left: X(i) + '%' } }, c.label)))));
+}
+
+// ---------------------------------------------------------------------
+// The Dashboard is a grid of widgets each person arranges for themselves:
+// up to four chart panels and any number of KPI tiles, dragged into order,
+// resized by the corner, added from a library and removed, kept in this
+// browser per account. A fresh dashboard shows the four panels most people
+// need and four headline tiles.
+// ---------------------------------------------------------------------
+const DASH_COLS = 12, DASH_MAX_PANELS = 4;
+const dashKey = () => 'dockup-dash:' + (boot.user ? boot.user.id : '');
+const dashSyncsOn = () => !(boot.user && boot.user.limited);
+function dashDefault() {
+  const s = dashSyncsOn();
+  return { v: 1, items: [
+    { id: 'k-rate', w: 3, h: 1 }, { id: 'k-today', w: 3, h: 1 }, { id: 'k-servers', w: 3, h: 1 }, { id: s ? 'k-syncs' : 'k-down', w: 3, h: 1 },
+    { id: 'p-builds', w: 8, h: 3 }, { id: 'p-health', w: 4, h: 3 },
+    { id: s ? 'p-sync' : 'p-time', w: 6, h: 3 }, { id: 'p-servers', w: 6, h: 3 }] };
+}
+function dashLayout() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(dashKey()) || 'null'); } catch (e) { /* storage blocked */ }
+  if (!v || !Array.isArray(v.items)) return dashDefault();
+  const seen = new Set();
+  const items = v.items.filter((it) => DASH_W[it.id] && DASH_W[it.id].on() && !seen.has(it.id) && seen.add(it.id)).map((it) => {
+    const w = DASH_W[it.id];
+    return { id: it.id, w: clampSize(it.w, w.ws, w.w), h: clampSize(it.h, w.hs, w.h) };
+  });
+  return { v: 1, items };
+}
+const clampSize = (v, list, def) => list.includes(v) ? v : def;
+function saveDash(l) { try { localStorage.setItem(dashKey(), JSON.stringify(l)); } catch (e) { /* not kept */ } }
+
+// widget tones drive the card colour: ok green, warn amber, bad red, info blue
+const rateOf = (ok, bad) => ok + bad ? ok / (ok + bad) * 100 : null;
+const pctTxt = (r) => r === null ? '–' : (r >= 99.95 || r === 0 ? r.toFixed(0) : r.toFixed(1)) + '%';
+const deltaTxt = (now, was, lowerBetter) => {
+  if (was === null || now === null || !was) return null;
+  const d = (now - was) / was * 100;
+  if (Math.abs(d) < 1) return { t: 'same as the week before', c: '' };
+  const good = lowerBetter ? d < 0 : d > 0;
+  return { t: (d > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(d)) + '% vs the week before', c: good ? 'up' : 'down' };
+};
+
+// Each widget: title, kind (kpi or panel), sizes it can take (columns and
+// rows), when it is offered, and a draw function that returns the inside
+// and its tone from the data of this refresh.
+const DASH_W = {
+  'k-projects': { kind: 'kpi', title: 'Active projects', about: 'Projects that are turned on, and how many servers they use.', ic: 'folder', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const a = D.d.projects.filter((p) => !p.disabled).length;
+      return { tone: 'info', el: kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: a, sub: a !== D.d.projects.length ? 'of ' + D.d.projects.length : '', dh: a ? 'happy' : 'calm',
+        foot: D.d.projects.length ? 'On ' + new Set(D.d.projects.map((p) => p.serverId)).size + ' of ' + countOf(D.st.servers, 'server') : 'No projects yet' }) }; } },
+  'k-servers': { kind: 'kpi', title: 'Servers online', about: 'Agents connected to the hub right now.', ic: 'server', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const off = D.offline; const t = !D.st.servers ? null : off.length ? 'bad' : 'ok';
+      return { tone: t, el: kpi({ tone: t, ic: 'server', label: 'Servers online', value: D.st.online + ' / ' + D.st.servers, dh: !D.st.servers ? 'calm' : off.length ? 'worried' : 'happy',
+        foot: off.length ? off.slice(0, 2).map((x) => x.name).join(', ') + (off.length > 2 ? ' +' + (off.length - 2) : '') + ' offline' : 'All agents connected' }) }; } },
+  'k-today': { kind: 'kpi', title: 'Deployments today', about: 'Builds started today, and what is running or queued now.', ic: 'rocket', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const st = D.st; const t = st.running ? 'info' : null;
+      return { tone: t, el: kpi({ tone: t, ic: 'rocket', label: 'Deployments today', value: st.today, dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
+        chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }) }; } },
+  'k-rate': { kind: 'kpi', title: 'Pass rate · 7 days', about: 'Share of finished builds that passed in the last 7 days, one bar per day.', ic: 'activity', w: 3, h: 1, ws: [3, 4, 6], hs: [1], on: () => true,
+    draw: (D) => { const w = D.d.week; const r = rateOf(w.reduce((a, x) => a + x.success, 0), w.reduce((a, x) => a + x.failed, 0)); const t = rateTone(r, 90, 70);
+      const maxDay = Math.max(1, ...w.map((x) => x.success + x.failed));
+      return { tone: t, el: kpi({ tone: t, ic: 'activity', label: 'Pass rate · 7 days', value: pctTxt(r), dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[t] || 'sleepy',
+        body: h('div', { class: 'spark' }, w.map((x, i) => { const n = x.success + x.failed; const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
+          return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
+            dataset: { tip: dd.toLocaleDateString(undefined, { weekday: 'long' }) + '\n' + x.success + ' passed\n' + x.failed + ' failed' } }); })) }) }; } },
+  'k-syncs': { kind: 'kpi', title: 'Syncs in step', about: 'Syncs whose last run worked, split by state.', ic: 'refresh', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: dashSyncsOn,
+    draw: (D) => { const c = D.syncCount; const n = D.syncs.length; const t = c.bad ? 'bad' : c.run ? 'info' : n ? 'ok' : null;
+      return { tone: t, el: kpi({ tone: t, ic: 'refresh', label: 'Syncs in step', value: n ? c.ok + ' / ' + n : '–', dh: c.bad ? 'worried' : c.run ? 'busy' : n ? 'happy' : 'sleepy',
+        body: n ? meter([['ok', 'In step', c.ok], ['run', 'Running', c.run], ['bad', 'Last run failed', c.bad], ['idle', 'No result yet', c.never], ['off', 'Turned off', c.off]]) : null,
+        foot: n ? (c.bad ? c.bad + ' failed on the last run' : 'Nothing failing') : 'No syncs yet' }) }; } },
+  'k-down': { kind: 'kpi', title: 'Down right now', about: 'Servers and services that are offline past their grace period.', ic: 'alerts', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const n = D.downNow; const t = n ? 'bad' : 'ok';
+      return { tone: t, el: kpi({ tone: t, ic: 'alerts', label: 'Down right now', value: n, dh: n ? 'worried' : 'happy', foot: n ? 'Servers or services · see Offline & skipped' : 'Everything is up' }) }; } },
+  'k-approvals': { kind: 'kpi', title: 'Waiting for approval', about: 'Production deploys that wait for an admin.', ic: 'shield', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const n = (D.d.approvals || []).length; const t = n ? 'warn' : null;
+      return { tone: t, el: kpi({ tone: t, ic: 'shield', label: 'Waiting for approval', value: n, dh: n ? 'calm' : 'sleepy', foot: n ? 'Review under Activity & Logs' : 'Nothing waits' }) }; } },
+  'k-queue': { kind: 'kpi', title: 'In the queue', about: 'Builds running or waiting for a build slot right now.', ic: 'terminal', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const st = D.st; const n = st.running + st.queued; const t = n ? 'info' : null;
+      return { tone: t, el: kpi({ tone: t, ic: 'terminal', label: 'In the queue', value: n, dh: n ? 'busy' : 'sleepy', foot: st.running + ' running · ' + st.queued + ' queued' }) }; } },
+  'k-builds14': { kind: 'kpi', title: 'Builds · 14 days', about: 'Builds in the last 14 days, and the last 7 days against the 7 before.', ic: 'history', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const dl = deltaTxt(D.wk.now.n, D.wk.was.n);
+      return { tone: 'info', el: kpi({ tone: 'info', ic: 'history', label: 'Builds · 14 days', value: D.recent.length, dh: D.recent.length ? 'happy' : 'sleepy', foot: dl ? dl.t : 'Deploys, restarts and rollbacks' }) }; } },
+  'k-failed14': { kind: 'kpi', title: 'Failed builds · 14 days', about: 'Builds that failed in the last 14 days, and their share.', ic: 'failed', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length; const fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
+      const t = !fin ? null : bad / fin > 0.2 ? 'bad' : bad ? 'warn' : 'ok';
+      return { tone: t, el: kpi({ tone: t, ic: 'failed', label: 'Failed builds · 14 days', value: bad, sub: fin ? Math.round(bad / fin * 100) + '% of finished' : '', dh: bad ? 'worried' : 'happy', foot: bad ? 'See Build logs → Failed' : 'None failed' }) }; } },
+  'k-medtime': { kind: 'kpi', title: 'Median deploy time', about: 'Median length of a good deploy in the last 7 days, against the 7 before.', ic: 'clock', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const m = D.wk.now.med, dl = deltaTxt(m, D.wk.was.med, true); const t = dl && dl.c === 'down' && (m / D.wk.was.med) > 1.5 ? 'warn' : null;
+      return { tone: t, el: kpi({ tone: t, ic: 'clock', label: 'Median deploy time', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : 'calm', foot: dl ? dl.t : 'Good deploys, last 7 days' }) }; } },
+  'k-recover': { kind: 'kpi', title: 'Time to recover', about: 'Median time from a failed deploy to the next good deploy of the same project, in 14 days.', ic: 'rollback', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const m = median(D.recover); const t = m === null ? null : m > 36e5 ? 'warn' : 'ok';
+      return { tone: t, el: kpi({ tone: t, ic: 'rollback', label: 'Time to recover', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : t === 'warn' ? 'calm' : 'cheer', foot: D.recover.length ? countOf(D.recover.length, 'fix') + ' in 14 days' : 'No failure was fixed in 14 days' }) }; } },
+  'k-syncruns': { kind: 'kpi', title: 'Sync runs · 14 days', about: 'Sync runs in the last 14 days and how many worked.', ic: 'refresh', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: dashSyncsOn,
+    draw: (D) => { const r = D.sRuns; const t = !r.n ? null : r.bad ? 'warn' : 'ok';
+      return { tone: t, el: kpi({ tone: t, ic: 'refresh', label: 'Sync runs · 14 days', value: r.n, dh: r.bad ? 'calm' : r.n ? 'happy' : 'sleepy', foot: r.n ? r.ok + ' worked · ' + r.bad + ' failed' : 'No runs yet' }) }; } },
+  'k-skipped': { kind: 'kpi', title: 'Skipped pushes', about: 'Recent pushes that trigger rules did not deploy.', ic: 'skipped', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
+    draw: (D) => { const n = (D.d.skipped || []).length;
+      return { tone: null, el: kpi({ ic: 'skipped', label: 'Skipped pushes', value: n, dh: 'sleepy', foot: n ? 'Latest ' + ago(D.d.skipped[0].time) : 'None recently' }) }; } },
+  'k-busiest': { kind: 'kpi', title: 'Busiest project', about: 'The project with the most builds in 14 days.', ic: 'layers', w: 3, h: 1, ws: [3, 4, 6], hs: [1], on: () => true,
+    draw: (D) => { const b = D.busy[0]; const bad = b ? b.v.bad || 0 : 0;
+      return { tone: b ? (bad ? 'warn' : 'info') : null, el: kpi({ tone: b ? (bad ? 'warn' : 'info') : null, ic: 'layers', label: 'Busiest project', value: b ? b.name : '–', dh: b ? 'busy' : 'sleepy',
+        foot: b ? countOf((b.v.ok || 0) + bad + (b.v.other || 0), 'build') + (bad ? ' · ' + bad + ' failed' : '') : 'Nothing built in 14 days' }) }; } },
+
+  'p-builds': { kind: 'panel', title: 'Builds per day', about: 'Passed, failed and other builds for each of the last 14 days.', ic: 'rocket', w: 8, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length, fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
+      const todayBad = D.days[D.days.length - 1].v.bad || 0;
+      const tone = !fin ? null : todayBad || bad / fin > 0.2 ? 'bad' : bad ? 'warn' : 'ok';
+      const cut = D.buildsFull && D.builds.length && dayKeyOf(D.builds[D.builds.length - 1].queued) > D.days[0].key;
+      return { tone, mood: tone === 'bad' ? 'worried' : D.st.running ? 'busy' : tone === 'ok' ? 'happy' : 'calm', el: chartCard({ ic: 'rocket', title: 'Builds per day',
+        sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
+        head: h('div', { class: 'cv-big' }, h('b', {}, D.recent.length), h('span', {}, fin ? Math.round((fin - bad) / fin * 100) + '% passed' : 'in 14 days')),
+        body: D.recent.length ? [cvLegend(D.dTotals), colChart(D.days, D.dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
+        foot: h('a', { href: '#/logs/builds' }, 'Build logs →') }) }; } },
+  'p-health': { kind: 'panel', title: 'Project health', about: 'Where each project stands after its last deploy.', ic: 'folder', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const c = D.projCount, n = D.d.projects.length;
+      const tone = !n ? null : c.bad || c.down ? 'bad' : c.run ? 'info' : c.never ? 'warn' : 'ok';
+      return { tone, mood: { bad: 'worried', info: 'busy', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'folder', title: 'Project health', sub: 'Where each project stands after its last deploy.',
+        body: n ? donut([['ok', 'Passing', c.ok, '#/projects'], ['run', 'Deploying now', c.run, '#/logs'], ['bad', 'Last deploy failed', c.bad, '#/logs/builds?status=failed'],
+          ['warn', 'Services down', c.down, '#/logs/events'], ['idle', 'Never deployed', c.never, '#/projects'], ['off', 'Turned off', c.off, '#/projects']], n, n === 1 ? 'project' : 'projects')
+          : cvEmpty('folder', 'No projects yet', can('admin') ? 'Create one in Projects & Sync.' : 'Ask an admin to add one.'),
+        foot: h('a', { href: '#/projects' }, 'Projects & Sync →') }) }; } },
+  'p-sync': { kind: 'panel', title: 'Sync health', about: 'Where each sync stands and its runs per day for 14 days.', ic: 'refresh', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: dashSyncsOn,
+    draw: (D) => { const c = D.syncCount, n = D.syncs.length; const tone = !n ? null : c.bad ? 'bad' : c.run ? 'info' : 'ok';
+      const kinds = D.syncs.filter((x) => x.kind === 'git').length;
+      return { tone, mood: { bad: 'worried', info: 'busy', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'refresh', title: 'Sync health',
+        sub: n ? countOf(kinds, 'repo to repo sync') + ', ' + (n - kinds) + ' to storage.' : 'Repo to repo and repo to storage.',
+        head: n ? h('div', { class: 'cv-big' }, h('b', {}, D.sRuns.n), h('span', {}, 'runs in 14 days')) : null,
+        body: n ? [donut([['ok', 'In step', c.ok, '#/sync'], ['run', 'Running', c.run, '#/logs/syncs'], ['bad', 'Last run failed', c.bad, '#/logs/syncs'],
+          ['idle', 'No result yet', c.never, '#/sync'], ['off', 'Turned off', c.off, '#/sync']], n, n === 1 ? 'sync' : 'syncs'),
+          D.sRuns.n ? h('div', { class: 'cv-mini' }, colChart(D.sDays, [['ok', 'Worked', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running', 'run'], ['other', 'Cancelled', 'off']])) : null]
+          : cvEmpty('refresh', 'No syncs yet', can('admin') ? 'Add one under Projects & Sync.' : 'Ask an admin to set one up.'),
+        foot: h('a', { href: '#/sync' }, 'Sync →') }) }; } },
+  'p-servers': { kind: 'panel', title: 'Projects per server', about: 'Each server, whether its agent is online, and the state of its projects.', ic: 'server', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const tone = !D.d.servers.length ? null : D.offline.length ? 'bad' : D.srows.some((r) => r.v.bad) ? 'warn' : 'ok';
+      const svSeries = [['ok', 'Passing', 'ok'], ['run', 'Deploying', 'run'], ['bad', 'Failing or down', 'bad'], ['idle', 'Other', 'idle']];
+      return { tone, mood: { bad: 'worried', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'server', title: 'Projects per server', sub: 'Each bar is a server; the dot says if its agent is online.',
+        body: D.srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(D.srows, svSeries, { fmt: (t, r) => t + (r.tip[0] === 'Offline' ? ' · offline' : '') })] : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
+        foot: h('a', { href: '#/servers' }, 'Servers →') }) }; } },
+  'p-time': { kind: 'panel', title: 'Deploy time', about: 'Median length of a good deploy per day, as a line, for 14 days.', ic: 'clock', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const dl = deltaTxt(D.wk.now.med, D.wk.was.med, true); const tone = !D.allMs.length ? null : dl && dl.c === 'down' ? 'warn' : 'ok';
+      return { tone, mood: tone === 'warn' ? 'calm' : tone ? 'happy' : 'sleepy', el: chartCard({ ic: 'clock', title: 'Deploy time', sub: 'Median length of a good deploy, per day.' + (dl ? ' ' + dl.t.replace(/^[▲▼] /, '') + '.' : ''),
+        head: D.allMs.length ? h('div', { class: 'cv-big' }, h('b', {}, dur(median(D.allMs))), h('span', {}, 'median · 90% under ' + dur(pctile(D.allMs, 0.9)))) : null,
+        body: D.allMs.length ? lineChart(D.tDays, tone || 'info', (v) => v ? dur(v) : '0') : cvEmpty('clock', 'No good deploys yet', 'Timings appear after the first deploy that passes.') }) }; } },
+  'p-rate': { kind: 'panel', title: 'Pass rate trend', about: 'Share of finished builds that passed, per day, as a line, for 14 days.', ic: 'activity', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const r = rateOf(D.recent.filter((b) => b.status === 'success').length, D.recent.filter((b) => b.status === 'failed').length); const tone = rateTone(r, 90, 70);
+      const cols = D.days.map((c) => { const rr = rateOf(c.v.ok || 0, c.v.bad || 0); return Object.assign({}, c, { v: rr, tip: rr === null ? ['No finished builds'] : [pctTxt(rr) + ' passed', (c.v.ok || 0) + ' passed · ' + (c.v.bad || 0) + ' failed'] }); });
+      return { tone, mood: { ok: 'cheer', warn: 'calm', bad: 'worried' }[tone] || 'sleepy', el: chartCard({ ic: 'activity', title: 'Pass rate trend', sub: 'Share of finished builds that passed, per day, last 14 days.',
+        head: r !== null ? h('div', { class: 'cv-big' }, h('b', {}, pctTxt(r)), h('span', {}, 'over 14 days')) : null,
+        body: r !== null ? lineChart(cols, tone || 'info', (v) => Math.round(v) + '%', 100) : cvEmpty('activity', 'No finished builds yet', 'The line starts with the first build that finishes.') }) }; } },
+  'p-triggers': { kind: 'panel', title: 'What starts builds', about: 'Builds in 14 days by trigger: manual, webhook, schedule, chain…', ic: 'webhook', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
+    draw: (D) => ({ tone: D.trows.length ? 'info' : null, mood: 'calm', el: chartCard({ ic: 'webhook', title: 'What starts builds', sub: 'Last 14 days, by trigger.',
+      body: D.trows.length ? hbars(D.trows, [['n', 'Builds', 'info']]) : cvEmpty('webhook', 'Nothing yet', 'Manual deploys, webhooks, schedules and chains are counted here.') }) }) },
+  'p-busy': { kind: 'panel', title: 'Busiest projects', about: 'The six projects with the most builds in 14 days, split by result.', ic: 'layers', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const pSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['other', 'Other', 'off']]; const tone = !D.busy.length ? null : D.busy.some((x) => x.v.bad) ? 'warn' : 'ok';
+      return { tone, mood: tone === 'warn' ? 'calm' : tone ? 'happy' : 'sleepy', el: chartCard({ ic: 'layers', title: 'Busiest projects', sub: 'Builds in the last 14 days.',
+        body: D.busy.length ? [cvLegend(pSeries.map(([, l, c]) => [c, l])), hbars(D.busy.map((x) => ({ label: x.name, href: '#/projects/' + x.id, v: x.v, lead: logoOf(x.id) ? projIcon(logoOf(x.id), 'xs') : null })), pSeries)]
+          : cvEmpty('layers', 'Nothing yet', 'Projects appear here once they build.') }) }; } },
+};
+
+// everything the widgets read, worked out once per refresh
+function dashData(d, builds, buildsFull, syncs, runs) {
+  const D = { d, st: d.stats, builds, buildsFull, syncs };
+  D.offline = d.servers.filter((x) => !x.online);
+  D.downNow = (d.outages || []).filter((o) => isZero(o.until)).length;
+  D.projCount = { ok: 0, run: 0, bad: 0, down: 0, never: 0, off: 0 };
+  for (const p of d.projects) D.projCount[projState(p)]++;
+  D.syncCount = { ok: 0, run: 0, bad: 0, never: 0, off: 0 };
+  for (const x of syncs) D.syncCount[syncStateOf(x)]++;
+  D.days = lastDays(14);
+  const byDay = new Map(D.days.map((x) => [x.key, x]));
+  D.recent = builds.filter((b) => dayKeyOf(b.queued) >= D.days[0].key);
+  for (const b of D.recent) {
+    const c = byDay.get(dayKeyOf(b.queued)); if (!c) continue;
+    const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : isLive(b) ? 'run' : 'other';
+    c.v[k] = (c.v[k] || 0) + 1;
+  }
+  for (const c of D.days) c.tip = [(c.v.ok || 0) + ' passed', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running or waiting'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
+  D.dSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running or waiting', 'run'], ['other', 'Cancelled', 'off']];
+  D.dTotals = D.dSeries.map(([k, l, cls]) => [cls, l, D.days.reduce((a, c) => a + (c.v[k] || 0), 0)]).filter((x, i) => i < 2 || x[2]);
+  // good deploy times, per day and per week
+  const tBy = new Map(D.days.map((x) => [x.key, []]));
+  D.allMs = [];
+  const weekCut = D.days[7].key;
+  const wNow = [], wWas = [];
+  for (const b of D.recent) {
+    if (b.status !== 'success' || b.action !== 'deploy') continue;
+    const ms = buildDur(b); if (ms === null) continue;
+    const t = tBy.get(dayKeyOf(b.queued)); if (t) { t.push(ms); D.allMs.push(ms); (dayKeyOf(b.queued) >= weekCut ? wNow : wWas).push(ms); }
+  }
+  D.tDays = D.days.map((c) => { const ms = tBy.get(c.key); return { key: c.key, label: c.label, full: c.full, v: ms.length ? median(ms) : null,
+    tip: ms.length ? ['Median ' + dur(median(ms)), countOf(ms.length, 'good deploy'), 'Longest ' + dur(Math.max(...ms))] : ['No good deploys'] }; });
+  D.wk = { now: { n: D.recent.filter((b) => dayKeyOf(b.queued) >= weekCut).length, med: median(wNow) }, was: { n: D.recent.filter((b) => dayKeyOf(b.queued) < weekCut).length, med: median(wWas) } };
+  // time from a failed deploy to the next good one of the same project
+  D.recover = [];
+  const byProj = new Map();
+  for (const b of D.recent.slice().reverse()) if (b.action === 'deploy' || b.action === 'rollback') { if (!byProj.has(b.projectId)) byProj.set(b.projectId, []); byProj.get(b.projectId).push(b); }
+  for (const list of byProj.values()) {
+    let failAt = null;
+    for (const b of list) {
+      if (b.status === 'failed' && failAt === null) failAt = new Date(isZero(b.finished) ? b.queued : b.finished).getTime();
+      else if (b.status === 'success' && failAt !== null) { D.recover.push(new Date(isZero(b.finished) ? b.queued : b.finished).getTime() - failAt); failAt = null; }
+    }
+  }
+  // triggers and busiest projects
+  const trig = new Map();
+  for (const b of D.recent) { const k = TRIGGER[b.trigger] || b.trigger || 'other'; trig.set(k, (trig.get(k) || 0) + 1); }
+  D.trows = [...trig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => ({ label: k.charAt(0).toUpperCase() + k.slice(1), v: { n },
+    tip: [countOf(n, 'build') + ' · ' + Math.round(n / D.recent.length * 100) + '%'] }));
+  const per = new Map();
+  for (const b of D.recent) {
+    if (!per.has(b.projectId)) per.set(b.projectId, { id: b.projectId, name: b.project || '?', v: {} });
+    const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : 'other';
+    const x = per.get(b.projectId); x.v[k] = (x.v[k] || 0) + 1;
+  }
+  const tot = (x) => (x.v.ok || 0) + (x.v.bad || 0) + (x.v.other || 0);
+  D.busy = [...per.values()].sort((a, b) => tot(b) - tot(a)).slice(0, 6);
+  // servers
+  D.srows = d.servers.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => {
+    const ps = d.projects.filter((p) => p.serverId === s.id);
+    const v = { run: ps.filter((p) => p.running).length, ok: 0, bad: 0, idle: 0 };
+    for (const p of ps) if (!p.running) { const k = projState(p); if (k === 'ok') v.ok++; else if (k === 'bad' || k === 'down') v.bad++; else v.idle++; }
+    return { label: s.name, href: '#/servers', v, lead: h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }),
+      tip: [s.online ? 'Online' : 'Offline', countOf(ps.length, 'project'), v.run + ' deploying · ' + v.ok + ' passing · ' + v.bad + ' failing or down'] };
+  });
+  // sync runs per day
+  D.sDays = lastDays(14);
+  const sBy = new Map(D.sDays.map((x) => [x.key, x]));
+  D.sRuns = { n: 0, ok: 0, bad: 0 };
+  for (const x of syncs) for (const r of runs[x.id] || []) {
+    const c = sBy.get(dayKeyOf(r.queued)); if (!c) continue;
+    const k = r.status === 'success' ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'running' || r.status === 'queued' ? 'run' : 'other';
+    c.v[k] = (c.v[k] || 0) + 1; D.sRuns.n++; if (k === 'ok') D.sRuns.ok++; if (k === 'bad') D.sRuns.bad++;
+  }
+  for (const c of D.sDays) c.tip = [(c.v.ok || 0) + ' worked', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
+  return D;
+}
+
 async function pageDashboard() {
   const main = shell('dashboard');
-  const syncsOn = !(boot.user && boot.user.limited);
-  const gsSlot = h('div'), alertSlot = h('div', { class: 'cv-alerts' }), kpiSlot = h('div', { class: 'grid g5 cv-kpis' }, skeleton('kpis'));
-  const rowA = h('div', { class: 'cv-row cv-a' }), rowB = h('div', { class: 'cv-row cv-b3' }), rowC = h('div', { class: 'cv-row cv-c' });
-  main.append(pageHeader([{ label: 'overview' }], 'Dashboard', { sub: 'How your deploys, projects, syncs and servers are doing. Every chart updates live; point at a bar for its numbers.' }),
-    gsSlot, alertSlot, kpiSlot, rowA, rowB, rowC);
+  const syncsOn = dashSyncsOn();
+  let layout = dashLayout(), editing = false;
+  const gsSlot = h('div'), alertSlot = h('div', { class: 'cv-alerts' }), grid = h('div', { class: 'dg' });
+  const editBtn = h('button', { class: 'btn', type: 'button', onclick: () => setEditing(!editing) }, icon('sliders'), 'Customize');
+  const addBtn = h('button', { class: 'btn hidden', type: 'button', onclick: () => libraryDialog() }, icon('plus'), 'Add widgets');
+  const resetBtn = h('button', { class: 'btn ghost hidden', type: 'button', onclick: async () => {
+    if (!(await confirmDialog('Go back to the default dashboard?', 'Your widgets, their order and their sizes go back to the four default panels and four tiles.', { ok: 'Reset' }))) return;
+    layout = dashDefault(); saveDash(layout); build(); } }, icon('refresh'), 'Reset');
+  const hint = h('div', { class: 'dg-hint hidden' }, icon('info'), h('span', {}, 'Drag a widget by its handle to move it, drag its corner to resize it, or use its menu. Up to ' + DASH_MAX_PANELS + ' chart panels; add as many KPI tiles as you like. Saved for you in this browser.'));
+  main.append(pageHeader([{ label: 'overview' }], 'Dashboard', { sub: 'How your deploys, projects, syncs and servers are doing. Point at any bar for its numbers; Customize to pick and arrange what shows here.',
+    actions: [resetBtn, addBtn, editBtn] }), gsSlot, alertSlot, hint, grid);
   chartTips(main);
-  let builds = [], syncs = [], buildsFull = false, sig = '';
+  let builds = [], syncs = [], buildsFull = false, D = null, sig = '';
   const runs = {}, runSig = {};
+  const frames = new Map();
+
+  function setEditing(on) {
+    editing = on;
+    grid.classList.toggle('editing', on);
+    editBtn.classList.toggle('primary', on);
+    clear(editBtn).append(icon(on ? 'check' : 'sliders'), on ? 'Done' : 'Customize');
+    addBtn.classList.toggle('hidden', !on); resetBtn.classList.toggle('hidden', !on); hint.classList.toggle('hidden', !on);
+    frames.forEach((f) => { f.draggable = false; });
+  }
+  const panels = () => layout.items.filter((it) => DASH_W[it.id].kind === 'panel').length;
+  const persist = () => { layout.items = [...grid.children].map((el) => layout.items.find((it) => it.id === el.dataset.id)).filter(Boolean); saveDash(layout); };
+  const sizeOf = (el, it) => { el.style.gridColumn = 'span ' + it.w; el.style.gridRow = 'span ' + it.h; el.dataset.w = it.w; el.dataset.h = it.h; };
+
+  // one frame per widget: it keeps its place while the inside redraws
+  function frame(it) {
+    const w = DASH_W[it.id];
+    const inner = h('div', { class: 'dg-in' });
+    const el = h('div', { class: 'dg-w dg-' + w.kind, dataset: { id: it.id } });
+    const grip = h('button', { type: 'button', class: 'dg-grip', title: 'Drag to move', 'aria-label': 'Move ' + w.title,
+      onpointerdown: () => { el.draggable = true; }, onpointerup: () => { el.draggable = false; },
+      onkeydown: (e) => { // arrow keys move the widget one place
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+        const sib = back ? el.previousElementSibling : el.nextElementSibling;
+        if (sib) { if (back) sib.before(el); else sib.after(el); persist(); grip.focus(); }
+      } }, icon('menu'));
+    const menuBtn = h('button', { type: 'button', class: 'dg-more', 'aria-label': 'Widget options', title: 'Size and remove', onclick: (e) => {
+      e.stopPropagation();
+      const label = (n) => w.kind === 'kpi' ? ({ 2: 'Small', 3: 'Medium', 4: 'Large', 6: 'Wide' }[n] || n + ' columns') : ({ 4: 'One third', 6: 'Half', 8: 'Two thirds', 12: 'Full width' }[n] || n + ' columns');
+      const items = [{ header: w.title }].concat(w.ws.map((n) => ({ label: (it.w === n ? '✓ ' : '') + 'Width: ' + label(n), icon: 'columns', run: () => { it.w = n; sizeOf(el, it); persist(); } })));
+      if (w.hs.length > 1) items.push(...w.hs.map((n) => ({ label: (it.h === n ? '✓ ' : '') + 'Height: ' + ({ 2: 'Short', 3: 'Medium', 4: 'Tall' }[n] || n), icon: 'arrowdown', run: () => { it.h = n; sizeOf(el, it); persist(); } })));
+      items.push('-', { label: 'Remove from the dashboard', icon: 'trash', danger: true, run: () => { layout.items = layout.items.filter((x) => x !== it); frames.delete(it.id); el.remove(); saveDash(layout); } });
+      menu(e.currentTarget, items);
+    } }, icon('more'));
+    const corner = h('span', { class: 'dg-size', title: 'Drag to resize', 'aria-hidden': 'true' });
+    // resize by the corner: snaps to the sizes this widget takes
+    corner.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      corner.setPointerCapture(e.pointerId);
+      const g = grid.getBoundingClientRect(), col = (g.width + 14) / DASH_COLS, row = 132;
+      const x0 = e.clientX, y0 = e.clientY, w0 = it.w, h0 = it.h;
+      el.classList.add('resizing');
+      const near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+      const move = (ev) => {
+        const nw = near(w.ws, w0 + (ev.clientX - x0) / col), nh = near(w.hs, h0 + (ev.clientY - y0) / row);
+        if (nw !== it.w || nh !== it.h) { it.w = nw; it.h = nh; sizeOf(el, it); }
+      };
+      const up = () => { corner.removeEventListener('pointermove', move); corner.removeEventListener('pointerup', up); el.classList.remove('resizing'); persist(); };
+      corner.addEventListener('pointermove', move); corner.addEventListener('pointerup', up);
+    });
+    el.append(h('div', { class: 'dg-bar' }, grip, h('span', { class: 'dg-name ellip' }, w.title), menuBtn), inner, corner);
+    el.addEventListener('dragstart', (e) => { el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.id); });
+    el.addEventListener('dragend', () => { el.classList.remove('dragging'); el.draggable = false; persist(); });
+    el.addEventListener('dragover', (e) => {
+      const from = grid.querySelector('.dg-w.dragging');
+      if (!from || from === el) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2 || e.clientY > r.top + r.height * 0.75;
+      if (after) { if (el.nextElementSibling !== from) el.after(from); } else if (el.previousElementSibling !== from) el.before(from);
+    });
+    el._inner = inner;
+    sizeOf(el, it);
+    return el;
+  }
+  function paint(el, id) {
+    const w = DASH_W[id];
+    let out;
+    try { out = w.draw(D); } catch (e) { console.error(e); out = { tone: null, el: h('div', { class: 'card' }, cvEmpty('alert', 'Could not draw ' + w.title, 'It will try again on the next refresh.')) }; }
+    el.classList.remove('tone-ok', 'tone-warn', 'tone-bad', 'tone-info');
+    if (out.tone) el.classList.add('tone-' + out.tone);
+    // panels show Dockhand in the corner with a face that fits their state
+    if (w.kind === 'panel' && out.mood) {
+      const hd = out.el.querySelector('.cv-h');
+      if (hd) hd.append(mascot(out.mood, null, 'cv-dh'));
+    }
+    clear(el._inner).append(out.el);
+  }
+  function build() {
+    frames.clear();
+    clear(grid).append(layout.items.map((it) => { const f = frame(it); frames.set(it.id, f); return f; }));
+    if (!layout.items.length) grid.append(h('div', { class: 'card dg-empty' }, cvEmpty('grid', 'Your dashboard is empty', 'Press Customize, then Add widgets to pick panels and KPI tiles.')));
+    if (D) frames.forEach((f, id) => paint(f, id));
+  }
+
+  // the library: every widget with a short description, grouped by kind
+  function libraryDialog() {
+    const body = h('div', { class: 'dg-lib' });
+    const drawLib = () => {
+      const have = new Set(layout.items.map((x) => x.id)), full = panels() >= DASH_MAX_PANELS;
+      const card = (id) => {
+        const w = DASH_W[id], on = have.has(id), blocked = !on && w.kind === 'panel' && full;
+        return h('button', { type: 'button', class: 'dg-opt' + (on ? ' on' : ''), disabled: blocked, 'aria-pressed': String(on),
+          title: blocked ? 'Remove a chart panel first: up to ' + DASH_MAX_PANELS + ' fit' : null,
+          onclick: () => {
+            if (on) { layout.items = layout.items.filter((x) => x.id !== id); }
+            else layout.items.push({ id, w: w.w, h: w.h });
+            saveDash(layout); build(); drawLib();
+          } },
+        h('span', { class: 'dg-opt-ic' }, icon(w.ic)), h('span', { class: 'dg-opt-t' }, h('b', {}, w.title), h('span', {}, w.about)),
+        h('span', { class: 'dg-opt-on' }, icon(on ? 'check' : 'plus')));
+      };
+      const ids = Object.keys(DASH_W).filter((id) => DASH_W[id].on());
+      clear(body).append(
+        h('div', { class: 'dg-lib-h' }, h('b', {}, 'Chart panels'), h('span', {}, panels() + ' of ' + DASH_MAX_PANELS + ' on the dashboard')),
+        h('div', { class: 'dg-lib-g' }, ids.filter((id) => DASH_W[id].kind === 'panel').map(card)),
+        h('div', { class: 'dg-lib-h' }, h('b', {}, 'KPI tiles'), h('span', {}, 'as many as you like')),
+        h('div', { class: 'dg-lib-g' }, ids.filter((id) => DASH_W[id].kind === 'kpi').map(card)));
+    };
+    drawLib();
+    modal({ title: 'Add widgets', sub: 'Pick what the Dashboard shows. New widgets go to the end; drag them where you want them.', body, wide: true,
+      actions: [{ label: 'Done', kind: 'primary', run: () => true }] });
+  }
+
   const loadBuilds = async () => {
     try { const b = await api('GET', '/api/builds?limit=500'); builds = (b || []).filter((x) => x.action !== 'poll'); buildsFull = (b || []).length >= 500; } catch (e) { /* keep the last */ }
   };
@@ -2484,152 +2869,27 @@ async function pageDashboard() {
       }));
     } catch (e) { /* keep the last */ }
   };
-
   const draw = () => {
-    const d = summary, st = d.stats;
+    const d = summary;
     // redraw only when something changed, so a tip under the pointer stays put
-    const ns = JSON.stringify([st, d.week, d.projects.map((p) => [p.id, projState(p), p.serverId, p.running && p.running.status]), d.servers.map((s) => [s.id, s.online]),
-      (d.approvals || []).length, (d.outages || []).map((o) => o.since + o.until), builds.length && builds[0].id + builds[0].status, builds.length,
+    const ns = JSON.stringify([d.stats, d.week, d.projects.map((p) => [p.id, projState(p), p.serverId, p.running && p.running.status]), d.servers.map((s) => [s.id, s.online]),
+      (d.approvals || []).length, (d.skipped || []).length, (d.outages || []).map((o) => o.since + o.until), builds.length && builds[0].id + builds[0].status, builds.length,
       syncs.map((x) => [x.id, syncStateOf(x)]), Object.values(runSig)]);
     if (ns === sig) return;
     sig = ns;
-
-    // ---- things that need someone, as plain sentences with a link ----
-    const appr = (d.approvals || []).length, downNow = (d.outages || []).filter((o) => isZero(o.until)).length;
-    const failing = d.projects.filter((p) => projState(p) === 'bad').length, syncBad = syncs.filter((x) => syncStateOf(x) === 'bad').length;
-    const offline = d.servers.filter((x) => !x.online);
+    D = dashData(d, builds, buildsFull, syncs, runs);
+    // things that need someone, as plain sentences with a link
+    const appr = (d.approvals || []).length, failing = D.projCount.bad, syncBad = D.syncCount.bad;
     const alerts = [
       appr ? ['shield', 'warn', (appr === 1 ? '1 deploy is' : appr + ' deploys are') + ' waiting for approval', '#/logs', 'Review'] : null,
-      downNow ? ['alerts', 'bad', (downNow === 1 ? '1 server or service is' : downNow + ' servers or services are') + ' down right now', '#/logs/events', 'See what is down'] : null,
-      offline.length ? ['server', 'bad', (offline.length === 1 ? offline[0].name + ' is' : offline.length + ' servers are') + ' offline', '#/servers', 'Servers'] : null,
+      D.downNow ? ['alerts', 'bad', (D.downNow === 1 ? '1 server or service is' : D.downNow + ' servers or services are') + ' down right now', '#/logs/events', 'See what is down'] : null,
+      D.offline.length ? ['server', 'bad', (D.offline.length === 1 ? D.offline[0].name + ' is' : D.offline.length + ' servers are') + ' offline', '#/servers', 'Servers'] : null,
       failing ? ['failed', 'bad', (failing === 1 ? '1 project' : failing + ' projects') + ' failed on the last deploy', '#/logs/builds?status=failed', 'Failed builds'] : null,
       syncBad ? ['refresh', 'bad', (syncBad === 1 ? '1 sync' : syncBad + ' syncs') + ' failed on the last run', '#/sync', 'Open Sync'] : null,
     ].filter(Boolean);
-    clear(alertSlot).append(alerts.map(([ic, tone, text, href, go]) => h('a', { class: 'cv-alert ' + tone, href }, h('span', { class: 'cv-al-ic' }, icon(ic)), h('span', { class: 'cv-al-t' }, text), h('span', { class: 'cv-al-go' }, go, icon('right')))));
+    clear(alertSlot).append(alerts.map(([ic, tone, text, href, goTxt]) => h('a', { class: 'cv-alert ' + tone, href }, h('span', { class: 'cv-al-ic' }, icon(ic)), h('span', { class: 'cv-al-t' }, text), h('span', { class: 'cv-al-go' }, goTxt, icon('right')))));
     alertSlot.classList.toggle('hidden', !alerts.length);
-
-    // ---- headline numbers ----
-    const fin = d.week.reduce((a, x) => a + x.success + x.failed, 0), okc = d.week.reduce((a, x) => a + x.success, 0);
-    const rate = fin ? (okc / fin * 100) : null;
-    const maxDay = Math.max(1, ...d.week.map((x) => x.success + x.failed));
-    const active = d.projects.filter((p) => !p.disabled).length;
-    const syncOk = syncs.filter((x) => syncStateOf(x) === 'ok').length;
-    clear(kpiSlot).append(
-      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
-        foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + countOf(st.servers, 'server') : 'No projects yet' }),
-      kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
-        foot: offline.length ? offline.slice(0, 2).map((x) => x.name).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
-      kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
-        chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
-      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
-        body: h('div', { class: 'spark' }, d.week.map((x, i) => {
-          const n = x.success + x.failed;
-          const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
-          return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
-            dataset: { tip: dd.toLocaleDateString(undefined, { weekday: 'long' }) + '\n' + x.success + ' passed\n' + x.failed + ' failed' } });
-        })) }),
-      syncsOn ? kpi({ tone: syncBad ? 'bad' : null, ic: 'refresh', label: 'Syncs in step', value: syncs.length ? syncOk + ' / ' + syncs.length : '–',
-        body: syncs.length ? meter([['ok', 'In step', syncOk], ['run', 'Running', syncs.filter((x) => x.running).length], ['bad', 'Last run failed', syncBad],
-          ['idle', 'No result yet', syncs.filter((x) => syncStateOf(x) === 'never').length], ['off', 'Turned off', syncs.filter((x) => x.disabled).length]]) : null,
-        foot: syncs.length ? (syncBad ? syncBad + ' failed on the last run' : 'Nothing failing') : 'No syncs yet' })
-        : kpi({ ic: 'alerts', label: 'Down right now', value: downNow, foot: downNow ? 'Servers or services' : 'Everything is up' }));
-
-    // ---- deploys per day, 14 days ----
-    const days = lastDays(14), byDay = new Map(days.map((x) => [x.key, x]));
-    const since = days[0].key;
-    const recent = builds.filter((b) => dayKeyOf(b.queued) >= since);
-    for (const b of recent) {
-      const c = byDay.get(dayKeyOf(b.queued)); if (!c) continue;
-      const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : isLive(b) ? 'run' : 'other';
-      c.v[k] = (c.v[k] || 0) + 1;
-    }
-    for (const c of days) c.tip = [(c.v.ok || 0) + ' passed', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running or waiting'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
-    const dSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running or waiting', 'run'], ['other', 'Cancelled', 'off']];
-    const totals = dSeries.map(([k, l, cls]) => [cls, l, days.reduce((a, c) => a + (c.v[k] || 0), 0)]).filter((x, i) => i < 2 || x[2]);
-    const cut = buildsFull && builds.length && dayKeyOf(builds[builds.length - 1].queued) > since;
-    const deploysCard = chartCard({ ic: 'rocket', title: 'Builds per day', sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
-      head: h('div', { class: 'cv-big' }, h('b', {}, recent.length), h('span', {}, 'in 14 days')),
-      body: recent.length ? [cvLegend(totals), colChart(days, dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
-      foot: h('a', { href: '#/logs/builds' }, 'Build logs →') });
-
-    // ---- project health ----
-    const counts = { ok: 0, run: 0, bad: 0, down: 0, never: 0, off: 0 };
-    for (const p of d.projects) counts[projState(p)]++;
-    const healthCard = chartCard({ ic: 'folder', title: 'Project health', sub: 'Where each project stands after its last deploy.',
-      body: d.projects.length ? donut([['ok', 'Passing', counts.ok, '#/projects'], ['run', 'Deploying now', counts.run, '#/logs'], ['bad', 'Last deploy failed', counts.bad, '#/logs/builds?status=failed'],
-        ['warn', 'Services down', counts.down, '#/logs/events'], ['idle', 'Never deployed', counts.never, '#/projects'], ['off', 'Turned off', counts.off, '#/projects']], d.projects.length, d.projects.length === 1 ? 'project' : 'projects')
-        : cvEmpty('folder', 'No projects yet', can('admin') ? 'Create one in Projects & Sync.' : 'Ask an admin to add one.'),
-      foot: h('a', { href: '#/projects' }, 'Projects & Sync →') });
-    clear(rowA).append(deploysCard, healthCard);
-
-    // ---- sync health, trigger mix, busiest projects ----
-    const B = [];
-    if (syncsOn) {
-      const ss = { ok: 0, run: 0, bad: 0, never: 0, off: 0 };
-      for (const x of syncs) ss[syncStateOf(x)]++;
-      const sDays = lastDays(14), sBy = new Map(sDays.map((x) => [x.key, x]));
-      let sRuns = 0;
-      for (const x of syncs) for (const r of runs[x.id] || []) {
-        const c = sBy.get(dayKeyOf(r.queued)); if (!c) continue;
-        const k = r.status === 'success' ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'running' || r.status === 'queued' ? 'run' : 'other';
-        c.v[k] = (c.v[k] || 0) + 1; sRuns++;
-      }
-      for (const c of sDays) c.tip = [(c.v.ok || 0) + ' succeeded', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
-      const kinds = syncs.filter((x) => x.kind === 'git').length;
-      B.push(chartCard({ ic: 'refresh', title: 'Sync', sub: syncs.length ? countOf(kinds, 'repo to repo sync') + ', ' + (syncs.length - kinds) + ' to storage.' : 'Repo to repo and repo to storage.',
-        head: syncs.length ? h('div', { class: 'cv-big' }, h('b', {}, sRuns), h('span', {}, 'runs in 14 days')) : null,
-        body: syncs.length ? [donut([['ok', 'In step', ss.ok, '#/sync'], ['run', 'Running', ss.run, '#/logs/syncs'], ['bad', 'Last run failed', ss.bad, '#/logs/syncs'],
-          ['idle', 'No result yet', ss.never, '#/sync'], ['off', 'Turned off', ss.off, '#/sync']], syncs.length, syncs.length === 1 ? 'sync' : 'syncs'),
-          sRuns ? h('div', { class: 'cv-mini' }, colChart(sDays, [['ok', 'Succeeded', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running', 'run'], ['other', 'Cancelled', 'off']])) : null]
-          : cvEmpty('refresh', 'No syncs yet', can('admin') ? 'Add one under Projects & Sync.' : 'Ask an admin to set one up.'),
-        foot: h('a', { href: '#/sync' }, 'Sync →') }));
-    }
-    const trig = new Map();
-    for (const b of recent) { const k = TRIGGER[b.trigger] || b.trigger || 'other'; trig.set(k, (trig.get(k) || 0) + 1); }
-    const trows = [...trig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => ({ label: k.charAt(0).toUpperCase() + k.slice(1), v: { n },
-      tip: [n + ' build' + (n === 1 ? '' : 's') + ' · ' + Math.round(n / recent.length * 100) + '%'] }));
-    B.push(chartCard({ ic: 'webhook', title: 'What starts builds', sub: 'Last 14 days, by trigger.',
-      body: trows.length ? hbars(trows, [['n', 'Builds', 'info']]) : cvEmpty('webhook', 'Nothing yet', 'Manual deploys, webhooks, schedules and chains are counted here.') }));
-    const per = new Map();
-    for (const b of recent) {
-      if (!per.has(b.projectId)) per.set(b.projectId, { id: b.projectId, name: b.project || '?', v: {} });
-      const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : 'other';
-      const x = per.get(b.projectId); x.v[k] = (x.v[k] || 0) + 1;
-    }
-    const busy = [...per.values()].sort((a, b) => (b.v.ok || 0) + (b.v.bad || 0) + (b.v.other || 0) - ((a.v.ok || 0) + (a.v.bad || 0) + (a.v.other || 0))).slice(0, 6);
-    const pSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['other', 'Other', 'off']];
-    B.push(chartCard({ ic: 'layers', title: 'Busiest projects', sub: 'Builds in the last 14 days.',
-      body: busy.length ? [cvLegend(pSeries.map(([, l, c]) => [c, l])), hbars(busy.map((x) => ({ label: x.name, href: '#/projects/' + x.id, v: x.v,
-        lead: logoOf(x.id) ? projIcon(logoOf(x.id), 'xs') : null })), pSeries)] : cvEmpty('layers', 'Nothing yet', 'Projects appear here once they build.') }));
-    rowB.classList.toggle('cv-b2', B.length === 2);
-    clear(rowB).append(B);
-
-    // ---- deploy time and servers ----
-    const tDays = lastDays(14), tBy = new Map(tDays.map((x) => [x.key, { c: x, ms: [] }]));
-    const allMs = [];
-    for (const b of recent) {
-      if (b.status !== 'success' || b.action !== 'deploy') continue;
-      const ms = buildDur(b); if (ms === null) continue;
-      const t = tBy.get(dayKeyOf(b.queued)); if (t) { t.ms.push(ms); allMs.push(ms); }
-    }
-    for (const { c, ms } of tBy.values()) { c.v.t = median(ms) || 0; c.tip = ms.length ? ['Median ' + dur(c.v.t), countOf(ms.length, 'good deploy'), 'Longest ' + dur(Math.max(...ms))] : ['No good deploys']; }
-    const med = median(allMs), p90 = pctile(allMs, 0.9);
-    const timeCard = chartCard({ ic: 'clock', title: 'Deploy time', sub: 'Median length of a good deploy, per day.',
-      head: med !== null ? h('div', { class: 'cv-big' }, h('b', {}, dur(med)), h('span', {}, 'median · 90% under ' + dur(p90))) : null,
-      body: allMs.length ? colChart(tDays, [['t', 'Median', 'info']], (v) => v ? dur(v) : '0') : cvEmpty('clock', 'No good deploys yet', 'Timings appear after the first deploy that passes.') });
-    const srows = d.servers.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => {
-      const ps = d.projects.filter((p) => p.serverId === s.id);
-      const v = { run: ps.filter((p) => p.running).length, ok: 0, bad: 0, idle: 0 };
-      for (const p of ps) if (!p.running) { const k = projState(p); if (k === 'ok') v.ok++; else if (k === 'bad' || k === 'down') v.bad++; else v.idle++; }
-      return { label: s.name, href: '#/servers', v, lead: h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }),
-        tip: [s.online ? 'Online' : 'Offline', countOf(ps.length, 'project'), v.run + ' deploying · ' + v.ok + ' passing · ' + v.bad + ' failing or down'] };
-    });
-    const svSeries = [['ok', 'Passing', 'ok'], ['run', 'Deploying', 'run'], ['bad', 'Failing or down', 'bad'], ['idle', 'Other', 'idle']];
-    const serverCard = chartCard({ ic: 'server', title: 'Projects per server', sub: 'Each bar is a server; the dot says if its agent is online.',
-      body: srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(srows, svSeries, { fmt: (t, r) => t + (r.tip[0] === 'Offline' ? ' · offline' : '') })]
-        : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
-      foot: h('a', { href: '#/servers' }, 'Servers →') });
-    clear(rowC).append(timeCard, serverCard);
+    frames.forEach((f, id) => paint(f, id));
   };
 
   await refreshSummary();
@@ -2649,11 +2909,13 @@ async function pageDashboard() {
   await drawGs();
   if (location.hash.startsWith('#/welcome')) return;
   refreshNav();
+  build();
   await Promise.all([loadBuilds(), loadSyncs()]);
   draw();
   every(5000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
   every(15000, async () => { await Promise.all([loadBuilds(), loadSyncs()]); if (summary) draw(); });
 }
+
 // live data changed: update the header and side panel in place
 function refreshNav() {
   if (shellEls && shellEls.frame && shellEls.frame.isConnected) syncChrome();
@@ -7967,7 +8229,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'Charts only: headline numbers, builds per day for 14 days, project health, sync health, what starts builds, the busiest projects, deploy time and projects per server. Lines at the top say what needs you (approvals, things down, failed deploys or syncs). Point at any bar for its numbers.'],
+      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. Panels are tinted green, amber, red or blue by their state, with Dockhand showing the mood. Lines at the top say what needs you. Saved per account in this browser.'],
       ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
