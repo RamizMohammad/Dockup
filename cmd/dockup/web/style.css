@@ -3168,3 +3168,55 @@ a.cv-hl:hover { color: var(--link); }
   .cv-cols { height: 170px; } .cv-donut { width: 124px; height: 124px; }
   .cv-h { padding: 14px 14px 4px; } .cv-b { padding: 10px 14px 14px; } .cv-f { padding: 10px 14px; }
 }
+
+/* =====================================================================
+   Sync page (Jan 2027): numbers on top, flow + runs in a wide column,
+   short lists at the side. Sync cards reuse the project card.
+   ===================================================================== */
+.sd-kpis .stat { min-height: 116px; }
+.sd-kpis .stat .foot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.sd-main, .sd-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* the flow sits in one card: two ends and the link, no stretched gap */
+.sd-flow { padding: 6px; }
+.sd-flow .sf { grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr); }
+.sd-flow .sf-end { border: 0; box-shadow: none; background: var(--panel-2); border-radius: 10px; }
+.sd-flow .sf-end .card-h { border-bottom: 0; padding: 12px 14px 4px; }
+.sd-flow .sf-end .card-b { padding: 8px 14px 14px; }
+.sd-flow .sf.run .sf-end { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--run) 40%, transparent); }
+.sd-flow .sf.bad .sf-end.b { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 35%, transparent); }
+.sd-flow .cr-fp { font-size: 12px; }
+.sd-flow .cr-fr dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* side lists */
+.sd-card { overflow: hidden; }
+.sd-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 6px; }
+.sd-h h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 14px var(--font); color: var(--fg-strong); }
+.sd-h h2 svg.i { color: var(--muted); }
+.sd-note { font-size: 11.5px; color: var(--muted); }
+.sd-b { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px 12px; }
+.sd-b > .hint, .sd-b > .cr-test { padding: 6px 8px 0; }
+.sd-item { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px; border-radius: 8px; }
+.sd-item:hover { background: var(--panel-2); }
+.sd-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--info-soft); color: var(--info-text); border: 1px solid var(--info-line); }
+.sd-ic svg.i { width: 14px; height: 14px; }
+.sd-item.off .sd-ic { background: var(--panel-2); color: var(--faint); border-color: var(--line); }
+.sd-tx { min-width: 0; display: grid; gap: 1px; }
+.sd-k { font-size: 11.5px; color: var(--muted); }
+.sd-v { font-size: 13px; color: var(--fg-strong); overflow-wrap: anywhere; }
+.sd-item.off .sd-v { color: var(--muted); }
+.sd-hook-w { display: grid; gap: 6px; padding: 8px; }
+.sd-hook { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); min-width: 0; }
+.sd-hook code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg); }
+/* sync cards */
+.sc-logo { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--info-soft); color: var(--info-text); border: 1px solid var(--info-line); }
+.sc-logo svg.i { width: 18px; height: 18px; }
+.sc-logo.arc { background: color-mix(in srgb, var(--c-warn) 12%, var(--panel)); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.sc-to { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sc-to .sf-link.mini { flex: none; width: 56px; }
+.sc-to-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: 12px var(--mono); color: var(--fg); }
+.sc-to-t svg.i { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.sc-to-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-name svg.i { width: 14px; height: 14px; color: var(--muted); margin-right: 6px; vertical-align: -2px; }
+.sec-wrap.dense .sc-to { display: none; }
+@media (max-width: 1200px) { .sd-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .sd-flow .sf { grid-template-columns: minmax(0, 1fr); } .sd-flow .sf-mid { padding: 14px 0; } }

@@ -2185,7 +2185,7 @@ function viewSeg(key, choices, onChange) {
 const LAYOUTS = [['rows', 'Rows', 'list'], ['board', 'Board', 'columns']];
 function customizeView(onChange) {
   const row = (label, hint, seg) => h('div', { class: 'vw-row' }, h('div', {}, h('b', {}, label), h('span', {}, hint)), seg);
-  modal({ title: 'Customize the Projects page', sub: 'Saved for you in this browser. Changes show behind this window as you pick.',
+  modal({ title: 'Customize Projects & Sync', sub: 'Saved for you in this browser and used on both tabs. Changes show behind this window as you pick.',
     body: h('div', { class: 'vw-list' },
       row('Layout', 'Rows stack the sections; Board puts each section in its own column.', viewSeg('layout', LAYOUTS, onChange)),
       row('Card width', 'Column width on the board, smallest card width in rows.', viewSeg('width', [['s', 'Narrow'], ['m', 'Medium'], ['l', 'Wide']])),
@@ -6023,47 +6023,145 @@ function syncLive(body, first, load, busy, draw) {
   return () => check(true);
 }
 
+// Sync tab: the same arrange system as Projects. Cards in collapsible
+// sections (by kind or by status), a filter, a sort, Rows or Board and the
+// shared Customize choices (card width, size, empty sections).
+const SYNC_SORTS = [['name', 'Name (A–Z)'], ['recent', 'Recently run'], ['failing', 'Failing first']];
+const SYNC_GROUPS = [['kind', 'Kind', 'layers'], ['status', 'Status', 'activity'], ['none', 'None', 'list']];
+const syncPref = (k, list, def) => { let v = def; try { v = localStorage.getItem(k) || def; } catch (e) { /* storage blocked */ } return list.some((x) => x[0] === v) ? v : def; };
+const setSyncPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
+const syncRunAt = (x) => x.running ? Date.now() : x.last ? new Date(isZero(x.last.finished) ? x.last.queued : x.last.finished).getTime() : 0;
+const syncFailRank = (x) => ({ bad: 0, run: 1, never: 2, ok: 3, off: 4 })[syncStateOf(x)];
+function sortSyncs(list, key) {
+  const cmp = { name: byName, recent: (a, b) => syncRunAt(b) - syncRunAt(a) || byName(a, b), failing: (a, b) => syncFailRank(a) - syncFailRank(b) || byName(a, b) }[key] || byName;
+  return list.sort(cmp);
+}
+const SYNC_SECS = {
+  kind: [['git', 'Repo to repo', 'branch', (x) => x.kind === 'git'], ['archive', 'Repo to storage', 'box', (x) => x.kind !== 'git']],
+  status: [['bad', 'Last run failed', 'failed', (x) => syncStateOf(x) === 'bad'], ['run', 'Running', 'running', (x) => syncStateOf(x) === 'run'],
+    ['ok', 'In step', 'success', (x) => syncStateOf(x) === 'ok'], ['never', 'No result yet', 'clock', (x) => syncStateOf(x) === 'never'], ['off', 'Turned off', 'pause', (x) => syncStateOf(x) === 'off']],
+  none: [['all', 'All syncs', 'refresh', () => true]],
+};
+function syncSecClosed() { try { return JSON.parse(localStorage.getItem('dockup-sync-sec-closed') || '{}') || {}; } catch (e) { return {}; } }
+function syncCard(x, hist, refresh) {
+  const r = x.last, st = syncStateOf(x);
+  const state = { ok: 'ok', bad: 'bad', run: 'run', off: 'off' }[st] || 'none';
+  const d = r ? runDur(r) : null;
+  const src = repoParts(x.source.repo);
+  const dstTxt = x.kind === 'git' ? repoParts(x.target.repo).path + ' · ' + x.target.branch : syncTo(x) || 'no destination';
+  const status = x.running && r ? h('a', { class: 'runc', href: '#/sync/' + x.id }, icon(r.status === 'queued' ? 'clock' : 'loader', r.status === 'queued' ? null : 'spin'), ' #' + r.number + ' ' + (r.status === 'queued' ? 'waiting' : 'running') + (d !== null && r.status === 'running' ? ' · ' + dur(d) : ''))
+    : r ? h('a', { class: stc(r.status), href: '#/sync/' + x.id, title: r.status === 'failed' ? r.reason || '' : '' }, '#' + r.number + ' ' + ({ success: r.result === 'same' ? 'already in step' : 'worked', failed: 'failed', cancelled: 'cancelled' }[r.status] || r.status))
+      : h('span', { class: 'faint' }, 'Not run yet');
+  const more = (e) => {
+    e.stopPropagation();
+    const items = [{ header: x.name }];
+    if (can('operator') && !x.running) items.push({ label: 'Run now', icon: 'play', run: () => runSync(x, refresh) });
+    if (x.running && r) items.push({ label: 'Live log', icon: 'terminal', run: () => syncLogModal(x, r) });
+    items.push({ label: 'Open sync', icon: 'refresh', run: () => go('#/sync/' + x.id) }, { label: 'All runs', icon: 'history', run: () => go('#/logs/syncs') });
+    if (can('admin')) items.push({ label: 'Edit', icon: 'edit', run: () => syncModal({ cur: x }) });
+    menu(e.currentTarget, items);
+  };
+  let act;
+  if (x.running && r) act = h('button', { class: 'btn sm primary', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Live log');
+  else if (can('operator')) act = h('div', { class: 'split' }, h('button', { class: 'btn sm', type: 'button', onclick: () => runSync(x, refresh) }, icon(st === 'bad' ? 'refresh' : 'play'), st === 'bad' ? 'Run again' : 'Run now'),
+    h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: more }, icon('down')));
+  else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: more }, icon('more'));
+  return h('div', { class: 'pc sc-card pc-' + state },
+    h('div', { class: 'pc-top' }, h('span', { class: 'sc-logo ' + (x.kind === 'git' ? 'git' : 'arc'), 'aria-hidden': 'true' }, icon(x.kind === 'git' ? repoIcon(x.source.repo) : 'box')),
+      h('div', { class: 'pc-id' },
+        h('a', { class: 'pc-name', href: '#/sync/' + x.id, title: x.name }, x.name),
+        h('div', { class: 'pc-src', title: x.source.repo + ' · ' + x.source.branch }, icon('branch'), h('span', {}, (src.path || x.source.repo) + ' · ' + x.source.branch))),
+      x.disabled ? h('span', { class: 'badge mute' }, 'off') : healthPill(hist)),
+    h('div', { class: 'sc-to', title: (x.kind === 'git' ? x.target.repo : syncTo(x)) || '' }, syncLink(x, x.running ? { status: 'running' } : r, true),
+      h('span', { class: 'sc-to-t' }, icon(x.kind === 'git' ? repoIcon(x.target.repo) : 'box'), h('span', {}, dstTxt))),
+    h('div', { class: 'pc-meta' },
+      h('span', { class: 'pc-srv', title: x.kind === 'git' ? (x.commitAs ? 'Commits as ' + x.commitAs.name : x.force ? 'Mirror: force push' : 'Fast-forward only') : 'Zip upload' },
+        icon(x.kind === 'git' ? (x.commitAs ? 'user' : x.force ? 'copy' : 'right') : 'send'),
+        h('span', {}, x.kind === 'git' ? (x.commitAs ? 'commit as ' + x.commitAs.name : x.force ? 'mirror' : 'fast-forward') : '.' + (x.format || 'zip'))),
+      h('span', { class: 'pc-srv', title: 'When it runs' }, icon('webhook'), h('span', {}, syncTriggers(x).join(' · ')))),
+    h('div', { class: 'pc-hist', title: 'Last 12 runs, oldest first' }, histBars(hist, !!x.running)),
+    h('div', { class: 'pc-foot' },
+      h('div', { class: 'pc-status' }, h('div', { class: 'pc-st' }, state === 'ok' || state === 'bad' ? h('span', { class: 'dot ' + state }) : null, status),
+        h('span', { class: 'faint' }, x.running && r ? (SYNC_TRIG[r.trigger] || r.trigger) : r ? ago(isZero(r.finished) ? r.queued : r.finished) + (d !== null ? ' · ' + dur(d) : '') : syncTriggers(x)[0])),
+      act),
+    x.running && r && r.status === 'running' ? h('div', { class: 'progress pc-prog' }, h('i')) : null);
+}
+function syncSections(list, runs, opts) {
+  const view = projView(), board = view.layout === 'board', group = syncPref('dockup-sync-group', SYNC_GROUPS, 'kind');
+  const filter = (opts.filter || '').toLowerCase();
+  const shown = list.filter((x) => !filter || [x.name, x.source.repo, x.source.branch, x.kind === 'git' ? x.target.repo + ' ' + x.target.branch : syncTo(x)].join(' ').toLowerCase().includes(filter));
+  const closed = syncSecClosed();
+  const out = h('div', { class: 'pc-wrap sec-wrap' + (board ? ' board' : '') + (view.density === 'compact' ? ' dense' : ''), style: { '--card-w': (CARD_W[view.width] || CARD_W.m) + 'px' } });
+  const holder = board ? h('div', { class: 'sec-board' }) : out;
+  if (filter && !shown.length) out.append(h('div', { class: 'card' }, h('div', { class: 'empty' }, 'No syncs match “' + opts.filter + '”')));
+  const hist = (x) => (runs[x.id] || []).filter((r) => r.status === 'success' || r.status === 'failed').slice(0, 12).map((r) => r.status).reverse();
+  for (const [id, name, ic, fits] of SYNC_SECS[group]) {
+    const items = sortSyncs(shown.filter(fits), syncPref('dockup-sync-sort', SYNC_SORTS, 'name'));
+    const total = list.filter(fits).length;
+    if ((filter || view.empty === 'hide' || group === 'status') && !items.length) continue;
+    const key = group + ':' + id, isClosed = !filter && !!closed[key];
+    const toggle = () => { const c = syncSecClosed(); c[key] = !isClosed; try { localStorage.setItem('dockup-sync-sec-closed', JSON.stringify(c)); } catch (e) { /* not kept */ } opts.redraw(); };
+    const head = h('div', { class: 'sec-h' },
+      h('button', { type: 'button', class: 'sec-tog', 'aria-expanded': String(!isClosed), 'aria-label': (isClosed ? 'Expand ' : 'Collapse ') + name, onclick: toggle }, icon(isClosed ? 'right' : 'down')),
+      h('h2', { class: 'sec-name' }, icon(ic), name), h('span', { class: 'sec-n' }, filter ? items.length + ' of ' + total : total));
+    const body = isClosed ? null : items.length ? h('div', { class: board ? 'sec-cards' : 'pc-grid' }, items.map((x) => syncCard(x, hist(x), opts.refresh)))
+      : h('div', { class: 'sec-empty' }, group === 'kind' ? (id === 'git' ? 'No repo to repo syncs yet.' : 'No syncs to S3 or Google Drive yet.') : 'Nothing here.');
+    holder.append(h('section', { class: 'sec' + (isClosed ? ' closed' : '') }, head, body));
+  }
+  if (board) out.append(holder);
+  return out;
+}
+function syncsEmpty() {
+  return h('div', {}, h('div', { class: 'cr-empty', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
+    h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'git' }) }, h('span', { class: 'cr-ic tok' }, icon('branch')), h('b', {}, 'Repo to repo'),
+      h('span', {}, 'Keep branch b1 of one repository in step with branch b2 of another, using your saved tokens or the GitHub App.')),
+    h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'archive' }) }, h('span', { class: 'cr-ic st' }, icon('box')), h('b', {}, 'Repo to storage'),
+      h('span', {}, 'Zip a branch and upload it to S3 (or R2, B2, MinIO…) and Google Drive, keeping the newest copies.'))),
+  h('div', { class: 'hint', style: { marginTop: '12px' } }, can('admin') ? 'Runs happen on the hub: by hand, on every push to the source branch, or on a schedule.' : 'Ask an admin to set up a sync.'));
+}
+
 async function pageSyncs() {
   const main = shell('projects');
   if (boot.user && boot.user.limited) { main.append(psHead('projects'), emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
   const tabs = psTabs('sync');
-  main.append(psHead('sync'), tabs);
-  const list = (await api('GET', '/api/syncs').catch((e) => { fail(e); return []; })) || [];
-  const body = h('div', { class: 'sf-page' });
-  main.append(body);
-  const draw0 = drawSyncs;
-  const drawSyncsCounted = (m, l, r) => { tabs.setCounts(summary ? summary.stats.projects : null, l.length); draw0(m, l, r); };
-  const refresh = syncLive(body, list, () => api('GET', '/api/syncs'), (d) => d.some((x) => x.running), (d) => drawSyncsCounted(body, d, refresh));
-  drawSyncsCounted(body, list, refresh);
-  refreshSummary().then(() => { refreshNav(); tabs.setCounts(summary ? summary.stats.projects : null, null); });
-}
-function drawSyncs(main, list, refresh) {
-  main.replaceChildren();
-  if (!list.length) {
-    main.append(h('div', { class: 'cr-empty', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
-      h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'git' }) }, h('span', { class: 'cr-ic tok' }, icon('branch')), h('b', {}, 'Repo to repo'),
-        h('span', {}, 'Keep branch b1 of one repository in step with branch b2 of another, using your saved tokens or the GitHub App.')),
-      h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'archive' }) }, h('span', { class: 'cr-ic st' }, icon('box')), h('b', {}, 'Repo to storage'),
-        h('span', {}, 'Zip a branch and upload it to S3 (or R2, B2, MinIO…) and Google Drive, keeping the newest copies.'))),
-    h('div', { class: 'hint', style: { marginTop: '12px' } }, can('admin') ? 'Runs happen on the hub: by hand, on every push to the source branch, or on a schedule.' : 'Ask an admin to set up a sync.'));
-    return;
+  let filter = '', list = [];
+  const runs = {}, runSig = {};
+  const slot = h('div', {}, skeleton('cards'));
+  const filterInp = h('input', { class: 'inp flt', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, repository, branch, bucket…', oninput: () => { filter = filterInp.value; draw(); } });
+  const sortSel = h('select', { class: 'inp sm', 'aria-label': 'Sort syncs', title: 'Sort syncs', style: { width: 'auto', height: '34px', fontSize: '13px' },
+    onchange: () => { setSyncPref('dockup-sync-sort', sortSel.value); draw(); } },
+  SYNC_SORTS.map(([v, l]) => h('option', { value: v, selected: v === syncPref('dockup-sync-sort', SYNC_SORTS, 'name') }, 'Sort: ' + l)));
+  const groupSeg = h('div', { class: 'seg', role: 'group', title: 'Sections' });
+  const drawGroup = () => { const g = syncPref('dockup-sync-group', SYNC_GROUPS, 'kind'); clear(groupSeg).append(SYNC_GROUPS.map(([v, l, ic]) => h('button', { type: 'button', class: g === v ? 'on' : '', 'aria-pressed': String(g === v),
+    onclick: () => { setSyncPref('dockup-sync-group', v); drawGroup(); draw(); } }, icon(ic), l))); };
+  const layoutSlot = h('span', { class: 'vw-seg' });
+  const drawLayout = () => clear(layoutSlot).append(viewSeg('layout', LAYOUTS));
+  const bar = h('div', { class: 'filters' }, filterInp, sortSel, h('span', { class: 'grow' }), h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Sections'), groupSeg, layoutSlot,
+    h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize'));
+  main.append(psHead('sync'), tabs, bar, slot);
+  drawGroup(); drawLayout();
+  let refresh = () => {};
+  function draw() {
+    tabs.setCounts(summary ? summary.stats.projects : null, list.length);
+    bar.classList.toggle('hidden', !list.length);
+    clear(slot).append(list.length ? syncSections(list, runs, { filter, redraw: draw, refresh }) : syncsEmpty());
   }
-  const rows = list.slice().sort(byName).map((x) => {
-    const r = x.last;
-    return h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
-      h('td', {}, h('a', { class: 'cell-title', href: '#/sync/' + x.id, style: { fontWeight: 600 } }, x.name), x.disabled ? h('span', { class: 'badge mute', style: { marginLeft: '6px' } }, 'off') : null),
-      h('td', {}, h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + (x.format || 'zip'))),
-      h('td', { class: 'sf-cell' }, syncMini(x)),
-      h('td', { class: 'nowrap' }, syncTriggers(x).map((t) => h('span', { class: 'tag', style: { marginRight: '4px' } }, t))),
-      h('td', { class: 'nowrap' }, r ? [badge(r.status), h('span', { class: 'm mute', title: fmtDate(r.queued) }, ' ' + ago(r.queued))] : h('span', { class: 'faint' }, 'never run')),
-      h('td', { class: 'num' }, h('div', { class: 'row-actions', style: { justifyContent: 'flex-end' } },
-        can('operator') && !x.running ? h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, refresh) }, icon('play'), 'Run now') : null,
-        x.running && r ? h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('loader', 'spin'), 'Live log') : null,
-        can('admin') ? h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => { try { syncModal({ cur: await api('GET', '/api/syncs/' + x.id) }); } catch (e) { fail(e); } } }, icon('edit'), 'Edit') : null)));
-  });
-  main.append(h('div', { class: 'card' }, h('div', { class: 'tbl-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Kind'), h('th', {}, 'From → to'), h('th', {}, 'Runs'), h('th', {}, 'Last run'), h('th', { class: 'num' }, ''))),
-    h('tbody', {}, rows)))));
+  // a sync's runs are read again only when its latest run changed
+  const load = async () => {
+    const l = (await api('GET', '/api/syncs')) || [];
+    await Promise.all(l.map(async (x) => {
+      const k = JSON.stringify(x.last || null) + (x.running ? 'r' : '');
+      if (runSig[x.id] === k && runs[x.id]) return;
+      try { runs[x.id] = (await api('GET', '/api/syncs/' + x.id)).runs || []; runSig[x.id] = k; } catch (e) { /* removed meanwhile */ }
+    }));
+    return { l, s: l.map((x) => runSig[x.id]) };
+  };
+  const first = await load().catch((e) => { fail(e); return { l: [], s: [] }; });
+  list = first.l;
+  secRedraw = draw; onCleanup(() => { secRedraw = null; });
+  refresh = syncLive(slot, first, load, (d) => d.l.some((x) => x.running), (d) => { list = d.l; draw(); });
+  draw();
+  refreshSummary().then(() => { refreshNav(); tabs.setCounts(summary ? summary.stats.projects : null, null); });
 }
 
 async function pageSync(id) {
@@ -6077,53 +6175,80 @@ async function pageSync(id) {
   const refresh = syncLive(body, x, () => api('GET', '/api/syncs/' + id), busy, (d) => drawSync(body, d, refresh));
   drawSync(body, x, refresh);
 }
+// The sync page reads like a project page: headline numbers, then the flow
+// and the runs in a wide column, and how it runs, Commit as and Alerts as
+// short lists in a side column, so nothing stretches across the screen.
 function drawSync(main, x, refresh) {
   main.replaceChildren();
-  const r0 = (x.runs || [])[0];
+  const runs = x.runs || [];
+  const r0 = runs[0];
   const live = r0 && (r0.status === 'running' || r0.status === 'queued');
   const actions = [];
   if (can('operator')) actions.push(live
     ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); refresh(); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel run')
     : h('button', { class: 'btn primary', type: 'button', onclick: () => runSync(x, refresh) }, icon('play'), 'Run now'));
+  if (live) actions.unshift(h('button', { class: 'btn', type: 'button', onclick: () => syncLogModal(x, r0) }, icon('terminal'), 'Live log'));
   if (can('admin')) {
     actions.push(h('button', { class: 'btn', type: 'button', onclick: () => syncModal({ cur: x }) }, icon('edit'), 'Edit'));
-    actions.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+    actions.push(h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => {
       const what = x.kind === 'archive' ? ' Archives already uploaded stay where they are.' : ' Neither repository is changed.';
       if (!(await confirmDialog('Delete ' + x.name + '?', 'Its run history goes too.' + what, { danger: true, ok: 'Delete' }))) return;
       try { await api('DELETE', '/api/syncs/' + x.id); toast('Sync deleted'); go('#/sync'); } catch (e) { fail(e); }
     } }, icon('trash'), 'Delete'));
   }
   main.append(pageHeader([{ label: 'projects & sync', href: '#/projects' }, { label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
-    badge: [h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + x.format), x.disabled ? h('span', { class: 'badge mute' }, 'off: runs only by hand') : null],
-    sub: x.kind === 'git' ? (x.force ? 'Mirror: the target branch is made the same as the source, overwriting commits only the target has.' : 'Fast-forward only: commits only the target has stop the sync, so nothing is lost.')
-      : 'Each run zips the newest commit of the branch and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'),
+    sub: (x.kind === 'git' ? (x.commitAs ? 'Repo to repo, one commit per run as ' + x.commitAs.name + '.' : x.force ? 'Repo to repo, mirror: the target branch is made the same as the source.' : 'Repo to repo, fast-forward only: commits only the target has stop the sync.')
+      : 'Repo to storage: each run zips the newest commit and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'))
+      + (x.disabled ? ' Turned off: it runs only by hand.' : ''),
     actions }));
+
+  // ---- headline numbers ----
+  const done = runs.filter((r) => r.status === 'success' || r.status === 'failed');
+  const ok = done.filter((r) => r.status === 'success').length;
+  const rate = done.length ? ok / done.length * 100 : null;
+  const times = runs.filter((r) => r.status === 'success').map(runDur).filter((v) => v !== null);
+  const med = median(times);
+  const st = syncState(r0);
+  const stTxt = { run: 'Syncing', wait: 'Waiting', ok: r0 && r0.result === 'same' ? 'In step' : 'In step', bad: 'Failed', idle: r0 ? 'Cancelled' : 'Not run' }[st];
+  const trig = {};
+  for (const r of runs) { const k = SYNC_TRIG[r.trigger] || r.trigger; trig[k] = (trig[k] || 0) + 1; }
+  const last12 = done.slice(0, 12).reverse();
+  main.append(h('div', { class: 'grid g4 sd-kpis' },
+    kpi({ tone: { ok: 'ok', bad: 'bad', run: 'info', wait: 'warn' }[st] || null, ic: { ok: 'check', bad: 'x', run: 'refresh', wait: 'clock' }[st] || 'info', label: 'Last run', value: stTxt,
+      foot: r0 ? '#' + r0.number + ' · ' + (live ? (SYNC_TRIG[r0.trigger] || r0.trigger) : ago(isZero(r0.finished) ? r0.queued : r0.finished)) + (st === 'bad' && r0.reason ? ' · ' + r0.reason : '') : can('operator') ? 'Press Run now' : 'It has not run yet',
+      title: st === 'bad' && r0.reason ? r0.reason : null }),
+    kpi({ ic: 'history', label: 'Runs kept', value: runs.length, sub: runs.length >= 40 ? 'newest 40' : '',
+      body: last12.length ? h('div', { class: 'spark' }, last12.map((r) => h('i', { class: r.status === 'failed' ? 'bad' : '', style: { height: '100%' }, title: '#' + r.number + ' ' + r.status }))) : null,
+      foot: Object.entries(trig).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => n + ' ' + k).join(' · ') || 'None yet' }),
+    kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Worked', value: rate === null ? '–' : Math.round(rate) + '%', foot: done.length ? ok + ' of ' + countOf(done.length, 'finished run') : 'No finished runs' }),
+    kpi({ ic: 'clock', label: 'Typical run', value: med === null ? '–' : dur(med), foot: times.length ? 'Longest ' + dur(Math.max(...times)) : 'After the first run that works' })));
+
+  // ---- the flow and the runs, the side lists ----
   const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
   const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
   const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
-  main.append(syncFlow(x, r0, access, cred, row));
-  const tile = (ic, k, v, on) => h('div', { class: 'sf-tile' + (on ? ' on' : '') }, h('span', { class: 'sf-tic' }, icon(ic)),
-    h('div', { class: 'sf-tx' }, h('span', { class: 'sf-tk' }, k), h('div', { class: 'sf-tv' }, v)));
-  const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook below' : 'Add the webhook below to the source repository') : 'Off';
-  const trig = h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('webhook'), 'When it runs'),
-    h('span', { class: 'sub' }, syncTriggers(x).join(' · '))),
-    h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
-      tile('webhook', 'On push', pushTxt, x.onPush),
-      tile('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
-      tile('play', 'By hand', 'Run now, for operators and admins', true)),
-    x.webhookUrl && x.onPush ? h('label', { class: 'f' }, 'Webhook for the source repository', h('div', { class: 'code-box' }, h('code', {}, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
-      h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. The token in it is the secret; regenerate it under Edit.')) : null));
-  main.append(trig);
-  // Commit as: who the commits on the target are by
+  const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' });
+  main.append(h('div', { class: 'sd-grid' }, colMain, colSide));
+  colMain.append(h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
+
+  const item = (ic, k, v, on) => h('div', { class: 'sd-item' + (on ? '' : ' off') }, h('span', { class: 'sd-ic' }, icon(ic)),
+    h('div', { class: 'sd-tx' }, h('span', { class: 'sd-k' }, k), h('div', { class: 'sd-v' }, v)));
+  const side = (ic, title, note, body) => h('div', { class: 'card sd-card' }, h('div', { class: 'sd-h' }, h('h2', {}, icon(ic), title), note ? h('span', { class: 'sd-note' }, note) : null), h('div', { class: 'sd-b' }, body));
+  const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook' : 'The webhook on the source repository') : 'Off';
+  colSide.append(side('webhook', 'When it runs', null, [
+    item('webhook', 'On push to ' + x.source.branch, pushTxt, x.onPush),
+    item('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
+    item('play', 'By hand', 'Run now, for operators and admins', true),
+    x.webhookUrl && x.onPush ? h('div', { class: 'sd-hook-w' }, h('span', { class: 'sd-k' }, 'Webhook for the source repository'),
+      h('div', { class: 'sd-hook' }, h('code', { title: 'The token is hidden; Copy copies the whole address' }, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
+      h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. Regenerate the token under Edit.')) : null]));
   const ca = x.kind === 'git' && x.commitAs;
-  if (ca) main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('user'), 'Commit as'),
-    h('span', { class: 'sub' }, 'one new commit per run, on top of the target’s history')),
-  h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
-    tile('user', 'Author', h('span', { class: 'm' }, ca.name + ' <' + ca.email + '>'), true),
-    tile('commit', 'Committer', ca.committerName ? h('span', { class: 'm' }, ca.committerName + ' <' + ca.committerEmail + '>') : 'Same as the author', !!ca.committerName),
-    tile('edit', 'Message', h('span', { class: 'm' }, ca.message || 'Sync {commit}: {subject}'), !!ca.message)),
-  h('div', { class: 'hint' }, x.force ? 'Commits on top even when someone pushed to the target outside Dockup; their commits stay in the history.' : 'If someone pushes to the target outside Dockup, the next run stops and changes nothing.',
-    ' GitHub links the commit to an account only if the email is on it. Pushing uses the target’s access.'))));
+  if (ca) colSide.append(side('user', 'Commit as', 'one commit per run', [
+    item('user', 'Author', h('span', { class: 'm' }, ca.name + ' <' + ca.email + '>'), true),
+    item('commit', 'Committer', ca.committerName ? h('span', { class: 'm' }, ca.committerName + ' <' + ca.committerEmail + '>') : 'Same as the author', true),
+    item('edit', 'Message', h('span', { class: 'm' }, ca.message || 'Sync {commit}: {subject}'), true),
+    h('div', { class: 'hint' }, x.force ? 'Commits on top even when someone pushed to the target outside Dockup.' : 'If someone pushes to the target outside Dockup, the next run stops and changes nothing.',
+      ' GitHub links the commit to an account only if the email is on it.')]));
   // alerts: when the sync sends one, where to, and the last one it sent
   const al = x.alerts, alEv = (al && al.events) || [], alIds = (al && al.credIds) || [];
   const alOn = !!(al && !al.off && alEv.length && alIds.length);
@@ -6138,16 +6263,13 @@ function drawSync(main, x, refresh) {
   const lastTxt = la ? h('div', {}, h('div', { class: 'ellip', title: la.head }, la.head),
     h('div', { class: la.sent ? 'faint' : 'badc', title: la.err || fmtDate(la.time) }, ago(la.time) + ' · ' + (la.sent ? 'sent to ' + countOf(la.sent, 'credential') : 'not sent')),
     la.err && la.sent ? h('div', { class: 'badc', title: la.err }, 'some not sent: ' + la.err.slice(0, 80)) : null) : 'None yet';
-  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('alerts'), 'Alerts'),
-    h('span', { class: 'sub' }, alOn ? 'on' : al ? 'off' : 'not set up')),
-  h('div', { class: 'card-b stack' }, h('div', { class: 'sf-tiles' },
-    tile('alerts', 'Sends when', alEv.length ? h('div', { class: 'al-events' }, SYNC_ALERT_EVENTS.filter(([k]) => alEv.includes(k)).map(([, l]) => h('span', { class: 'tag' }, l))) : 'No events picked', alOn),
-    tile('send', 'Sends to', alIds.length ? alIds.map((id) => (x.creds && x.creds[id]) || 'a deleted credential').join(', ') : 'No credential picked', alOn),
-    tile('history', 'Last alert', lastTxt, !!la)),
-  !alOn && can('admin') ? h('div', { class: 'hint' }, al && al.off ? 'Alerts are turned off. ' : 'This sync sends no alerts yet. ', 'Under ', h('b', {}, 'Edit → Alerts'), ' pick when it sends and the saved credentials it uses.') : null,
-  alTest ? h('div', { class: 'cr-test' }, alTest, alStatus) : null)));
-  const runs = x.runs || [];
-  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
+  colSide.append(side('alerts', 'Alerts', alOn ? 'on' : al && al.off ? 'off' : 'not set up', [
+    item('alerts', 'Sends when', alEv.length ? SYNC_ALERT_EVENTS.filter(([k]) => alEv.includes(k)).map(([, l]) => l).join(', ') : 'No events picked', alOn),
+    item('send', 'Sends to', alIds.length ? alIds.map((id) => (x.creds && x.creds[id]) || 'a deleted credential').join(', ') : 'No credential picked', alOn),
+    item('history', 'Last alert', lastTxt, !!la),
+    !alOn && can('admin') ? h('div', { class: 'hint' }, al && al.off ? 'Alerts are turned off. ' : 'No alerts yet. ', 'Pick events and credentials under ', h('b', {}, 'Edit → Alerts'), '.') : null,
+    alTest ? h('div', { class: 'cr-test' }, alTest, alStatus) : null]));
+  colMain.append(h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
     runs.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Run'), h('th', {}, 'Status'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Result'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, runs.map((r) => h('tr', {},
@@ -6163,7 +6285,7 @@ function drawSync(main, x, refresh) {
   if (x.kind === 'archive') {
     const ups = (x.uploads || []).slice().reverse();
     const dn = (id) => { const d = (x.dests || []).find((y) => y.id === id); return d ? destLabel(d) : 'a removed destination'; };
-    main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'card-h' }, h('h2', {}, icon('download'), 'Archives kept'),
+    colMain.append(h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('download'), 'Archives kept'),
       h('span', { class: 'sub' }, x.keep ? 'the newest ' + x.keep + ' per destination; older ones Dockup uploaded are removed' : 'every archive is kept')),
     ups.length ? h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Where'), h('th', {}, 'Size'), h('th', {}, 'Run'), h('th', {}, 'Uploaded'))),
       h('tbody', {}, ups.map((u) => h('tr', {}, h('td', { class: 'm' }, u.name), h('td', {}, dn(u.dest)), h('td', { class: 'm' }, gbytes(u.size)), h('td', { class: 'm' }, '#' + u.run),
@@ -7846,7 +7968,7 @@ const GUIDE = [
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
       ['**Dashboard**', 'Charts only: headline numbers, builds per day for 14 days, project health, sync health, what starts builds, the busiest projects, deploy time and projects per server. Lines at the top say what needs you (approvals, things down, failed deploys or syncs). Point at any bar for its numbers.'],
-      ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync with its source, target, triggers and last run. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
+      ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
       ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
