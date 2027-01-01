@@ -179,7 +179,7 @@ the saved keys before you save.
 
 ## When a sync runs
 
-- **By hand:** Run now, on **Projects & Sync → Sync** or the sync's own page. Every run is listed under
+- **By hand:** Run now, on the sync's card under **Projects & Sync → Sync** or on the sync's own page. Every run is listed under
   **Activity & Logs → Sync runs**.
 - **On push** to the source branch:
   - GitHub repositories where the Dockup GitHub App is installed start it by themselves, whichever credential

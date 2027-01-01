@@ -10,7 +10,11 @@ The side panel has three main pages:
   approval, a server or service down, a failed deploy or sync), a line at the top says so and links to it. Point at
   any bar or slice for its numbers. The Dashboard lists no projects; they live under Projects & Sync.
 - **Projects & Sync**: one page with two tabs. **Projects** holds every project card, in sections, with filters and
-  Customize. **Sync** holds every sync. The header has **New compose project**, **New sync** and **From a file**.
+  Customize. **Sync** shows every sync as a card like a project card (source, target, mode,
+  triggers, the last 12 runs and Run now), in sections by kind (repo to repo, repo to storage) or by status, with the
+  same filter, sort, Rows or Board and Customize (card width and size are shared by both tabs). A sync's own page
+  shows its last run, runs kept, how often it worked and a typical run time, then the source → target flow and its
+  runs, with short lists for when it runs, Commit as and Alerts at the side. The header has **New compose project**, **New sync** and **From a file**.
   `#/projects` opens Projects and `#/sync` opens Sync.
 - **Activity & Logs**: one page with a section per kind of record, each with its own address:
   - **Live now** (`#/logs`): deploys waiting for approval, the build queue with Cancel, what is down now, running
