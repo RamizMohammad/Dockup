@@ -994,11 +994,11 @@ function renderAuth() {
     clear(panel);
     const setup = mode === 'setup', two = mode === 'mfa', forgot = mode === 'forgot';
     panel.append(h('div', { class: 'auth-head' },
-      h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), setup ? 'First run' : two ? 'Two-step sign-in' : forgot ? 'Password reset' : 'Welcome back'),
+      h('div', {}, h('div', { class: 'auth-mark' }, brandMark()),
         h('h1', {}, setup ? 'Set up Dockup' : two ? 'Enter your code' : forgot ? 'Forgot your password?' : 'Sign in to Dockup'),
         h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
           : two ? (boot.mfa.methodLabel || 'Password') + ' accepted' + (boot.mfa.name ? ' for ' + boot.mfa.name : '') + '. Now enter the 6-digit code from your authenticator app.'
-          : forgot ? 'Dockup makes a one-time reset code and keeps it on the server, where only someone with access to the server can read it. Then you type it here.'
+          : forgot ? 'Set a new one with a code from your authenticator app or from the server.'
           : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
       themeBtn()));
     if (note) panel.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, note)));
@@ -1100,7 +1100,7 @@ function authBrand() {
 function signinForm(onForgot) {
   const pkOn = !!(boot.passkeys && passkeySupported());
   const login = h('input', { class: 'inp', autocomplete: pkOn ? 'username webauthn' : 'username', required: true, autofocus: true });
-  const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'current-password', required: true });
+  const pw = h('input', { class: 'inp', id: 'auth-pw', type: 'password', autocomplete: 'current-password', required: true });
   const eye = h('button', { type: 'button', class: 'pw-eye', title: 'Show password', 'aria-label': 'Show password', 'aria-pressed': 'false',
     onclick: () => {
       const show = pw.type === 'password';
@@ -1121,8 +1121,9 @@ function signinForm(onForgot) {
     catch (x) { err.textContent = x.message; shake(f); pw.select(); } finally { busy(btn, false); }
   } },
   h('label', { class: 'f' }, 'Username', h('div', { class: 'inp-ic' }, icon('user'), login)),
-  h('label', { class: 'f' }, 'Password', h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn,
-  onForgot ? h('div', { class: 'auth-forgot' }, h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { stopPasskeyAutofill(); onForgot(); } }, 'Forgot password?')) : null);
+  h('div', { class: 'f' }, h('div', { class: 'f-top' }, h('label', { for: 'auth-pw' }, 'Password'),
+    onForgot ? h('button', { type: 'button', class: 'auth-link', onclick: () => { stopPasskeyAutofill(); onForgot(); } }, 'Forgot password?') : null),
+    h('div', { class: 'pw-wrap inp-ic' }, icon('lock'), pw, eye), caps), err, btn);
   // passkeys: offered when the hub is on https (or localhost) and the browser can do them
   let pk = null;
   if (pkOn) {
@@ -1192,42 +1193,33 @@ function mfaForm() {
 }
 
 // ---------- forgot password ----------
-// How Dockup tries to reach someone who asked for a reset code, in order.
-function resetLadder() {
-  const step = (n, ic, t, d, extra) => h('div', { class: 'rs-step' }, h('span', { class: 'rs-n' }, n),
-    h('div', { class: 'grow' }, h('b', {}, icon(ic), t), h('div', { class: 'sub' }, d), extra || null));
-  return h('div', { class: 'rs-ladder' }, h('div', { class: 'rs-h' }, 'How Dockup tries to reach you'),
-    step('1', 'shield', 'Your authenticator app', 'If your account has one, its 6-digit code (or a recovery code) can stand in for the reset code. With the reset code instead, the panel asks for the app\'s code too, so the reset code alone is not enough.'),
-    step('2', 'telegram', 'Your own reset channel', 'Telegram or email, if you set one under Account & Security > Password reset messages. The code never goes to a project\'s alert channels, which are often shared groups.'),
-    step('3', 'terminal', 'The hub log', 'When there is no reset channel, or sending fails:', h('div', { class: 'code-box' }, h('code', {}, 'docker logs dockup'), copyBtn('docker logs dockup', 'Command'))),
-    step('4', 'file', 'A protected file on the server', 'Always. The file can only be read with access to the server, and Dockup deletes it once the code is used or expires.'));
-}
 function forgotForm(back) {
   const box = h('div', { class: 'stack' });
   const login = h('input', { class: 'inp', autocomplete: 'username', required: true, autofocus: true });
   const err = h('div', { class: 'err', role: 'alert' });
-  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Make a reset code', icon('right'));
-  const backBtn = () => h('button', { type: 'button', class: 'btn sm ghost', onclick: back }, icon('left'), 'Back to sign in');
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Continue', icon('right'));
+  const backBtn = () => h('button', { type: 'button', class: 'auth-link auth-back', onclick: back }, icon('left'), 'Back to sign in');
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Making the code…');
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'One moment…');
     try {
       const name = login.value.trim();
       const r = await api('POST', '/api/login/forgot', { login: name });
       clear(box).append(forgotDone(name, r, backBtn()));
     } catch (x) { err.textContent = x.message; shake(f); } finally { busy(btn, false); }
   } },
-  h('label', { class: 'f' }, 'Username or email', h('div', { class: 'inp-ic' }, icon('user'), login)), err, btn,
-  h('div', { class: 'flex' }, backBtn()));
-  box.append(f, resetLadder());
+  h('label', { class: 'f' }, 'Username or email', h('div', { class: 'inp-ic' }, icon('user'), login)),
+  h('div', { class: 'hint' }, 'Next you type a code: the 6-digit code from your authenticator app, or a one-time reset code Dockup puts on the server.'),
+  err, btn);
+  box.append(f, backBtn());
   return box;
 }
-// After Forgot password: the panel asks for the code from the server, then
-// for the new password (and the authenticator code when the account has one).
+// After Forgot password: one box takes the authenticator code or the reset
+// code; then the new password.
 function forgotDone(name, r, backBtn) {
   const box = h('div', { class: 'stack' });
-  const code = h('input', { class: 'inp mono', placeholder: 'XXXX-XXXX-XXXX or 123456', autocomplete: 'one-time-code', autocapitalize: 'characters', spellcheck: 'false', maxlength: '20', required: true, autofocus: true, 'aria-label': 'Reset code or authenticator code' });
+  const code = h('input', { class: 'inp mono', placeholder: '123456 or XXXX-XXXX-XXXX', autocomplete: 'one-time-code', autocapitalize: 'characters', spellcheck: 'false', maxlength: '20', required: true, autofocus: true, 'aria-label': 'Code' });
   const err = h('div', { class: 'err', role: 'alert' });
-  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Check code', icon('right'));
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Continue', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; busy(btn, true, 'Checking…');
     try {
@@ -1235,15 +1227,16 @@ function forgotDone(name, r, backBtn) {
       clear(box).append(resetStep(info, backBtn));
     } catch (x) { err.textContent = x.message; shake(f); code.select(); } finally { busy(btn, false); }
   } },
-  h('label', { class: 'f' }, 'Reset code or authenticator code', h('div', { class: 'inp-ic' }, icon('key'), code)),
-  h('div', { class: 'hint' }, 'The 12-character code from the server. If your account has an authenticator app, its 6-digit code (or a recovery code) works here too.'), err, btn);
-  box.append(
-    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'If ', h('b', {}, name), ' signs in with a password, a reset code is ready. It works once, for ' + (r.minutes || 15) + ' minutes, only for this account, and asking again replaces it.')),
-    h('div', { class: 'stack', style: { gap: '8px' } }, h('b', {}, 'Read the code on the server'),
-      (r.commands || []).map((c) => h('div', { class: 'stack', style: { gap: '4px' } }, h('div', { class: 'hint' }, c.label), h('div', { class: 'code-box' }, h('code', {}, c.cmd), copyBtn(c.cmd, 'Command'))))),
-    f, resetLadder(),
-    boot.passkeys ? h('div', { class: 'hint' }, 'Have a passkey for this account? Go back and sign in with it instead: no reset needed.') : null,
-    h('div', { class: 'flex' }, backBtn));
+  h('label', { class: 'f' }, 'Code for ' + name, h('div', { class: 'inp-ic' }, icon('key'), code)), err, btn);
+  const way = (ic, t, d, extra) => h('div', { class: 'rs-way' }, h('span', { class: 'rs-ic' }, icon(ic)), h('div', { class: 'grow' }, h('b', {}, t), h('div', { class: 'sub' }, d), extra || null));
+  const cmd = (r.commands || [])[0];
+  box.append(f,
+    h('div', { class: 'rs-ways' },
+      way('shield', 'Authenticator app', 'If your account has one, type its current 6-digit code, or one of your recovery codes.'),
+      way('key', 'Reset code', 'A one-time code for this account, valid ' + (r.minutes || 15) + ' minutes. It is sent to your own Telegram chat or email if you set that up on your Account page, and is always on the server:',
+        cmd ? h('div', { class: 'code-box' }, h('code', {}, cmd.cmd), copyBtn(cmd.cmd, 'Command')) : null)),
+    boot.passkeys ? h('div', { class: 'hint' }, 'Have a passkey for this account? Go back and sign in with it instead.') : null,
+    backBtn);
   return box;
 }
 function resetStep(info, backBtn) {
@@ -1253,7 +1246,7 @@ function resetStep(info, backBtn) {
   let rec = false;
   const totp = h('input', { class: 'inp mono otp-inp', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '123456' });
   const totpLbl = h('span', {}, 'Authenticator code');
-  const swap = h('button', { type: 'button', class: 'btn sm ghost', onclick: () => {
+  const swap = h('button', { type: 'button', class: 'auth-link', onclick: () => {
     rec = !rec; totp.value = '';
     totpLbl.textContent = rec ? 'Recovery code' : 'Authenticator code';
     totp.placeholder = rec ? 'xxxx-xxxx-xxxx' : '123456'; totp.maxLength = rec ? 14 : 7; totp.inputMode = rec ? 'text' : 'numeric';
@@ -1273,21 +1266,21 @@ function resetStep(info, backBtn) {
       clear(box).append(h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Password changed. Every session of ' + (info.name || info.login) + ' was signed out. Sign in with the new password' + (info.code ? ' and your authenticator code' : '') + '.')),
         h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => backBtn.click() }, 'Sign in', icon('right')));
     } catch (x) {
-      if (x.status === 410) { clear(box).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, x.message)), h('div', { class: 'flex' }, backBtn)); return; }
+      if (x.status === 410) { clear(box).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, x.message)), backBtn); return; }
       err.textContent = x.message; shake(f);
     } finally { busy(btn, false); }
   } },
-  h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', pw), h('label', { class: 'f' }, 'Confirm', pw2)),
+  h('label', { class: 'f' }, 'New password', pw),
+  h('label', { class: 'f' }, 'Confirm new password', pw2),
   h('div', { class: 'hint' }, 'At least 10 characters. A passphrase works well.'),
-  info.code ? h('label', { class: 'f' }, totpLbl, h('div', { class: 'inp-ic' }, icon('shield'), totp)) : null,
-  info.code && info.recovery ? h('div', { class: 'flex' }, swap) : null,
+  info.code ? h('div', { class: 'f' }, h('div', { class: 'f-top' }, totpLbl, info.recovery ? swap : null), h('div', { class: 'inp-ic' }, icon('shield'), totp)) : null,
   err, btn);
+  const until = new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   box.append(
-    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Accepted for ' + (info.name || info.login) + ' (' + info.login + '). Choose a new password before ' + new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + '.')),
-    h('div', { class: 'rs-via' }, h('span', { class: 'um-lbl' }, 'How you got in'), h('div', {}, info.via || 'the reset file on the server')),
-    info.skipped ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'Dev mode is on (DOCKUP_DEV_MODE=1), so the authenticator code is skipped. Turn dev mode off in your compose file once the hub is on a real address.')) : null,
-    info.code ? h('div', { class: 'callout info' }, icon('shield'), h('div', {}, 'This account has an authenticator app, so its code is needed too. Had you typed it in the first step, it would not be asked again.')) : null,
-    f, h('div', { class: 'flex' }, backBtn));
+    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, (info.method === 'authenticator code' ? 'Authenticator code accepted' : /^recovery/.test(info.method || '') ? 'Recovery code accepted' : 'Reset code accepted') +
+      ' for ' + (info.name || info.login) + '. Set a new password before ' + until + '.')),
+    info.skipped ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'Dev mode is on (DOCKUP_DEV_MODE=1), so the authenticator code is skipped.')) : null,
+    f, backBtn);
   return box;
 }
 
@@ -1371,7 +1364,7 @@ function restoreDone(rep) {
   const lw = rep.local;
   const envBlob = rep.env ? URL.createObjectURL(new Blob([rep.env], { type: 'text/plain' })) : null;
   return h('div', { class: 'stack' },
-    h('div', { class: 'auth-head' }, h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), 'Restored'),
+    h('div', { class: 'auth-head' }, h('div', {}, h('div', { class: 'auth-mark' }, brandMark()),
       h('h1', {}, 'Welcome back'),
       h('div', { class: 'sub' }, 'This hub now holds the backup of ', h('b', {}, rep.host || 'the old hub'), ' from ', fmtDate(rep.created), ' (Dockup ', rep.version, ').'))),
     lw ? h('div', { class: 'callout info' }, icon('file'), h('div', {}, 'Server files: ', (lw.written || []).length, ' written, ', lw.same || 0, ' already here',

@@ -1644,9 +1644,6 @@ a.ri-main:hover { text-decoration: none; }
 .auth-panel > form > *:nth-child(1) { animation-delay: .2s; } .auth-panel > form > *:nth-child(2) { animation-delay: .26s; }
 .auth-panel > form > *:nth-child(3) { animation-delay: .32s; } .auth-panel > form > *:nth-child(n+4) { animation-delay: .38s; }
 .auth-panel > form.shake { animation: ed-shake .45s ease; }
-.auth-eyebrow { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 10px; padding: 3px 10px 3px 8px; border-radius: 99px; background: var(--chip);
-  border: 1px solid var(--line); font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.auth-eyebrow i { --ping: color-mix(in srgb, var(--c-ok) 60%, transparent); width: 7px; height: 7px; border-radius: 50%; background: var(--c-ok); animation: ping 2s ease-out infinite; }
 .auth-main .f { transition: color .15s; }
 .auth-main .f:focus-within { color: var(--fg-strong); }
 .auth-main .inp { transition: border-color .15s, box-shadow .2s, background .15s; }
@@ -1677,7 +1674,7 @@ a.ri-main:hover { text-decoration: none; }
 .sso .btn:hover svg.go { opacity: .7; transform: none; }
 @media (max-width: 560px) { .ab-demo, .ab-ring { display: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ab-bg > i, .ab-ring, .am-bg, .ab-demo, .auth-panel > *, .auth-panel > form > *, .ad-st.on i, .auth-eyebrow i, .ad-ln.cur .t::after { animation: none; }
+  .ab-bg > i, .ab-ring, .am-bg, .ab-demo, .auth-panel > *, .auth-panel > form > *, .ad-st.on i, .ad-ln.cur .t::after { animation: none; }
   .ad-ln, .sso .btn, .sso .btn svg.go { transition: none; }
   .sso .btn:hover { transform: none; }
 }
@@ -3006,17 +3003,42 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
   .sf-line, .sf-link.run .sf-line, .sf-mid .sf-link.run .sf-line, .sf.run .sf-end, .sf.ok .sf-end.b, .sf-cap i { animation: none !important; }
 }
 
-/* forgot password: the link on the sign-in form, the delivery ladder, the reset page */
-.auth-forgot { display: flex; justify-content: center; margin-top: -4px; }
+/* =====================================================================
+   Sign-in page (Jan 2027): one card on a quiet blue field, no stamps
+   ===================================================================== */
+.auth-main { background: var(--bg); }
+.am-bg { background:
+    radial-gradient(520px 380px at 85% 8%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 70%),
+    radial-gradient(480px 360px at 8% 96%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%); }
+.auth-panel { max-width: 420px; gap: 18px; padding: 28px 28px 20px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: var(--e3); overflow: hidden; }
+.auth-panel::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--primary), #6EA8FE); }
+.auth-mark { margin-bottom: 14px; }
+.auth-mark .logo-mark { width: 36px; height: 36px; box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 28%, transparent); }
+.auth-head h1 { font-size: 22px; line-height: 28px; letter-spacing: -.01em; }
+.auth-head .sub { font-size: 13px; line-height: 1.5; }
+.auth-main .sso .btn.sso-pk { background: var(--info-soft); border-color: var(--info-line); color: var(--info-text); font-weight: 600; }
+.auth-main .sso .btn.sso-pk:hover { border-color: var(--primary); }
+.auth-main .or { font-family: inherit; font-size: 11.5px; font-weight: 500; color: var(--faint); }
+.auth-main div.f { display: grid; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg); }
+.f-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.auth-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px;
+  font-weight: 600; color: var(--primary); cursor: pointer; }
+:root[data-theme="dark"] .auth-link { color: #6EA8FE; }
+.auth-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.auth-link svg.i { width: 13px; height: 13px; }
+.auth-back { justify-self: start; }
+.auth-go { height: 42px; border-radius: 10px; }
+.auth-foot { margin: 2px -28px -20px; padding: 12px 28px 14px; border-top: 1px solid var(--line); background: var(--panel-2); }
 .auth-panel .code-box { white-space: normal; }
 .auth-panel .code-box code { white-space: pre-wrap; word-break: break-all; }
-.rs-ladder { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel-2); }
-.rs-h { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.rs-step { display: flex; gap: 10px; align-items: flex-start; }
-.rs-step b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.rs-step b svg.i { width: 14px; height: 14px; color: var(--accent); }
-.rs-step .sub { font-size: 12px; margin-top: 2px; }
-.rs-step .code-box { margin-top: 6px; }
-.rs-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 99px; font: 600 11px var(--mono);
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
-.rs-via { display: grid; gap: 4px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r); font-size: 13px; }
+/* forgot password: the two ways to get a code */
+.rs-ways { display: grid; gap: 10px; }
+.rs-way { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.rs-way b { font-size: 13px; }
+.rs-way .sub { font-size: 12px; margin-top: 2px; line-height: 1.5; }
+.rs-way .code-box { margin-top: 8px; }
+.rs-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  background: var(--info-soft); color: var(--info-text); border: 1px solid var(--info-line); }
+.rs-ic svg.i { width: 14px; height: 14px; }
+@media (max-width: 980px) { .auth-panel { padding: 22px 20px 16px; } .auth-foot { margin: 2px -20px -16px; padding: 12px 20px 14px; } }
