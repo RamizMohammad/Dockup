@@ -1383,23 +1383,21 @@ function restoreDone(rep) {
 // =====================================================================
 const NAV = [
   { h: 'Views' },
-  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard', live: () => summary && summary.stats.running > 0,
-    subs: () => [{ id: 'overview', href: '#/', label: 'Overview', icon: 'grid' },
-      { id: 'activity', href: '#/activity', label: 'Activity', icon: 'activity', live: () => summary && summary.stats.running > 0,
-        n: () => (summary && summary.stats.queued) || null }] },
-  { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects', n: () => summary && summary.stats.projects,
-    subs: () => [{ href: '#/projects', label: 'All projects', icon: 'list' }]
+  { id: 'dashboard', href: '#/', icon: 'grid', label: 'Dashboard', live: () => summary && summary.stats.running > 0 },
+  { id: 'projects', href: '#/projects', icon: 'folder', label: 'Projects & Sync', n: () => summary && summary.stats.projects,
+    subs: () => [{ href: '#/projects', label: 'Projects', icon: 'list' }]
+      .concat(boot.user && boot.user.limited ? [] : [{ href: '#/sync', prefix: true, label: 'Sync', icon: 'refresh' }])
       .concat((summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map((p) => ({
         href: '#/projects/' + p.id, prefix: true, label: p.name, logo: projLogoUrl(p) ? p : null,
         dot: p.running ? 'run pulse' : p.last ? (p.last.status === 'success' ? 'ok' : p.last.status === 'failed' ? 'bad' : '') : '' })))
       .concat(can('admin') ? [{ href: '#/projects/new', label: 'New project', icon: 'plus' }] : []) },
-  { id: 'builds', href: '#/builds', icon: 'terminal', label: 'Builds & Logs',
-    subs: () => [{ href: '#/builds', label: 'All builds', icon: 'list' },
-      { href: '#/builds?status=running', label: 'Running', dot: 'run', n: () => (summary && summary.stats.running) || null },
-      { href: '#/builds?status=failed', label: 'Failed', dot: 'bad' }] },
+  { id: 'logs', href: '#/logs', icon: 'terminal', label: 'Activity & Logs', live: () => summary && summary.stats.running > 0,
+    n: () => (summary && summary.stats.awaiting) || null,
+    subs: () => LOG_TABS.filter(logTabOn).map(([k, l, ic]) => ({ href: '#/logs' + (k === 'live' ? '' : '/' + k), label: l, icon: ic, prefix: k !== 'live',
+      live: k === 'live' ? () => summary && summary.stats.running > 0 : null, alt: k === 'builds' ? '#/builds/' : null,
+      n: k === 'builds' ? () => (summary && summary.stats.queued) || null : null })) },
   { id: 'servers', href: '#/servers', icon: 'server', label: 'Servers', n: () => summary && (summary.stats.online + '/' + summary.stats.servers), ok: true,
     subs: () => [{ href: '#/servers', label: 'All servers', icon: 'list' }].concat(can('admin') ? [{ href: '#/servers?add=1', label: 'Add server', icon: 'plus' }] : []) },
-  { id: 'sync', href: '#/sync', icon: 'refresh', label: 'Sync', hide: () => !!(boot.user && boot.user.limited) },
   { h: 'Administration', role: 'admin' },
   { id: 'credentials', href: '#/credentials', icon: 'key', label: 'Credentials', role: 'admin' },
   { id: 'users', href: '#/users', icon: 'users', label: 'Users & Roles', role: 'admin' },
@@ -1407,7 +1405,6 @@ const NAV = [
     subs: () => [{ href: '#/settings?sec=github-app', label: 'GitHub App', icon: 'git' }, { href: '#/settings?sec=sso', label: 'Sign-in providers', icon: 'shield' },
       { href: '#/settings?sec=signup', label: 'Auto sign-up', icon: 'users' }, { href: '#/settings?sec=instance', label: 'Instance', icon: 'info' },
       { href: '#/settings?sec=backup', label: 'Backup & move', icon: 'download' }] },
-  { id: 'audit', href: '#/audit', icon: 'list', label: 'Audit Log', role: 'admin' },
   { h: 'Help' },
   { id: 'guide', href: '#/guide', icon: 'book', label: 'Guide & tutorial',
     subs: () => GUIDE.map((g) => ({ href: '#/guide/' + g.id, label: (g.n ? g.n + '. ' : '') + g.title, icon: g.n ? null : g.icon })) },
@@ -1528,7 +1525,7 @@ function syncTop() {
     face.append(avatarFace(u, face));
     const first = (u.name || u.login || '').trim().split(/\s+/)[0];
     userBtn.append(face, h('span', { class: 'who' }, h('b', {}, first), h('span', { class: 'role ' + topRole(u) }, roleLabel(u))), icon('down', 'chev'));
-    s.pill = h('a', { class: 'pill', href: '#/activity', title: 'Running and queued builds' });
+    s.pill = h('a', { class: 'pill', href: '#/logs', title: 'Running and queued builds' });
     s.pillQ = null;
     s.navBtn = h('button', { class: 'icon-btn nav-btn', type: 'button', 'aria-controls': 'side-nav', 'aria-expanded': 'false', 'aria-label': 'Open menu',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, icon('menu'));
@@ -1571,8 +1568,8 @@ function syncTabs() {
   clear(s.tabs).append(
     tab('#/', 'grid', 'Home', a === 'dashboard'),
     tab('#/projects', 'folder', 'Projects', a === 'projects'),
-    tab('#/builds', 'terminal', 'Builds', a === 'builds'),
-    tab('#/activity', appr ? 'shield' : 'activity', appr ? 'Approve' : 'Activity', a === 'activity', actBadge),
+    tab('#/logs', appr ? 'shield' : 'terminal', appr ? 'Approve' : 'Logs', a === 'logs', actBadge),
+    tab('#/servers', 'server', 'Servers', a === 'servers'),
     h('button', { class: 'tab tab-menu' + (document.body.classList.contains('nav-open') ? ' on' : ''), type: 'button', 'aria-controls': 'side-nav',
       onclick: (e) => { e.stopPropagation(); setNavOpen(!document.body.classList.contains('nav-open')); } }, h('span', { class: 'tab-ic' }, icon('menu')), h('span', { class: 'tab-l' }, 'Menu')));
 }
@@ -1645,7 +1642,7 @@ function syncNav(active) {
       top.push(el); lists.push([el, list]);
       continue;
     }
-    const mod = n.id === active || (n.id === 'dashboard' && active === 'activity');
+    const mod = n.id === active;
     const subs = n.subs ? n.subs() : [];
     const own = ['i' + n.icon, () => icon(n.icon)];
     if (!subs.length) { list.push(link('i:' + n.id, n, mod, own)); continue; }
@@ -1655,7 +1652,7 @@ function syncNav(active) {
     // the most specific matching link wins (a project over "All projects")
     let best = null;
     for (const x of subs) {
-      const hit = here === x.href || (x.prefix && here.startsWith(x.href + '/')) || (x.prefix && here === x.href);
+      const hit = here === x.href || (x.prefix && (here.startsWith(x.href + '/') || here.split('?')[0] === x.href)) || (x.alt && here.startsWith(x.alt));
       if (hit && (!best || x.href.length > best.href.length)) best = x;
     }
     if (!best && mod) best = subs.find((x) => x.href === n.href && !x.href.includes('?')) || null;
@@ -1758,9 +1755,10 @@ function openPalette() {
   let items = [], sel = 0;
   const all = () => {
     const out = [];
-    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Activity', '#/activity', 'activity'], ['Builds & Logs', '#/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
-    if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh']);
-    if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit Log', '#/audit', 'list']);
+    const nav = [['Dashboard', '#/', 'grid'], ['Projects', '#/projects', 'folder'], ['Live activity', '#/logs', 'activity'], ['Build logs', '#/logs/builds', 'terminal'], ['Servers', '#/servers', 'server'], ['Account & API tokens', '#/account', 'user']];
+    if (!boot.user.limited) nav.push(['Sync', '#/sync', 'refresh'], ['Sync runs', '#/logs/syncs', 'refresh']);
+    nav.push(['Offline & skipped', '#/logs/events', 'alerts']);
+    if (can('admin')) nav.push(['Credentials', '#/credentials', 'key'], ['Users & Roles', '#/users', 'users'], ['System Settings', '#/settings', 'sliders'], ['Audit trail', '#/logs/audit', 'list']);
     if (can('admin')) out.push({ g: 'Actions', label: 'New compose project', icon: 'plus', run: () => go('#/projects/new') }, { g: 'Actions', label: 'Add deployment server', icon: 'server', run: () => { go('#/servers'); setTimeout(addServerFlow, 50); } });
     out.push({ g: 'Actions', label: 'Toggle light/dark theme', icon: 'moon', run: toggleTheme });
     for (const p of (summary ? summary.projects : [])) {
@@ -1884,7 +1882,7 @@ function approvalsCard(d, done) {
       h('div', { class: 'ri-s' }, (b.commit ? short(b.commit) + ' · ' : '') + (TRIGGER[b.trigger] || b.trigger) + (b.by ? ' by ' + b.by : '') + ' · ' + ago(b.queued) + ' · ' + leftTxt(b.approval && b.approval.expires))),
     h('div', { class: 'row-actions' }, approveActs(b, null, done))));
   return dashCard('Waiting for approval', 'shield', list.length ? list.length + ' waiting' : 'none', list.length ? 'warn' : 'mute', rows,
-    ['check', 'Nothing to approve', 'Deploys of projects that require approval wait here.'], h('a', { href: '#/builds?status=awaiting' }, 'All waiting deploys →'));
+    ['check', 'Nothing to approve', 'Deploys of projects that require approval wait here.'], h('a', { href: '#/logs/builds?status=awaiting' }, 'All waiting deploys →'));
 }
 // the one-off deploy that does the opposite of the project's cache setting
 const cacheFlip = (p) => p.noCache ? { cache: 'on', label: 'Deploy with cache' } : { cache: 'off', label: 'Deploy without cache' };
@@ -2320,50 +2318,320 @@ function recentRow(b) {
 // =====================================================================
 //  pages: dashboard & projects
 // =====================================================================
+// =====================================================================
+//  dashboard: infographics only
+// =====================================================================
+// Charts are plain boxes drawn with CSS. Every mark carries data-tip (lines
+// split by \n, the first is the heading); one floating tip follows the
+// pointer over any of them. Colors are status colors with their labels in
+// a legend, so no reading depends on color alone.
+function chartTips(root) {
+  const tip = h('div', { class: 'cv-tip', role: 'tooltip' });
+  document.body.append(tip);
+  onCleanup(() => tip.remove());
+  let cur = null, curTip = '';
+  const show = (el, x, y) => {
+    if (el !== cur || el.dataset.tip !== curTip) {
+      cur = el; curTip = el.dataset.tip;
+      const [head, ...rest] = el.dataset.tip.split('\n');
+      clear(tip).append(h('b', {}, head), rest.map((l) => h('span', {}, l)));
+    }
+    tip.classList.add('on');
+    const r = tip.getBoundingClientRect();
+    let left = x + 14, top = y + 14;
+    if (left + r.width > innerWidth - 8) left = x - r.width - 14;
+    if (top + r.height > innerHeight - 8) top = y - r.height - 14;
+    tip.style.left = Math.max(8, left) + 'px'; tip.style.top = Math.max(8, top) + 'px';
+  };
+  const hide = () => { cur = null; tip.classList.remove('on'); };
+  root.addEventListener('pointermove', (e) => {
+    const el = e.target.closest && e.target.closest('[data-tip]');
+    if (el && root.contains(el)) show(el, e.clientX, e.clientY); else hide();
+  });
+  root.addEventListener('pointerleave', hide);
+  root.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) { const r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.bottom); } });
+  root.addEventListener('focusout', hide);
+}
+const cvLegend = (items) => h('div', { class: 'cv-legend' }, items.map(([cls, label, n]) =>
+  h('span', { class: 'cv-key' }, h('i', { class: 'cv-sw ' + cls }), label, n !== undefined ? h('b', {}, n) : null)));
+function chartCard(o) {
+  return h('div', { class: 'card cv-card' + (o.cls ? ' ' + o.cls : '') },
+    h('div', { class: 'cv-h' }, h('div', {}, h('h2', {}, icon(o.ic), o.title), o.sub ? h('div', { class: 'cv-sub' }, o.sub) : null),
+      o.head ? h('div', { class: 'cv-head' }, o.head) : null),
+    h('div', { class: 'cv-b' }, o.body),
+    o.foot ? h('div', { class: 'cv-f' }, o.foot) : null);
+}
+const cvEmpty = (ic, title, text) => h('div', { class: 'cv-empty' }, mascot(DH_MOOD[ic] || 'sleepy', ic, 'sm'), h('b', {}, title), h('span', {}, text));
+// a round number just above n for the top of an axis
+const niceMax = (n) => { if (n <= 4) return Math.max(1, n); const p = Math.pow(10, Math.floor(Math.log10(n))); const m = n / p; return (m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+// colChart: one column per day, stacked by series, with a light axis
+function colChart(cols, series, fmt) {
+  fmt = fmt || ((v) => v);
+  const tot = (c) => series.reduce((a, [k]) => a + (c.v[k] || 0), 0);
+  const top = niceMax(Math.max(0, ...cols.map(tot)));
+  const every2 = cols.length > 10;
+  return h('div', { class: 'cv-cols' },
+    h('div', { class: 'cv-axis' }, [top, top / 2, 0].map((v) => h('span', {}, fmt(v)))),
+    h('div', { class: 'cv-plot' },
+      h('div', { class: 'cv-grid' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'cv-bars' }, cols.map((c, i) => {
+        const t = tot(c);
+        return h('div', { class: 'cv-col', tabindex: '0', 'aria-label': c.full + ': ' + (c.tip || []).join(', '),
+          dataset: { tip: [c.full].concat(c.tip || series.map(([k, l]) => l + ': ' + fmt(c.v[k] || 0))).join('\n') } },
+          h('div', { class: 'cv-stack', style: { height: (t ? Math.max(3, t / top * 100) : 0) + '%' } },
+            series.map(([k, , cls]) => c.v[k] ? h('i', { class: cls, style: { flexGrow: c.v[k] } }) : null)),
+          h('span', { class: 'cv-x' + (every2 && (cols.length - 1 - i) % 2 ? ' sr' : '') }, c.label));
+      }))));
+}
+// donut: share of a whole, with the total in the middle; the legend beside
+// it carries every count so the ring is never the only way to read it
+function donut(parts, total, label) {
+  const sum = parts.reduce((a, p) => a + p[2], 0);
+  let at = 0;
+  const stops = [], spans = [];
+  const gap = parts.filter((p) => p[2]).length > 1 ? 0.6 : 0; // degrees of surface between slices
+  for (const [cls, name, n] of parts) {
+    if (!n) continue;
+    const a = n / sum * 360;
+    stops.push('var(--panel) ' + at + 'deg ' + (at + gap) + 'deg', 'var(--cv-' + cls + ') ' + (at + gap) + 'deg ' + (at + a) + 'deg');
+    spans.push([at, at + a, name, n]);
+    at += a;
+  }
+  const ring = h('div', { class: 'cv-donut', role: 'img', 'aria-label': parts.map((p) => p[1] + ' ' + p[2]).join(', '),
+    style: { background: sum ? 'conic-gradient(' + stops.join(', ') + ')' : 'var(--line-soft)' } },
+    h('div', { class: 'cv-hole' }, h('b', {}, total), h('span', {}, label)));
+  // the slice under the pointer becomes the tip
+  ring.addEventListener('pointermove', (e) => {
+    const r = ring.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    const d = Math.hypot(x, y);
+    const deg = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+    const s = d > r.width * 0.32 && d < r.width / 2 ? spans.find(([a, b]) => deg >= a && deg < b) : null;
+    if (s) ring.dataset.tip = s[2] + '\n' + s[3] + ' of ' + sum + ' (' + Math.round(s[3] / sum * 100) + '%)'; else delete ring.dataset.tip;
+  });
+  return h('div', { class: 'cv-pie' }, ring,
+    h('div', { class: 'cv-plist' }, parts.map(([cls, name, n, href]) => h(href ? 'a' : 'div', { class: 'cv-prow' + (n ? '' : ' zero'), href: href || null },
+      h('i', { class: 'cv-sw ' + cls }), h('span', { class: 'ellip' }, name), h('b', {}, n),
+      h('span', { class: 'cv-pct' }, sum ? Math.round(n / sum * 100) + '%' : '')))));
+}
+// hbars: one row per item, stacked by series, scaled to the largest row
+function hbars(rows, series, opts) {
+  opts = opts || {};
+  const tot = (r) => series.reduce((a, [k]) => a + (r.v[k] || 0), 0);
+  const top = Math.max(1, ...rows.map(tot));
+  return h('div', { class: 'cv-hbars' }, rows.map((r) => {
+    const t = tot(r);
+    return h('div', { class: 'cv-hrow', tabindex: '0', dataset: { tip: [r.label].concat(r.tip || series.map(([k, l]) => l + ': ' + (r.v[k] || 0))).join('\n') } },
+      h(r.href ? 'a' : 'span', { class: 'cv-hl ellip', href: r.href || null }, r.lead || null, r.label),
+      h('span', { class: 'cv-track' }, h('span', { class: 'cv-fill', style: { width: (t / top * 100) + '%' } },
+        series.map(([k, , cls]) => r.v[k] ? h('i', { class: cls, style: { flexGrow: r.v[k] } }) : null))),
+      h('span', { class: 'cv-hv m' }, opts.fmt ? opts.fmt(t, r) : t));
+  }));
+}
+// meter: one thin bar split by parts, for a small headline card
+function meter(parts) {
+  const sum = parts.reduce((a, p) => a + p[2], 0);
+  return h('div', { class: 'cv-meter' }, sum ? parts.map(([cls, name, n]) => n ? h('i', { class: cls, style: { flexGrow: n }, dataset: { tip: name + '\n' + n + ' of ' + sum } }) : null) : h('i', { class: 'none', style: { flexGrow: 1 } }));
+}
+const dayKeyOf = (t) => { const d = new Date(t); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+function lastDays(n) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i);
+    out.push({ key: dayKeyOf(d), label: i === 0 ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }).replace(/\s+/, ' '),
+      full: d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), v: {} });
+  }
+  return out;
+}
+const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const pctile = (a, p) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+// project state, one word each, in the order the health chart lists them
+function projState(p) {
+  if (p.disabled) return 'off';
+  if (p.running) return 'run';
+  if (p.down && p.down.length) return 'down';
+  if (!p.last) return 'never';
+  return p.last.status === 'failed' ? 'bad' : p.last.status === 'success' ? 'ok' : 'never';
+}
+function syncStateOf(x) {
+  if (x.disabled) return 'off';
+  if (x.running) return 'run';
+  if (!x.last) return 'never';
+  return x.last.status === 'success' ? 'ok' : x.last.status === 'failed' ? 'bad' : 'never';
+}
+
 async function pageDashboard() {
   const main = shell('dashboard');
-  const folder = { v: null };
-  let filter = '';
-  const statsSlot = h('div', { class: 'grid g4' }, skeleton('kpis')), tableSlot = h('div', {}, skeleton('cards')), dashDrafts = h('div');
-  const filterInp = h('input', { class: 'inp sm flt', placeholder: 'Filter projects…', style: { width: '220px' }, oninput: () => { filter = filterInp.value; drawTable(); } });
-  const gsSlot = h('div'), apSlot = h('div', { class: 'ap-slot' });
-  main.append(pageHeader([{ label: 'overview' }], 'Deploy Dashboard', {
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn', href: '#/sync/new', title: 'Keep a branch in step with another repository, or zip it to storage' }, icon('refresh'), 'New sync'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
-  gsSlot, apSlot, statsSlot,
-  h('section', {}, h('div', { class: 'section-h' }, h('h2', {}, icon('folder'), 'Projects & stacks'),
-    h('div', { class: 'flex', style: { gap: '12px' } }, filterInp, sortSelect(() => drawTable()), h('a', { href: '#/projects' }, 'All projects →'))), dashDrafts, tableSlot));
-  draftsStrip().then((n) => { if (n && dashDrafts.isConnected) { n.classList.add('compact'); dashDrafts.append(n); } });
-  const drawTable = () => { clear(tableSlot).append(projectCards(summary.projects, { filter, folder, redraw: drawTable })); };
+  const syncsOn = !(boot.user && boot.user.limited);
+  const gsSlot = h('div'), alertSlot = h('div', { class: 'cv-alerts' }), kpiSlot = h('div', { class: 'grid g5 cv-kpis' }, skeleton('kpis'));
+  const rowA = h('div', { class: 'cv-row cv-a' }), rowB = h('div', { class: 'cv-row cv-b3' }), rowC = h('div', { class: 'cv-row cv-c' });
+  main.append(pageHeader([{ label: 'overview' }], 'Dashboard', { sub: 'How your deploys, projects, syncs and servers are doing. Every chart updates live; point at a bar for its numbers.' }),
+    gsSlot, alertSlot, kpiSlot, rowA, rowB, rowC);
+  chartTips(main);
+  let builds = [], syncs = [], buildsFull = false, sig = '';
+  const runs = {}, runSig = {};
+  const loadBuilds = async () => {
+    try { const b = await api('GET', '/api/builds?limit=500'); builds = (b || []).filter((x) => x.action !== 'poll'); buildsFull = (b || []).length >= 500; } catch (e) { /* keep the last */ }
+  };
+  const loadSyncs = async () => {
+    if (!syncsOn) return;
+    try {
+      syncs = (await api('GET', '/api/syncs')) || [];
+      // a sync's runs are read again only when its latest run changed
+      await Promise.all(syncs.slice(0, 40).map(async (x) => {
+        const k = JSON.stringify(x.last || null) + (x.running ? 'r' : '');
+        if (runSig[x.id] === k && runs[x.id]) return;
+        try { runs[x.id] = (await api('GET', '/api/syncs/' + x.id)).runs || []; runSig[x.id] = k; } catch (e) { /* removed meanwhile */ }
+      }));
+    } catch (e) { /* keep the last */ }
+  };
+
   const draw = () => {
     const d = summary, st = d.stats;
+    // redraw only when something changed, so a tip under the pointer stays put
+    const ns = JSON.stringify([st, d.week, d.projects.map((p) => [p.id, projState(p), p.serverId, p.running && p.running.status]), d.servers.map((s) => [s.id, s.online]),
+      (d.approvals || []).length, (d.outages || []).map((o) => o.since + o.until), builds.length && builds[0].id + builds[0].status, builds.length,
+      syncs.map((x) => [x.id, syncStateOf(x)]), Object.values(runSig)]);
+    if (ns === sig) return;
+    sig = ns;
+
+    // ---- things that need someone, as plain sentences with a link ----
+    const appr = (d.approvals || []).length, downNow = (d.outages || []).filter((o) => isZero(o.until)).length;
+    const failing = d.projects.filter((p) => projState(p) === 'bad').length, syncBad = syncs.filter((x) => syncStateOf(x) === 'bad').length;
+    const offline = d.servers.filter((x) => !x.online);
+    const alerts = [
+      appr ? ['shield', 'warn', (appr === 1 ? '1 deploy is' : appr + ' deploys are') + ' waiting for approval', '#/logs', 'Review'] : null,
+      downNow ? ['alerts', 'bad', (downNow === 1 ? '1 server or service is' : downNow + ' servers or services are') + ' down right now', '#/logs/events', 'See what is down'] : null,
+      offline.length ? ['server', 'bad', (offline.length === 1 ? offline[0].name + ' is' : offline.length + ' servers are') + ' offline', '#/servers', 'Servers'] : null,
+      failing ? ['failed', 'bad', (failing === 1 ? '1 project' : failing + ' projects') + ' failed on the last deploy', '#/logs/builds?status=failed', 'Failed builds'] : null,
+      syncBad ? ['refresh', 'bad', (syncBad === 1 ? '1 sync' : syncBad + ' syncs') + ' failed on the last run', '#/sync', 'Open Sync'] : null,
+    ].filter(Boolean);
+    clear(alertSlot).append(alerts.map(([ic, tone, text, href, go]) => h('a', { class: 'cv-alert ' + tone, href }, h('span', { class: 'cv-al-ic' }, icon(ic)), h('span', { class: 'cv-al-t' }, text), h('span', { class: 'cv-al-go' }, go, icon('right')))));
+    alertSlot.classList.toggle('hidden', !alerts.length);
+
+    // ---- headline numbers ----
     const fin = d.week.reduce((a, x) => a + x.success + x.failed, 0), okc = d.week.reduce((a, x) => a + x.success, 0);
     const rate = fin ? (okc / fin * 100) : null;
     const maxDay = Math.max(1, ...d.week.map((x) => x.success + x.failed));
-    const folders = new Set(d.projects.map((p) => p.folder).filter(Boolean)).size;
-    const offline = d.servers.filter((x) => !x.online).map((x) => x.name);
     const active = d.projects.filter((p) => !p.disabled).length;
-    clear(apSlot);
-    if ((d.approvals || []).length) apSlot.append(approvalsCard(d, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } }));
-    clear(statsSlot).append(
-      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, dh: active ? 'happy' : 'calm', chip: folders ? folders + ' folder' + (folders > 1 ? 's' : '') : null,
-        sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
-        foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + st.servers + ' server' + (st.servers > 1 ? 's' : '') : 'Create your first project' }),
+    const syncOk = syncs.filter((x) => syncStateOf(x) === 'ok').length;
+    clear(kpiSlot).append(
+      kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: active, sub: active !== d.projects.length ? 'of ' + d.projects.length : '',
+        foot: d.projects.length ? 'On ' + new Set(d.projects.map((p) => p.serverId)).size + ' of ' + countOf(st.servers, 'server') : 'No projects yet' }),
       kpi({ tone: st.online < st.servers ? 'warn' : 'ok', ic: 'server', label: 'Servers online', value: st.online + ' / ' + st.servers,
-        dh: !st.servers ? 'calm' : st.online < st.servers ? 'worried' : 'happy',
-        foot: offline.length ? offline.slice(0, 2).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
+        foot: offline.length ? offline.slice(0, 2).map((x) => x.name).join(', ') + (offline.length > 2 ? ' +' + (offline.length - 2) : '') + ' offline' : 'All agents connected' }),
       kpi({ tone: st.running ? 'info' : null, ic: 'rocket', label: 'Deployments today', value: st.today,
-        dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
         chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }),
-      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days',
-        dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[rateTone(rate, 90, 70)] || 'sleepy', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
+      kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Pass rate · 7 days', value: rate === null ? '–' : rate.toFixed(rate >= 99.95 || rate === 0 ? 0 : 1) + '%',
         body: h('div', { class: 'spark' }, d.week.map((x, i) => {
           const n = x.success + x.failed;
           const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
-            title: dd.toLocaleDateString(undefined, { weekday: 'short' }) + ': ' + x.success + ' passed, ' + x.failed + ' failed' });
-        })) }));
-    drawTable();
+            dataset: { tip: dd.toLocaleDateString(undefined, { weekday: 'long' }) + '\n' + x.success + ' passed\n' + x.failed + ' failed' } });
+        })) }),
+      syncsOn ? kpi({ tone: syncBad ? 'bad' : null, ic: 'refresh', label: 'Syncs in step', value: syncs.length ? syncOk + ' / ' + syncs.length : '–',
+        body: syncs.length ? meter([['ok', 'In step', syncOk], ['run', 'Running', syncs.filter((x) => x.running).length], ['bad', 'Last run failed', syncBad],
+          ['idle', 'No result yet', syncs.filter((x) => syncStateOf(x) === 'never').length], ['off', 'Turned off', syncs.filter((x) => x.disabled).length]]) : null,
+        foot: syncs.length ? (syncBad ? syncBad + ' failed on the last run' : 'Nothing failing') : 'No syncs yet' })
+        : kpi({ ic: 'alerts', label: 'Down right now', value: downNow, foot: downNow ? 'Servers or services' : 'Everything is up' }));
+
+    // ---- deploys per day, 14 days ----
+    const days = lastDays(14), byDay = new Map(days.map((x) => [x.key, x]));
+    const since = days[0].key;
+    const recent = builds.filter((b) => dayKeyOf(b.queued) >= since);
+    for (const b of recent) {
+      const c = byDay.get(dayKeyOf(b.queued)); if (!c) continue;
+      const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : isLive(b) ? 'run' : 'other';
+      c.v[k] = (c.v[k] || 0) + 1;
+    }
+    for (const c of days) c.tip = [(c.v.ok || 0) + ' passed', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running or waiting'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
+    const dSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running or waiting', 'run'], ['other', 'Cancelled', 'off']];
+    const totals = dSeries.map(([k, l, cls]) => [cls, l, days.reduce((a, c) => a + (c.v[k] || 0), 0)]).filter((x, i) => i < 2 || x[2]);
+    const cut = buildsFull && builds.length && dayKeyOf(builds[builds.length - 1].queued) > since;
+    const deploysCard = chartCard({ ic: 'rocket', title: 'Builds per day', sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
+      head: h('div', { class: 'cv-big' }, h('b', {}, recent.length), h('span', {}, 'in 14 days')),
+      body: recent.length ? [cvLegend(totals), colChart(days, dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
+      foot: h('a', { href: '#/logs/builds' }, 'Build logs →') });
+
+    // ---- project health ----
+    const counts = { ok: 0, run: 0, bad: 0, down: 0, never: 0, off: 0 };
+    for (const p of d.projects) counts[projState(p)]++;
+    const healthCard = chartCard({ ic: 'folder', title: 'Project health', sub: 'Where each project stands after its last deploy.',
+      body: d.projects.length ? donut([['ok', 'Passing', counts.ok, '#/projects'], ['run', 'Deploying now', counts.run, '#/logs'], ['bad', 'Last deploy failed', counts.bad, '#/logs/builds?status=failed'],
+        ['warn', 'Services down', counts.down, '#/logs/events'], ['idle', 'Never deployed', counts.never, '#/projects'], ['off', 'Turned off', counts.off, '#/projects']], d.projects.length, d.projects.length === 1 ? 'project' : 'projects')
+        : cvEmpty('folder', 'No projects yet', can('admin') ? 'Create one in Projects & Sync.' : 'Ask an admin to add one.'),
+      foot: h('a', { href: '#/projects' }, 'Projects & Sync →') });
+    clear(rowA).append(deploysCard, healthCard);
+
+    // ---- sync health, trigger mix, busiest projects ----
+    const B = [];
+    if (syncsOn) {
+      const ss = { ok: 0, run: 0, bad: 0, never: 0, off: 0 };
+      for (const x of syncs) ss[syncStateOf(x)]++;
+      const sDays = lastDays(14), sBy = new Map(sDays.map((x) => [x.key, x]));
+      let sRuns = 0;
+      for (const x of syncs) for (const r of runs[x.id] || []) {
+        const c = sBy.get(dayKeyOf(r.queued)); if (!c) continue;
+        const k = r.status === 'success' ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'running' || r.status === 'queued' ? 'run' : 'other';
+        c.v[k] = (c.v[k] || 0) + 1; sRuns++;
+      }
+      for (const c of sDays) c.tip = [(c.v.ok || 0) + ' succeeded', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
+      const kinds = syncs.filter((x) => x.kind === 'git').length;
+      B.push(chartCard({ ic: 'refresh', title: 'Sync', sub: syncs.length ? countOf(kinds, 'repo to repo sync') + ', ' + (syncs.length - kinds) + ' to storage.' : 'Repo to repo and repo to storage.',
+        head: syncs.length ? h('div', { class: 'cv-big' }, h('b', {}, sRuns), h('span', {}, 'runs in 14 days')) : null,
+        body: syncs.length ? [donut([['ok', 'In step', ss.ok, '#/sync'], ['run', 'Running', ss.run, '#/logs/syncs'], ['bad', 'Last run failed', ss.bad, '#/logs/syncs'],
+          ['idle', 'No result yet', ss.never, '#/sync'], ['off', 'Turned off', ss.off, '#/sync']], syncs.length, syncs.length === 1 ? 'sync' : 'syncs'),
+          sRuns ? h('div', { class: 'cv-mini' }, colChart(sDays, [['ok', 'Succeeded', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running', 'run'], ['other', 'Cancelled', 'off']])) : null]
+          : cvEmpty('refresh', 'No syncs yet', can('admin') ? 'Add one under Projects & Sync.' : 'Ask an admin to set one up.'),
+        foot: h('a', { href: '#/sync' }, 'Sync →') }));
+    }
+    const trig = new Map();
+    for (const b of recent) { const k = TRIGGER[b.trigger] || b.trigger || 'other'; trig.set(k, (trig.get(k) || 0) + 1); }
+    const trows = [...trig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => ({ label: k.charAt(0).toUpperCase() + k.slice(1), v: { n },
+      tip: [n + ' build' + (n === 1 ? '' : 's') + ' · ' + Math.round(n / recent.length * 100) + '%'] }));
+    B.push(chartCard({ ic: 'webhook', title: 'What starts builds', sub: 'Last 14 days, by trigger.',
+      body: trows.length ? hbars(trows, [['n', 'Builds', 'info']]) : cvEmpty('webhook', 'Nothing yet', 'Manual deploys, webhooks, schedules and chains are counted here.') }));
+    const per = new Map();
+    for (const b of recent) {
+      if (!per.has(b.projectId)) per.set(b.projectId, { id: b.projectId, name: b.project || '?', v: {} });
+      const k = b.status === 'success' ? 'ok' : b.status === 'failed' ? 'bad' : 'other';
+      const x = per.get(b.projectId); x.v[k] = (x.v[k] || 0) + 1;
+    }
+    const busy = [...per.values()].sort((a, b) => (b.v.ok || 0) + (b.v.bad || 0) + (b.v.other || 0) - ((a.v.ok || 0) + (a.v.bad || 0) + (a.v.other || 0))).slice(0, 6);
+    const pSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['other', 'Other', 'off']];
+    B.push(chartCard({ ic: 'layers', title: 'Busiest projects', sub: 'Builds in the last 14 days.',
+      body: busy.length ? [cvLegend(pSeries.map(([, l, c]) => [c, l])), hbars(busy.map((x) => ({ label: x.name, href: '#/projects/' + x.id, v: x.v,
+        lead: logoOf(x.id) ? projIcon(logoOf(x.id), 'xs') : null })), pSeries)] : cvEmpty('layers', 'Nothing yet', 'Projects appear here once they build.') }));
+    rowB.classList.toggle('cv-b2', B.length === 2);
+    clear(rowB).append(B);
+
+    // ---- deploy time and servers ----
+    const tDays = lastDays(14), tBy = new Map(tDays.map((x) => [x.key, { c: x, ms: [] }]));
+    const allMs = [];
+    for (const b of recent) {
+      if (b.status !== 'success' || b.action !== 'deploy') continue;
+      const ms = buildDur(b); if (ms === null) continue;
+      const t = tBy.get(dayKeyOf(b.queued)); if (t) { t.ms.push(ms); allMs.push(ms); }
+    }
+    for (const { c, ms } of tBy.values()) { c.v.t = median(ms) || 0; c.tip = ms.length ? ['Median ' + dur(c.v.t), countOf(ms.length, 'good deploy'), 'Longest ' + dur(Math.max(...ms))] : ['No good deploys']; }
+    const med = median(allMs), p90 = pctile(allMs, 0.9);
+    const timeCard = chartCard({ ic: 'clock', title: 'Deploy time', sub: 'Median length of a good deploy, per day.',
+      head: med !== null ? h('div', { class: 'cv-big' }, h('b', {}, dur(med)), h('span', {}, 'median · 90% under ' + dur(p90))) : null,
+      body: allMs.length ? colChart(tDays, [['t', 'Median', 'info']], (v) => v ? dur(v) : '0') : cvEmpty('clock', 'No good deploys yet', 'Timings appear after the first deploy that passes.') });
+    const srows = d.servers.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => {
+      const ps = d.projects.filter((p) => p.serverId === s.id);
+      const v = { run: ps.filter((p) => p.running).length, ok: 0, bad: 0, idle: 0 };
+      for (const p of ps) if (!p.running) { const k = projState(p); if (k === 'ok') v.ok++; else if (k === 'bad' || k === 'down') v.bad++; else v.idle++; }
+      return { label: s.name, href: '#/servers', v, lead: h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }),
+        tip: [s.online ? 'Online' : 'Offline', countOf(ps.length, 'project'), v.run + ' deploying · ' + v.ok + ' passing · ' + v.bad + ' failing or down'] };
+    });
+    const svSeries = [['ok', 'Passing', 'ok'], ['run', 'Deploying', 'run'], ['bad', 'Failing or down', 'bad'], ['idle', 'Other', 'idle']];
+    const serverCard = chartCard({ ic: 'server', title: 'Projects per server', sub: 'Each bar is a server; the dot says if its agent is online.',
+      body: srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(srows, svSeries, { fmt: (t, r) => t + (r.tip[0] === 'Offline' ? ' · offline' : '') })]
+        : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
+      foot: h('a', { href: '#/servers' }, 'Servers →') });
+    clear(rowC).append(timeCard, serverCard);
   };
+
   await refreshSummary();
   if (!summary) { main.append(emptyState('alert', 'Could not load the dashboard', 'Check that the hub is running.')); return; }
   const drawGs = async () => {
@@ -2381,8 +2649,10 @@ async function pageDashboard() {
   await drawGs();
   if (location.hash.startsWith('#/welcome')) return;
   refreshNav();
+  await Promise.all([loadBuilds(), loadSyncs()]);
   draw();
-  every(4000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
+  every(5000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
+  every(15000, async () => { await Promise.all([loadBuilds(), loadSyncs()]); if (summary) draw(); });
 }
 // live data changed: update the header and side panel in place
 function refreshNav() {
@@ -2407,13 +2677,13 @@ function queueCard(d) {
       h('div', { class: 'ri-s' }, b.status === 'awaiting' ? 'Waiting for approval · ' + ago(b.queued) : b.status === 'queued' ? waitTxt(b) + ' · ' + ago(b.queued) : 'On ' + b.server + ' · ' + dur(buildDur(b) || 0) + ' · ' + (TRIGGER[b.trigger] || b.trigger))),
     canP(b.projectId, 'operator') ? h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('POST', '/api/builds/' + b.id + '/cancel'); toast('Cancel requested'); } catch (e) { fail(e); } } }, 'Cancel') : null));
   return dashCard('Build queue', 'terminal', q.length ? q.length + ' active' : 'idle', q.length ? 'run' : 'mute', rows,
-    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/builds' }, 'Builds & logs →'));
+    ['check', 'Nothing running', 'Deploys from you, webhooks and schedules show up here live.'], h('a', { href: '#/logs/builds' }, 'Build logs →'));
 }
 function recentCard(d, limit) {
   const recent = d.recent.slice(0, limit || 6);
   const bad = recent.filter((b) => b.status === 'failed').length;
   return dashCard('Recent deployments', 'history', recent.length ? (bad ? bad + ' failed' : 'all passed') : null, bad ? 'bad' : 'ok',
-    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], h('a', { href: '#/builds' }, 'All builds →'));
+    recent.map(recentRow), ['rocket', 'No builds yet', 'Your first deploy will appear here.'], h('a', { href: '#/logs/builds' }, 'All builds →'));
 }
 
 // skippedCard lists pushes that trigger rules (tags, changed paths) turned away.
@@ -2448,26 +2718,6 @@ function outagesCard(d) {
     ['check', 'Nothing went offline', 'Servers that stop reporting and services that stop show up here, with the alerts sent.'], h('a', { href: '#/servers' }, 'Servers →'));
 }
 
-// Activity: what is running right now and what just shipped, live.
-async function pageActivity() {
-  const main = shell('activity');
-  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
-  main.append(pageHeader([{ label: 'activity' }], 'Activity', { sub: 'What is running now and what just shipped. Updates live.',
-    actions: [h('a', { class: 'btn', href: '#/builds' }, icon('terminal'), 'All builds & logs')] }), slot);
-  const draw = () => {
-    if (!summary) return;
-    clear(slot).append(queueCard(summary), recentCard(summary, 12));
-    if ((summary.skipped || []).length) slot.append(skippedCard(summary));
-    // offline servers and services come first while something is down
-    const outs = summary.outages || [];
-    if (outs.some((o) => isZero(o.until))) slot.prepend(outagesCard(summary));
-    else if (outs.length) slot.append(outagesCard(summary));
-    if ((summary.approvals || []).length) slot.prepend(approvalsCard(summary, async () => { await refreshSummary(); refreshNav(); draw(); }));
-  };
-  await refreshSummary(); refreshNav(); draw();
-  every(3000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
-}
-
 // Drafts: new projects started but not created yet, shown only to the
 // person who started them. They never deploy and are not counted anywhere.
 async function draftsStrip() {
@@ -2496,6 +2746,29 @@ async function draftsStrip() {
   return box;
 }
 
+// Projects & Sync: one page with two parts, Projects (the compose stacks)
+// and Sync (branches kept in step or zipped to storage). #/projects and
+// #/sync open the part they name; both share the header and the tab strip.
+function psHead(on) {
+  const admin = can('admin');
+  const newSync = h('a', { class: 'btn' + (on === 'sync' ? ' primary' : ''), href: '#/sync/new', title: 'Keep a branch in step with another repository, or zip it to storage' }, icon(on === 'sync' ? 'plus' : 'refresh'), 'New sync');
+  const newProj = h('a', { class: 'btn' + (on === 'projects' ? ' primary' : ''), href: '#/projects/new' }, icon(on === 'projects' ? 'plus' : 'folder'), 'New compose project');
+  return pageHeader([{ label: 'projects & sync' }, { label: on === 'sync' ? 'sync' : 'projects' }], 'Projects & Sync', {
+    sub: on === 'sync' ? 'Keep a branch the same as a branch of another repository, or send it as a zip to S3 or Google Drive.'
+      : 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
+    actions: admin ? (on === 'sync' ? [newProj, newSync] : [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), newSync, newProj]) : null });
+}
+function psTabs(on) {
+  const pn = h('span', { class: 'count' }, summary ? summary.stats.projects : '…'), sn = h('span', { class: 'count' }, '…');
+  const syncsOn = !(boot.user && boot.user.limited);
+  const el = h('div', { class: 'tabs ps-tabs' },
+    h('a', { href: '#/projects', class: on === 'projects' ? 'on' : '' }, icon('folder'), 'Projects', pn),
+    syncsOn ? h('a', { href: '#/sync', class: on === 'sync' ? 'on' : '' }, icon('refresh'), 'Sync', sn) : null);
+  el.setCounts = (p, n) => { if (p !== null && p !== undefined) pn.textContent = p; if (n !== null && n !== undefined) sn.textContent = n; };
+  if (syncsOn && on !== 'sync') api('GET', '/api/syncs').then((l) => el.setCounts(null, (l || []).length)).catch(() => el.setCounts(null, '–'));
+  return el;
+}
+
 async function pageProjects() {
   const main = shell('projects');
   let filter = '';
@@ -2503,18 +2776,22 @@ async function pageProjects() {
   const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
   const filterInp = h('input', { class: 'inp flt', style: { width: '340px', height: '34px' }, placeholder: 'Filter by name, folder, server, repo…', oninput: () => { filter = filterInp.value; draw(); } });
   const layoutSlot = h('span', { class: 'vw-seg' });
-  main.append(pageHeader([{ label: 'projects' }], 'Projects', { sub: 'Each project is one Docker Compose stack on one server, grouped into sections by how often it ships.',
-    actions: can('admin') ? [h('a', { class: 'btn', href: '#/projects/new?template=1', title: 'Create a project from a filled-in template or from .dockup/dockup.yml' }, icon('file'), 'From a file'), h('a', { class: 'btn primary', href: '#/projects/new' }, icon('plus'), 'New compose project')] : null }),
+  const tabs = psTabs('projects');
+  main.append(psHead('projects'), tabs,
   h('div', { class: 'filters' }, filterInp, sortSelect(() => draw(), { height: '34px', fontSize: '13px' }), h('span', { class: 'grow' }), layoutSlot,
     h('button', { type: 'button', class: 'btn sm', onclick: () => customizeView(drawLayout) }, icon('sliders'), 'Customize')), draftsSlot, slot);
   draftsStrip().then((n) => { if (n && draftsSlot.isConnected) draftsSlot.append(n); });
-  const draw = () => { if (summary && !secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() })); };
+  const draw = () => {
+    if (!summary) return;
+    tabs.setCounts(summary.stats.projects);
+    if (!secBusy) clear(slot).append(projectSections(summary.projects, summary.sections, { filter, folder, redraw: draw, view: projView() }));
+  };
   // the Rows / Board switch beside Customize, redrawn when the dialog changes it
   function drawLayout() { clear(layoutSlot).append(viewSeg('layout', LAYOUTS)); }
   drawLayout();
   secBusy = false; secRedraw = draw;
   onCleanup(() => { secRedraw = null; secBusy = false; });
-  await refreshSummary(); draw();
+  await refreshSummary(); refreshNav(); draw();
   every(5000, async () => { await refreshSummary(); draw(); });
 }
 
@@ -2885,8 +3162,7 @@ const BUILD_GROUPS = [['day', 'Day', 'clock'], ['project', 'Project', 'folder'],
 const STATUS_ORDER = ['running', 'awaiting', 'queued', 'failed', 'success', 'cancelled'];
 let buildsGroup = (() => { try { return localStorage.getItem('dockup-builds-group') || 'day'; } catch (e) { return 'day'; } })();
 const buildsClosed = new Set(), buildsOpenAll = new Set();
-async function pageBuilds() {
-  const main = shell('builds');
+async function logsBuilds(main) {
   let status = new URLSearchParams(location.hash.split('?')[1] || '').get('status') || '', project = '', q = '';
   const slot = h('div', { class: 'bg-wrap' }, skeleton('rows'));
   const pSel = h('select', { class: 'inp', onchange: () => { project = pSel.value; load(); } }, h('option', { value: '' }, 'All projects'));
@@ -2896,10 +3172,9 @@ async function pageBuilds() {
   const setStatus = (v) => {
     status = v; draw();
     // keep the address (and the sidebar's Running / Failed item) in step
-    history.replaceState(null, '', '#/builds' + (status ? '?status=' + status : '')); lastHash = location.hash; refreshNav();
+    history.replaceState(null, '', '#/logs/builds' + (status ? '?status=' + status : '')); lastHash = location.hash; refreshNav();
   };
-  main.append(pageHeader([{ label: 'builds' }], 'Builds & Logs', { sub: 'Every deployment, restart and rollback with its console output.' }),
-    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search, pSel), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
+  main.append(h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search, pSel), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
     chips, slot);
   await refreshSummary(); refreshNav();
   (summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => pSel.append(h('option', { value: p.id }, p.name)));
@@ -2980,6 +3255,178 @@ async function pageBuilds() {
   every(4000, load);
 }
 
+// =====================================================================
+//  activity & logs
+// =====================================================================
+// One page with a section per kind of record: what is live now, every
+// build with its console, sync runs, offline and skipped events, and (for
+// admins) the audit trail. Each section has its own address under #/logs.
+const LOG_TABS = [['live', 'Live now', 'activity'], ['builds', 'Build logs', 'terminal'], ['syncs', 'Sync runs', 'refresh'], ['events', 'Offline & skipped', 'alerts'], ['audit', 'Audit trail', 'list']];
+const logTabOn = ([k]) => (k !== 'syncs' || !(boot.user && boot.user.limited)) && (k !== 'audit' || can('admin'));
+const LOG_ABOUT = {
+  live: 'What is running now, what waits for approval, what is down and what just shipped. Updates live.',
+  builds: 'Every deployment, restart and rollback with its console output.',
+  syncs: 'Every sync run, newest first, with its result and its log.',
+  events: 'Servers and services that went offline, and pushes that trigger rules did not deploy.',
+  audit: 'Who did what, when and from where. Keeps the latest 5,000 events.',
+};
+async function pageLogs(tab) {
+  let t = LOG_TABS.find((x) => x[0] === (tab || 'live'));
+  if (!t || !logTabOn(t)) t = LOG_TABS[0];
+  const main = shell('logs');
+  const acts = h('div', { class: 'flex', style: { gap: '8px' } });
+  const n = {};
+  const tabsEl = h('div', { class: 'tabs lg-tabs' }, LOG_TABS.filter(logTabOn).map(([k, l, ic]) => {
+    n[k] = h('span', { class: 'count hidden' });
+    return h('a', { href: '#/logs' + (k === 'live' ? '' : '/' + k), class: t[0] === k ? 'on' : '' }, icon(ic), l, n[k]);
+  }));
+  const body = h('div', { class: 'lg-body' });
+  main.append(pageHeader([{ label: 'activity & logs' }, { label: t[1].toLowerCase() }], 'Activity & Logs', { sub: LOG_ABOUT[t[0]], actions: [acts] }), tabsEl, body);
+  // the tabs count what needs a look: live work, running syncs, things down now
+  const counts = (syncsRunning) => {
+    if (!summary) return;
+    const st = summary.stats, down = (summary.outages || []).filter((o) => isZero(o.until)).length;
+    const set = (k, v, tone) => { if (!n[k]) return; n[k].textContent = v; n[k].className = 'count' + (v ? (tone ? ' ' + tone : '') : ' hidden'); };
+    set('live', st.running + st.queued + st.awaiting + down, st.awaiting || down ? 'warn' : 'run');
+    set('events', down, 'bad');
+    if (syncsRunning !== undefined) set('syncs', syncsRunning, 'run');
+  };
+  const ctx = { acts, counts };
+  await ({ live: logsLive, builds: logsBuilds, syncs: logsSyncs, events: logsEvents, audit: logsAudit })[t[0]](body, ctx);
+  counts();
+  every(5000, () => counts());
+}
+
+// a running or queued sync run, for Live now
+function syncQueueCard(list) {
+  const live = list.filter((x) => x.running && x.last);
+  const rows = live.map((x) => h('div', { class: 'row-item' },
+    h('span', { class: 'dot ' + (x.last.status === 'running' ? 'run pulse' : 'warn') }),
+    h('a', { class: 'ri-main', href: '#/sync/' + x.id }, h('div', { class: 'ri-t' }, h('b', {}, x.name), h('span', { class: 'm faint' }, '#' + x.last.number)),
+      h('div', { class: 'ri-s' }, (x.last.status === 'running' ? 'Running' : 'Waiting') + ' · ' + (SYNC_TRIG[x.last.trigger] || x.last.trigger) + ' · ' + ago(x.last.queued))),
+    h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, x.last) }, icon('terminal'), 'Live log')));
+  return dashCard('Sync runs', 'refresh', live.length ? live.length + ' running' : 'idle', live.length ? 'run' : 'mute', rows,
+    ['check', 'No sync running', 'Runs by hand, on push and on a schedule show up here live.'], h('a', { href: '#/logs/syncs' }, 'All sync runs →'));
+}
+
+async function logsLive(body, ctx) {
+  const syncsOn = !(boot.user && boot.user.limited);
+  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
+  body.append(slot);
+  let syncs = [];
+  const draw = () => {
+    if (!summary) return;
+    const d = summary, cards = [];
+    if ((d.approvals || []).length) cards.push(approvalsCard(d, async () => { await refreshSummary(); refreshNav(); draw(); }));
+    cards.push(queueCard(d));
+    const open = (d.outages || []).filter((o) => isZero(o.until));
+    if (open.length) cards.push(outagesCard(Object.assign({}, d, { outages: open })));
+    if (syncsOn) cards.push(syncQueueCard(syncs));
+    cards.push(recentCard(d, 8));
+    clear(slot).append(cards);
+    ctx.counts(syncs.filter((x) => x.running).length);
+  };
+  const load = async () => {
+    await Promise.all([refreshSummary(), syncsOn ? api('GET', '/api/syncs').then((l) => { syncs = l || []; }).catch(() => {}) : null]);
+    refreshNav(); draw();
+  };
+  await load();
+  every(3000, load);
+}
+
+async function logsEvents(body) {
+  const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
+  body.append(slot);
+  const draw = () => { if (summary) clear(slot).append(outagesCard(summary), skippedCard(summary)); };
+  await refreshSummary(); refreshNav(); draw();
+  every(5000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
+}
+
+// Sync runs: every run of every sync, grouped by day or by sync, newest first
+const SYNC_RUN_GROUPS = [['day', 'Day', 'clock'], ['sync', 'Sync', 'refresh'], ['none', 'None', 'list']];
+let syncRunsGroup = (() => { try { const v = localStorage.getItem('dockup-syncruns-group'); return SYNC_RUN_GROUPS.some((g) => g[0] === v) ? v : 'day'; } catch (e) { return 'day'; } })();
+const syncRunsClosed = new Set();
+async function logsSyncs(body, ctx) {
+  if (boot.user && boot.user.limited) { body.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
+  let status = '', q = '', syncs = [];
+  const runs = {}, runSig = {};
+  const slot = h('div', { class: 'bg-wrap' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
+  const search = h('input', { class: 'inp flt', style: { width: '260px' }, placeholder: 'Search sync, commit, person…', oninput: () => { q = search.value.trim().toLowerCase(); draw(); } });
+  body.append(h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)), chips, slot);
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const dayLabel = (k) => {
+    if (k === dayKey(Date.now())) return 'Today';
+    if (k === dayKey(Date.now() - 864e5)) return 'Yesterday';
+    const [y, m, d] = k.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: y === new Date().getFullYear() ? undefined : 'numeric' });
+  };
+  const table = (list) => h('table', { class: 'bl-table' },
+    h('thead', {}, h('tr', {}, h('th', {}, ''), syncRunsGroup !== 'sync' ? h('th', {}, 'Sync') : null, h('th', {}, 'Run'), h('th', {}, 'Result'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, syncRunsGroup === 'day' ? 'Time' : 'Queued'), h('th', { class: 'num' }, ''))),
+    h('tbody', {}, list.map(({ x, r }) => h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
+      h('td', { class: 'c bl-dot' }, dot(r.status)),
+      syncRunsGroup !== 'sync' ? h('td', { class: 'bl-proj' }, h('a', { class: 'cell-title', href: '#/sync/' + x.id }, x.name)) : null,
+      h('td', { class: 'bl-no' }, h('span', { class: 'm ' + stc(r.status), style: { fontWeight: 600 } }, '#' + r.number)),
+      h('td', { class: 'bl-act' }, runResult(x, r)),
+      h('td', { class: 'bl-trig' }, h('span', { class: 'm' }, SYNC_TRIG[r.trigger] || r.trigger), r.by ? h('span', { class: 'faint' }, ' · ' + r.by) : null),
+      h('td', { class: 'm bl-commit' }, short(r.commit) || h('span', { class: 'faint' }, '–')),
+      h('td', { class: 'm bl-dur' }, runDur(r) === null ? '–' : dur(runDur(r))),
+      h('td', { class: 'm mute bl-time', title: fmtDate(r.queued) }, syncRunsGroup === 'day' ? new Date(r.queued).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ago(r.queued)),
+      h('td', { class: 'num' }, h('button', { class: 'btn xs ghost', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log'))))));
+  const draw = () => {
+    const all = [];
+    for (const x of syncs) for (const r of runs[x.id] || []) all.push({ x, r });
+    all.sort((a, b) => new Date(b.r.queued) - new Date(a.r.queued));
+    const base = all.filter(({ x, r }) => !q || [x.name, '#' + r.number, r.commit, r.by, r.trigger, r.reason, r.result].some((v) => (v || '').toLowerCase().includes(q)));
+    const live = (r) => r.status === 'running' || r.status === 'queued';
+    const keep = (r) => !status || (status === 'running' ? live(r) : r.status === status);
+    clear(chips).append([['', 'All'], ['running', 'Running'], ['failed', 'Failed'], ['success', 'Worked'], ['cancelled', 'Cancelled']].map(([v, l]) =>
+      h('button', { type: 'button', class: 'pc-chip' + (status === v ? ' on' : ''), onclick: () => { status = v; draw(); } },
+        v ? h('span', { class: 'dot sm ' + ({ running: 'run', failed: 'bad', success: 'ok' }[v] || '') }) : null, l,
+        h('span', {}, base.filter(({ r }) => !v || (v === 'running' ? live(r) : r.status === v)).length))));
+    clear(groupSeg).append(SYNC_RUN_GROUPS.map(([k, l, ic]) => h('button', { type: 'button', class: syncRunsGroup === k ? 'on' : '',
+      onclick: () => { syncRunsGroup = k; try { localStorage.setItem('dockup-syncruns-group', k); } catch (e) { /* not kept */ } draw(); } }, icon(ic), l)));
+    const list = base.filter(({ r }) => keep(r));
+    if (!list.length) { clear(slot).append(h('div', { class: 'card' }, emptyState('refresh', 'No sync runs', status || q ? 'Nothing matches the filters.' : syncs.length ? 'Runs show up here once a sync runs.' : 'Add a sync under Projects & Sync to see its runs here.'))); return; }
+    if (syncRunsGroup === 'none') { clear(slot).append(h('div', { class: 'tbl-wrap' }, table(list.slice(0, 300)))); return; }
+    const groups = new Map();
+    for (const it of list) { const k = syncRunsGroup === 'day' ? dayKey(it.r.queued) : it.x.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    const keys = [...groups.keys()];
+    if (syncRunsGroup === 'day') keys.sort().reverse();
+    clear(slot).append(keys.map((k) => {
+      const g = groups.get(k), id = syncRunsGroup + ':' + k, closed = syncRunsClosed.has(id);
+      const ok = g.filter((i) => i.r.status === 'success').length, bad = g.filter((i) => i.r.status === 'failed').length, run = g.filter((i) => live(i.r)).length;
+      const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') });
+      const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
+        const now = !card.classList.contains('closed');
+        card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
+        if (now) syncRunsClosed.add(id); else syncRunsClosed.delete(id);
+      } }, icon('down', 'bg-chev'),
+        h('span', { class: 'bg-title' }, syncRunsGroup === 'sync' ? icon('refresh') : null, h('b', {}, syncRunsGroup === 'day' ? dayLabel(k) : g[0].x.name), h('span', { class: 'bg-n' }, countOf(g.length, 'run'))),
+        h('span', { class: 'bg-stats' }, run ? h('span', { class: 'badge run' }, run + ' running') : null, ok ? h('span', { class: 'badge ok' }, ok + ' worked') : null, bad ? h('span', { class: 'badge bad' }, bad + ' failed') : null,
+          ok + bad ? h('span', { class: 'bg-bar-m', title: Math.round(ok / (ok + bad) * 100) + '% worked' }, h('i', { style: { width: (ok / (ok + bad) * 100) + '%' } })) : null));
+      card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, table(g.slice(0, 50)))));
+      return card;
+    }));
+  };
+  let sig = '';
+  const load = async () => {
+    try {
+      syncs = (await api('GET', '/api/syncs')) || [];
+      // a sync's runs are read again only when its latest run changed
+      await Promise.all(syncs.map(async (x) => {
+        const k = JSON.stringify(x.last || null) + (x.running ? 'r' : '');
+        if (runSig[x.id] === k && runs[x.id]) return;
+        try { runs[x.id] = (await api('GET', '/api/syncs/' + x.id)).runs || []; runSig[x.id] = k; } catch (e) { /* removed meanwhile */ }
+      }));
+      ctx.counts(syncs.filter((x) => x.running).length);
+      const ns = JSON.stringify(syncs.map((x) => runSig[x.id]));
+      if (ns !== sig || syncs.some((x) => x.running)) { sig = ns; draw(); }
+    } catch (e) { fail(e); }
+  };
+  await load();
+  every(4000, load);
+}
+
 function parseLine(raw) {
   const tab = raw.indexOf('\t');
   if (tab === 29 || (tab > 18 && tab < 40 && /^\d{4}-\d\d-\d\dT/.test(raw))) return { ts: raw.slice(0, tab), tx: raw.slice(tab + 1) };
@@ -2996,7 +3443,7 @@ function lineClass(tx) {
 const fmtTs = (ts) => { if (!ts) return ''; const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString(undefined, { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
 
 async function pageBuild(id) {
-  const main = shell('builds');
+  const main = shell('logs');
   let b;
   try { b = await api('GET', '/api/builds/' + id); } catch (e) { main.append(emptyState('alert', 'Build not found', e.message)); return; }
   let project = null;
@@ -3126,7 +3573,7 @@ async function pageBuild(id) {
     const el = h('span', { class: 'm' }, buildDur(b) === null ? '–' : dur(buildDur(b)));
     clearInterval(elapsedTimer);
     if (b.status === 'running') { elapsedTimer = setInterval(() => { el.textContent = dur(buildDur(b)); }, 1000); onCleanup(() => clearInterval(elapsedTimer)); }
-    clear(head).append(pageHeader([{ label: 'projects', href: '#/projects' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
+    clear(head).append(pageHeader([{ label: 'build logs', href: '#/logs/builds' }, { label: b.project || 'deleted project', href: project ? '#/projects/' + b.projectId : null }, { label: 'build #' + b.number }],
       '#' + b.number + ' ' + (b.action === 'deploy' ? '' : b.action), {
         badge: [badge(b.status), prTag(b), branchTag(b), tagTag(b)],
         meta: h('div', { class: 'meta' },
@@ -5577,18 +6024,21 @@ function syncLive(body, first, load, busy, draw) {
 }
 
 async function pageSyncs() {
-  const main = shell('sync');
-  if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
-  const list = await api('GET', '/api/syncs').catch((e) => { fail(e); return []; });
+  const main = shell('projects');
+  if (boot.user && boot.user.limited) { main.append(psHead('projects'), emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
+  const tabs = psTabs('sync');
+  main.append(psHead('sync'), tabs);
+  const list = (await api('GET', '/api/syncs').catch((e) => { fail(e); return []; })) || [];
   const body = h('div', { class: 'sf-page' });
   main.append(body);
-  const refresh = syncLive(body, list, () => api('GET', '/api/syncs'), (d) => d.some((x) => x.running), (d) => drawSyncs(body, d, refresh));
-  drawSyncs(body, list, refresh);
+  const draw0 = drawSyncs;
+  const drawSyncsCounted = (m, l, r) => { tabs.setCounts(summary ? summary.stats.projects : null, l.length); draw0(m, l, r); };
+  const refresh = syncLive(body, list, () => api('GET', '/api/syncs'), (d) => d.some((x) => x.running), (d) => drawSyncsCounted(body, d, refresh));
+  drawSyncsCounted(body, list, refresh);
+  refreshSummary().then(() => { refreshNav(); tabs.setCounts(summary ? summary.stats.projects : null, null); });
 }
 function drawSyncs(main, list, refresh) {
   main.replaceChildren();
-  main.append(pageHeader([{ label: 'sync' }], 'Sync', { sub: 'Keep a branch the same as a branch of another repository, or send it as a zip to S3 or Google Drive.',
-    actions: can('admin') ? [h('button', { class: 'btn primary', type: 'button', onclick: () => syncModal({}) }, icon('plus'), 'New sync')] : null }));
   if (!list.length) {
     main.append(h('div', { class: 'cr-empty', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
       h('button', { type: 'button', class: 'cr-new big', disabled: !can('admin'), onclick: () => syncModal({ kind: 'git' }) }, h('span', { class: 'cr-ic tok' }, icon('branch')), h('b', {}, 'Repo to repo'),
@@ -5598,12 +6048,6 @@ function drawSyncs(main, list, refresh) {
     h('div', { class: 'hint', style: { marginTop: '12px' } }, can('admin') ? 'Runs happen on the hub: by hand, on every push to the source branch, or on a schedule.' : 'Ask an admin to set up a sync.'));
     return;
   }
-  const failing = list.filter((x) => x.last && x.last.status === 'failed').length, running = list.filter((x) => x.running).length;
-  main.append(h('div', { class: 'grid g4' },
-    kpi({ ic: 'refresh', label: 'Syncs', value: list.length, sub: list.filter((x) => x.kind === 'git').length + ' repo to repo · ' + list.filter((x) => x.kind === 'archive').length + ' to storage' }),
-    kpi({ tone: running ? 'ok' : null, ic: 'activity', label: 'Running', value: running, sub: running ? 'right now' : 'idle' }),
-    kpi({ tone: failing ? 'bad' : null, ic: 'alert', label: 'Last run failed', value: failing, sub: failing ? 'open them to see why' : 'none' }),
-    kpi({ ic: 'pause', label: 'Turned off', value: list.filter((x) => x.disabled).length, sub: 'run only by hand' })));
   const rows = list.slice().sort(byName).map((x) => {
     const r = x.last;
     return h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
@@ -5617,14 +6061,14 @@ function drawSyncs(main, list, refresh) {
         x.running && r ? h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('loader', 'spin'), 'Live log') : null,
         can('admin') ? h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => { try { syncModal({ cur: await api('GET', '/api/syncs/' + x.id) }); } catch (e) { fail(e); } } }, icon('edit'), 'Edit') : null)));
   });
-  main.append(h('div', { class: 'card', style: { marginTop: '18px' } }, h('div', { class: 'tbl-wrap' }, h('table', {},
+  main.append(h('div', { class: 'card' }, h('div', { class: 'tbl-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Kind'), h('th', {}, 'From → to'), h('th', {}, 'Runs'), h('th', {}, 'Last run'), h('th', { class: 'num' }, ''))),
     h('tbody', {}, rows)))));
 }
 
 async function pageSync(id) {
   if (id === 'new' || location.hash.split('?')[0].split('/')[3] === 'edit') return pageSyncEdit(id === 'new' ? null : id);
-  const main = shell('sync');
+  const main = shell('projects');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
   const x = await api('GET', '/api/syncs/' + id);
   const body = h('div', { class: 'sf-page' });
@@ -5649,7 +6093,7 @@ function drawSync(main, x, refresh) {
       try { await api('DELETE', '/api/syncs/' + x.id); toast('Sync deleted'); go('#/sync'); } catch (e) { fail(e); }
     } }, icon('trash'), 'Delete'));
   }
-  main.append(pageHeader([{ label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
+  main.append(pageHeader([{ label: 'projects & sync', href: '#/projects' }, { label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
     badge: [h('span', { class: 'tag' }, x.kind === 'git' ? 'repo → repo' : 'repo → ' + x.format), x.disabled ? h('span', { class: 'badge mute' }, 'off: runs only by hand') : null],
     sub: x.kind === 'git' ? (x.force ? 'Mirror: the target branch is made the same as the source, overwriting commits only the target has.' : 'Fast-forward only: commits only the target has stop the sync, so nothing is lost.')
       : 'Each run zips the newest commit of the branch and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'),
@@ -5736,7 +6180,7 @@ function syncModal(o) {
 // pageSyncEdit creates or edits a sync, one section at a time: a rail of
 // every section on the left, the chosen one on the right, and a save bar.
 async function pageSyncEdit(id) {
-  const main = shell('sync');
+  const main = shell('projects');
   if (!can('admin')) { main.append(emptyState('lock', 'Admins only', 'Only admins can create or change syncs.')); return; }
   const isNew = !id;
   const [cur, creds, gh] = await Promise.all([isNew ? null : api('GET', '/api/syncs/' + id), api('GET', '/api/credentials').catch(() => []), api('GET', '/api/github').catch(() => ({ installations: [] }))]);
@@ -6007,7 +6451,7 @@ async function pageSyncEdit(id) {
       go('#/sync/' + (cur ? cur.id : res.id));
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
   };
-  main.append(pageHeader([{ label: 'sync', href: '#/sync' }, cur ? { label: cur.name, href: '#/sync/' + cur.id } : null, { label: isNew ? 'new' : 'edit' }].filter(Boolean),
+  main.append(pageHeader([{ label: 'projects & sync', href: '#/projects' }, { label: 'sync', href: '#/sync' }, cur ? { label: cur.name, href: '#/sync/' + cur.id } : null, { label: isNew ? 'new' : 'edit' }].filter(Boolean),
     isNew ? 'New sync' : 'Edit ' + cur.name, { sub: isNew ? 'One step at a time, then a check before it is created. Runs on the hub; tokens and keys stay encrypted there and never appear in logs.'
       : 'Pick a section on the left. Tokens and keys stay encrypted on the hub and never appear in logs.',
     actions: [h('a', { class: 'btn ghost', href: cur ? '#/sync/' + cur.id : '#/sync' }, icon('left'), cur ? 'Back to sync' : 'All syncs')] }),
@@ -6568,15 +7012,15 @@ const opOf = (a) => (AUDIT_OPS[a.split('.')[0]] || [a.split('.')[0]])[0];
 const AUDIT_GROUPS = [['user', 'User', 'user'], ['op', 'Operation', 'activity'], ['day', 'Day', 'clock'], ['none', 'None', 'list']];
 let auditGroup = (() => { try { return localStorage.getItem('dockup-audit-group') || 'user'; } catch (e) { return 'user'; } })();
 const auditClosed = new Set(), auditOpenAll = new Set();
-async function pageAudit() {
-  const main = shell('audit'); if (adminOnly(main)) return;
+async function logsAudit(main, ctx) {
+  if (adminOnly(main)) return;
   const slot = h('div', { class: 'bg-wrap au' }, skeleton('rows')), chips = h('div', { class: 'pc-chips' }), groupSeg = h('div', { class: 'seg bg-seg' });
   const q = h('input', { class: 'inp flt', style: { width: '280px' }, placeholder: 'Search actor, action, target, IP…' });
   let t = null, list = [], op = '';
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   const exp = h('a', { class: 'btn', href: '/api/audit?format=csv' }, icon('download'), 'Export CSV');
-  main.append(pageHeader([{ label: 'admin' }, { label: 'audit' }], 'Security & Audit Log', { sub: 'Who did what, when and from where. Keeps the latest 5,000 events.', actions: [exp] }),
-    h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, q), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
+  ctx.acts.append(exp);
+  main.append(h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, q), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
     chips, slot);
   // pink: denied, failed or destructive; indigo: sign-in; green: builds
   const color = (a) => /failed|denied|delete|revoke|rotate/.test(a) ? 'bad' : /login|setup/.test(a) ? 'run' : /build/.test(a) ? 'ok' : 'mute';
@@ -7401,15 +7845,13 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', '**Overview**: headline cards and every project as a card, sorted by name, recent deploy, failing first or server (your pick is kept). **Activity**: the live build queue, deploys waiting for approval, skipped pushes and the latest deployments.'],
-      ['**Projects**', 'All projects as cards in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips; then each project by name, **New compose project** and **From a file**.'],
-      ['**Builds & Logs**', 'Every build, grouped by **day, project, server or status**, with Running, Failed and Awaiting approval filters.'],
+      ['**Dashboard**', 'Charts only: headline numbers, builds per day for 14 days, project health, sync health, what starts builds, the busiest projects, deploy time and projects per server. Lines at the top say what needs you (approvals, things down, failed deploys or syncs). Point at any bar for its numbers.'],
+      ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync with its source, target, triggers and last run. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
+      ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
-      ['**Sync**', 'Keep a branch in step with another repository, or send it as a zip to S3 or Google Drive.'],
       ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
       ['**Users & Roles**', 'Accounts, invites, each person\'s **Access** (all projects, or chosen servers and projects) and **Reset 2-step** (admins).'],
       ['**System Settings**', 'GitHub App, sign-in providers, auto sign-up, instance information and **Backup & move**.'],
-      ['**Audit Log**', 'Who changed, viewed, approved or deployed what, and when (admins).'],
     ]),
     dH('A project page'),
     dCards([
@@ -7423,7 +7865,7 @@ const GUIDE = [
     ]),
     dP('A project that deploys a Dockerfile also gets a **Compose** tab with the compose file Dockup writes for it. Admins can give each project its own logo under **Configure → General → Project icon**.'),
     dH('On your phone'),
-    dP('The panel works on phone screens. Tabs at the bottom open Home, Projects, Builds and Activity (it reads **Approve** with a count when deploys wait), and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
+    dP('The panel works on phone screens. Tabs at the bottom open Home, Projects, Logs (it reads **Approve** with a count when deploys wait) and Servers, and **Menu** opens the full side menu. Add it to your home screen to open it like an app.'),
     dH('Reading the stage view'),
     ANIM.stages(),
   ] },
@@ -7513,7 +7955,7 @@ const GUIDE = [
     dSteps([
       ['Run the pre-deploy check', 'In the project form, click **Check configuration**. It tests the server, repository access and branch, the compose file, env file and required files, and offers one-click fixes. Nothing is deployed.'],
       ['Create the project', 'Fix anything marked as a problem, then **Create project**.'],
-      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; **Dashboard → Activity** shows it live too.'],
+      ['Deploy', 'Press **Deploy** on the project page and watch the console. Each stage turns green as it finishes; **Activity & Logs → Live now** shows it live too.'],
       ['Confirm', 'Open the app. The project page shows the commit that is live, its duration and the health result.'],
     ]),
     ANIM.pipeline(),
@@ -7540,8 +7982,8 @@ const GUIDE = [
     dH('Pull request previews'),
     dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
     dH('Copy code to another place'),
-    dP('The **Sync** page keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
-    dP('**New sync** (on the Sync page, or beside **New compose project** on the Dashboard) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Source, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
+    dP('**Projects & Sync → Sync** keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
+    dP('**New sync** (in the header of Projects & Sync, beside **New compose project**) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Source, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
     dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
     dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },
@@ -7561,10 +8003,10 @@ const GUIDE = [
     dList([
       '**Notifications**: save a Telegram, Discord, Slack or email credential under Credentials, then in Retention & Alerts pick the service, choose the saved credentials and the events, and press Send test. Any other JSON endpoint goes under Generic webhooks.',
       '**Offline alerts**: tick **Server or service down** and **Back online** on an alert channel to hear when the project\'s server goes offline or a service of its stack stops. See below.',
-      '**Activity** (under Dashboard): what is running right now, with Cancel, the latest deployments, and servers and services that went offline.',
-      '**Builds & Logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures.',
+      '**Activity & Logs → Live now**: what is running right now, with Cancel, deploys waiting for approval, what is down, running syncs and the latest deployments.',
+      '**Activity & Logs → Build logs**: group by day to see what happened when, by project to compare stacks, or by status to clean up failures. **Sync runs** lists every run of every sync with its log, and **Offline & skipped** lists outages and pushes the trigger rules skipped.',
       '**History**: keep 50 builds per project by default (Retention & Alerts → Builds to keep); older logs are removed. Builds and the audit log live in a small SQLite file, `history.db`, so memory stays flat as history grows.',
-      '**Audit log**: every settings change, secret view and deploy is recorded (admins).',
+      '**Activity & Logs → Audit trail**: every settings change, secret view and deploy is recorded (admins).',
     ]),
     dH('Server and service offline alerts'),
     dP('Dockup tells you once when a server or a service goes down, and once when it is back. It only uses what it already sees: whether the agent reports to the hub, and the state of the stack\'s containers. It is not a monitoring system; keep your own for metrics and URL checks.'),
@@ -7576,7 +8018,7 @@ const GUIDE = [
       'Alert channels that tick **Server or service down** get the down message, those that tick **Back online** get the recovery, with how long it lasted. New channels tick both.',
       'A server alert also goes to the channels of every project on it. Each saved credential gets one message, and services that go down together come in one message.',
       'No alert while Dockup deploys, restarts, stops or takes the stack down, for 45 seconds after, while an agent updates itself, or for a grace period after the hub restarts. After **Stop** or **Down** the project is not watched until its next deploy.',
-      'Down servers and services show on the server card, the project page, the project card and on Activity, and each change is in the audit log.',
+      'Down servers and services show on the server card, the project page, the project card, on the Dashboard and under Activity & Logs, and each change is in the audit trail.',
       'Service alerts need agents of this version or later: older agents get a note on their server card, and their projects only get server alerts until they are updated.',
     ]),
   ] },
@@ -7584,7 +8026,7 @@ const GUIDE = [
     dH('Production approvals'),
     dP('Triggers & Scheduling → **Production approvals**: every deploy and rollback waits until an admin of the project approves it, whatever started it. By default the person who started it cannot approve it; turn on self-approval if you are the only admin. Requests expire after 24 hours unless you set another time.'),
     dList([
-      'Waiting deploys show on Dashboard and Activity with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
+      'Waiting deploys show on the Dashboard as a line that needs you, under Activity & Logs → Live now with **Approve** and **Reject**, in the top bar, on the project and on the build page. Every alert channel is told.',
       'Restart, stop, down and pull do not wait. An automatic rollback does not wait either.',
     ]),
     dH('Load balancer and autoscale'),
@@ -7667,11 +8109,11 @@ const GUIDE = [
       ['`already uses the compose name`', 'Two projects on one server would share containers. Pick a more distinct project name.'],
       ['`you can only roll back to a commit this project deployed successfully`', 'Pick a build marked SUCCESS in Build control. To deploy something new, push it to the project\'s branch.'],
       ['Build says `waiting for a build slot`', 'The server\'s build slots are all in use. It starts when one frees up; raise the cap under Servers → ⋯ → Build slots.'],
-      ['Build stays **Awaiting approval**', 'The project requires approval. A project admin other than you approves it on Activity or the build page.'],
+      ['Build stays **Awaiting approval**', 'The project requires approval. A project admin other than you approves it under Activity & Logs → Live now or on the build page.'],
       ['Build `timed out`', 'It ran past the deploy timeout. Find the stuck step in the log, or raise the timeout under Build Steps & Lifecycle.'],
       ['`autoscale: service ... publishes host port`', 'Remove that service\'s `ports:` line (use `expose:`); the load balancer publishes the port.'],
       ['`dockup.yml has a mistake`', 'Fix the line named in the message in the repository and push; deploys fail until then.'],
-      ['A push did not deploy', 'Look under **Skipped pushes** on Activity: the trigger rules may have turned it away, with the reason.'],
+      ['A push did not deploy', 'Look under **Activity & Logs → Offline & skipped**: the trigger rules may have turned it away, with the reason.'],
     ]),
   ] },
 ];
@@ -7767,7 +8209,7 @@ function nudges() {
     try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) { /* storage unavailable */ }
     const fresh = boot.resets.filter((x) => new Date(x.time).getTime() > seen);
     fresh.slice(0, 3).forEach((x) => toast(x.login + '\'s password was reset with a reset code ' + ago(x.time) + (x.how ? ' (' + x.how + ')' : '') + (x.ip ? ' from ' + x.ip : '') + '. Every session of that account was signed out.',
-      'warn', { title: 'Password reset', ms: 0, action: { label: 'Audit log', run: () => go('#/audit') } }));
+      'warn', { title: 'Password reset', ms: 0, action: { label: 'Audit trail', run: () => go('#/logs/audit') } }));
     if (fresh.length) { try { localStorage.setItem(key, String(Math.max(...fresh.map((x) => new Date(x.time).getTime())))); } catch (e) { /* storage unavailable */ } }
   }
   const role = topRole(u);
@@ -7796,6 +8238,8 @@ function nudges() {
 let leaveGuard = null;
 let lastHash = location.hash;
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+// an old address swaps itself for the new one, so Back does not bounce
+function redirect(hash) { history.replaceState(null, '', location.pathname + location.search + hash); setTimeout(route, 0); }
 async function route() {
   closeMenu();
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
@@ -7816,16 +8260,18 @@ async function route() {
     else if (a === 'projects' && b === 'new') await pageEdit(null);
     else if (a === 'projects' && c === 'edit') await pageEdit(b);
     else if (a === 'projects') await pageProject(b, c);
-    else if (a === 'activity') await pageActivity();
+    else if (a === 'logs') await pageLogs(b);
+    // old addresses open their new place
+    else if (a === 'activity') return redirect('#/logs');
     else if (a === 'builds' && b) await pageBuild(b);
-    else if (a === 'builds') await pageBuilds();
+    else if (a === 'builds') return redirect('#/logs/builds' + (location.hash.includes('?') ? '?' + location.hash.split('?')[1] : ''));
     else if (a === 'servers') await pageServers();
     else if (a === 'credentials') await pageCredentials();
     else if (a === 'sync' && b) await pageSync(b);
     else if (a === 'sync') await pageSyncs();
     else if (a === 'users') await pageUsers();
     else if (a === 'settings') await pageSettings(); // opens the section in ?sec=
-    else if (a === 'audit') await pageAudit();
+    else if (a === 'audit') return redirect('#/logs/audit');
     else if (a === 'move') await pageMove();
     else if (a === 'account') await pageAccount();
     else if (a === 'welcome') await pageWelcome(b);
