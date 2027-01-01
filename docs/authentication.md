@@ -50,8 +50,9 @@ Every account can add both from **Account & Security**.
 and the same panel then asks for it. The panel answers the same way whether or not the account exists, and shows
 how Dockup tries to get the code to you:
 
-1. **Authenticator app.** If the account has one, the panel asks for its code (or a recovery code) as well, so the
-   reset code alone is not enough. `DOCKUP_DEV_MODE=1` skips this (see below).
+1. **Authenticator app.** If the account has one, its current 6-digit code (or a recovery code) can be typed in
+   place of the reset code, with no need to read the server. When the reset code is used instead, the panel asks
+   for the app's code as well, so the reset code alone is not enough (`DOCKUP_DEV_MODE=1` skips that, see below).
 2. **Your own reset channel.** Under **Account & Security → Password reset messages** each person can choose their
    private chat with a saved Telegram bot, or their own email address through a saved email credential. Setting it
    needs the current password. Telegram group and channel IDs (starting with `-`) are refused, and the code never
@@ -62,8 +63,11 @@ how Dockup tries to get the code to you:
    Read it with `docker exec dockup sh -c 'cat /var/lib/dockup/password-reset/*.txt'` or, on the server,
    `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The panel shows both commands with your data path.
 
-Type the code (like `K7QM-2XPA-9RTD`) in the panel. Once it matches, the panel asks for the new password, and the
-authenticator code if the account has one.
+Type the code (like `K7QM-2XPA-9RTD`), or the authenticator code, in the panel. Once it matches, the panel asks for
+the new password (and, after a reset code, the authenticator code if the account has one) within 10 minutes.
+
+The trade-off: with an authenticator app, the phone alone can reset the password, just as the password alone used to
+sign in without one. That is the same proof the sign-in asks for as its second step, and each code works once.
 
 How the code is protected:
 
@@ -71,7 +75,8 @@ How the code is protected:
   3 codes per account are made per 15 minutes. Only its SHA-256 is kept, in memory, so a restart ends every open
   code (and removes the files).
 - It has about 59 random bits, and guessing is cut off after 10 wrong codes per account and 20 per address in
-  15 minutes.
+  15 minutes. Wrong authenticator codes in the panel count on their own, so a stranger cannot lock the account's
+  normal 2-step sign-in from there. An authenticator code is accepted once, as at sign-in.
 - Five wrong authenticator codes end the reset code. Requests and codes are rate limited per address and account.
 - No link is involved, so no address has to be trusted and `DOCKUP_URL` is not needed.
 - A reset signs out **every session** of the account, lifts the sign-in lockout, is written to the audit log, is
