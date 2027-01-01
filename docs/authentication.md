@@ -61,7 +61,7 @@ how Dockup tries to get the code to you:
 4. **A file on the server, always:** `<data dir>/password-reset/<account id>.txt`. The folder is mode `0700` and the
    file `0600`, so only the hub's own user (root in the container) and people with root on the server can read it.
    Read it with `docker exec dockup sh -c 'cat /var/lib/dockup/password-reset/*.txt'` or, on the server,
-   `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The panel shows both commands with your data path.
+   `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The panel shows the first command with your data path.
 
 Type the code (like `K7QM-2XPA-9RTD`), or the authenticator code, in the panel. Once it matches, the panel asks for
 the new password (and, after a reset code, the authenticator code if the account has one) within 10 minutes.
