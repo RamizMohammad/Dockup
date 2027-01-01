@@ -4,11 +4,23 @@
 
 The side panel has three main pages:
 
-- **Dashboard**: charts only. Headline numbers (active projects, servers online, deployments today, the 7-day pass
-  rate, syncs in step), then builds per day for the last 14 days, project health, sync health, what starts builds,
-  the busiest projects, deploy time and projects per server. When something needs you (a deploy waiting for
-  approval, a server or service down, a failed deploy or sync), a line at the top says so and links to it. Point at
-  any bar or slice for its numbers. The Dashboard lists no projects; they live under Projects & Sync.
+- **Dashboard**: charts and KPI tiles only, arranged the way you want. A fresh dashboard shows four KPI tiles (pass
+  rate over 7 days, deployments today, servers online, syncs in step) and four chart panels: **Builds per day**
+  (activity and failures for 14 days), **Project health** (what is broken now), **Sync health** (the other half of
+  Dockup) and **Projects per server** (where things run and which agent is offline). Accounts without Sync get
+  *Down right now* and *Deploy time* instead.
+  - **Customize** turns on editing: drag a widget by its handle (or focus the handle and use the arrow keys), drag
+    its corner to resize it, or use its menu for width, height and Remove. **Add widgets** opens the library: up
+    to 4 chart panels (also *Deploy time*, *Pass rate trend*, *What starts builds*, *Busiest projects*) and any
+    number of KPI tiles (active projects, down right now, waiting for approval, in the queue, builds and failed
+    builds over 14 days, median deploy time and time to recover with the change on the week before, sync runs,
+    skipped pushes, busiest project). **Reset** goes back to the default. The layout is saved per account in
+    this browser.
+  - Panels take a soft status colour (green healthy, amber needs a look, red failing, blue busy) on the card, its
+    edge and its line or bars, and Dockhand in the corner shows the mood. Point at any bar, slice or point for
+    its numbers.
+  - When something needs you (a deploy waiting for approval, a server or service down, a failed deploy or sync),
+    a line at the top says so and links to it. The Dashboard lists no projects; they live under Projects & Sync.
 - **Projects & Sync**: one page with two tabs. **Projects** holds every project card, in sections, with filters and
   Customize. **Sync** shows every sync as a card like a project card (source, target, mode,
   triggers, the last 12 runs and Run now), in sections by kind (repo to repo, repo to storage) or by status, with the
