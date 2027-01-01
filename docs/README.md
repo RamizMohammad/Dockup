@@ -3,7 +3,7 @@
 - [Installation](installation.md): Docker, `.deb` packages, adding servers, building from source
 - [Configuration](configuration.md): environment variables and build alerts
 - [Features](features.md): everything Dockup does, side by side with Jenkins
-- [Using Dockup](usage.md): path and git projects, required files, env, webhooks, API
+- [Using Dockup](usage.md): the Dashboard, Projects & Sync and Activity & Logs pages; path and git projects, required files, env, webhooks, API
 - [Adopting running stacks](adopting-stacks.md): bring Compose stacks already running on a server into Dockup without redeploying
 - [Repositories with only a Dockerfile](dockerfile-projects.md): deploy without a compose file, Dockup writes one at deploy time
 - [GitHub App](github-app.md): connect repositories and push-to-deploy in one click

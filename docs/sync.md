@@ -21,7 +21,7 @@ Syncs belong to the hub as a whole, like credentials.
 
 ## Setting up a sync
 
-**New sync** is on the Sync page and beside **New compose project** on the Dashboard (admins). It opens the
+**New sync** is in the header of **Projects & Sync**, beside **New compose project** (admins). It opens the
 sync editor, laid out like the project editor: a rail of sections on the left, one section at a time on the
 right, and a save bar at the bottom.
 
@@ -179,7 +179,8 @@ the saved keys before you save.
 
 ## When a sync runs
 
-- **By hand:** Run now, on the Sync page or the sync's own page.
+- **By hand:** Run now, on **Projects & Sync → Sync** or the sync's own page. Every run is listed under
+  **Activity & Logs → Sync runs**.
 - **On push** to the source branch:
   - GitHub repositories where the Dockup GitHub App is installed start it by themselves, whichever credential
     the sync uses.

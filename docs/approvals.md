@@ -35,12 +35,13 @@ one that is already waiting, and that one deploys the head of the branch when it
 
 ## Where you see it
 
-- **Dashboard and Activity**: a *Waiting for approval* card with **Approve** and **Reject** on each request.
+- **Dashboard**: a line at the top says how many deploys wait and links to them.
+- **Activity & Logs → Live now**: a *Waiting for approval* card with **Approve** and **Reject** on each request.
 - **Top bar**: the build status shows how many deploys are waiting, for example `1 to approve`.
 - **Project page**: an *approval required* badge, and a banner for each waiting build.
 - **Build page**: the request, when it expires, and Approve and Reject. After a decision it shows who approved it,
   or who rejected it and why.
-- **Builds & Logs**: an *Awaiting approval* filter.
+- **Activity & Logs → Build logs**: an *Awaiting approval* filter.
 
 Approving asks for a confirmation, then the build joins the queue like any other. Rejecting asks for an optional
 reason, which is shown on the build and in its log.
@@ -56,9 +57,9 @@ links to the build when `DOCKUP_URL` is set. JSON webhooks get `"event": "approv
 A rejected or expired request ends the build as **cancelled**. Channels that send on *Cancelled* hear about it,
 with who rejected it and the reason.
 
-## Audit log
+## Audit trail
 
-Each step is recorded in the **Audit Log** page:
+Each step is recorded under **Activity & Logs → Audit trail**:
 
 | Action | When |
 | --- | --- |

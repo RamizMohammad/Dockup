@@ -1,5 +1,32 @@
 # Using Dockup
 
+## Finding your way around
+
+The side panel has three main pages:
+
+- **Dashboard**: charts only. Headline numbers (active projects, servers online, deployments today, the 7-day pass
+  rate, syncs in step), then builds per day for the last 14 days, project health, sync health, what starts builds,
+  the busiest projects, deploy time and projects per server. When something needs you (a deploy waiting for
+  approval, a server or service down, a failed deploy or sync), a line at the top says so and links to it. Point at
+  any bar or slice for its numbers. The Dashboard lists no projects; they live under Projects & Sync.
+- **Projects & Sync**: one page with two tabs. **Projects** holds every project card, in sections, with filters and
+  Customize. **Sync** holds every sync. The header has **New compose project**, **New sync** and **From a file**.
+  `#/projects` opens Projects and `#/sync` opens Sync.
+- **Activity & Logs**: one page with a section per kind of record, each with its own address:
+  - **Live now** (`#/logs`): deploys waiting for approval, the build queue with Cancel, what is down now, running
+    sync runs and the latest deployments.
+  - **Build logs** (`#/logs/builds`): every build, grouped by day, project, server or status, with Running, Failed
+    and Awaiting approval filters. A row opens the build console.
+  - **Sync runs** (`#/logs/syncs`): every run of every sync, grouped by day or by sync, with its result and log.
+  - **Offline & skipped** (`#/logs/events`): servers and services that went offline, and pushes the trigger rules
+    did not deploy.
+  - **Audit trail** (`#/logs/audit`, admins): who did what, when and from where, with Export CSV.
+
+Old addresses still work: `#/activity`, `#/builds` and `#/audit` open their new place. Accounts limited to some
+projects or servers see only those on every page, and do not see Sync.
+
+## Projects
+
 - **Path mode**: absolute directory (or file) on the target server, e.g. `/opt/stacks/blog`. `.env` path is optional (absolute or relative to the compose file).
 - **Git mode**: repo URL + branch (+ optional compose file path). Private repos: use the GitHub App, or add a credential (tokens are only ever sent to `https://` URLs). The checkout lives in the server's data dir (`<data dir>/checkouts/<project>`) unless you set **Checkout folder** to an absolute path of your own, e.g. `/srv/apps/blog`. That folder must be new or empty (Dockup will not take over a clone it did not make), must not overlap another project's folder on the same server, and, when Dockup runs in Docker, needs no volume when Dockup runs in Docker: each deploy runs in a short-lived helper container (Dockup's own image, mounts, environment and network) that mounts that folder at the same path, so git, compose and hooks see it where the server has it. When the folder's parent belongs to a normal user, the checkout's files are handed to that user.
 - **Required files**: server files a stack needs that are not in the repository (a service-account `.json`, a TLS `.pem`, a license key). Give the absolute path on the server and the path your compose file uses for it, relative to the compose file (default: the file name). Dockup copies the file there before every deploy and keeps it for the containers, so an existing mount such as `- ./conf/firebase.json:/code/conf/firebase.json:ro` works unchanged with the destination `conf/firebase.json`; no variable is needed. Dockup never overwrites a file it did not place, and removes copies you drop from the settings.
@@ -7,6 +34,6 @@
 - **Inline env**: key/values stored encrypted, passed as an extra `--env-file`.
 - **Webhook**: the project's *Webhook & API* tab shows the URL and secret. GitHub/Gitea: content type JSON, secret = shown secret (HMAC verified). GitLab: secret token. Only pushes to the project's branch trigger.
 - **API**: `curl -X POST -H "Authorization: Bearer dk_..." -H 'Content-Type: application/json' -d '{"action":"deploy"}' https://hub/api/projects/<id>/builds`
-- **On your phone**: the panel works on phone screens. Bottom tabs open Home, Projects, Builds and Activity (it reads *Approve* with a count when deploys wait for approval), and *Menu* opens the full side menu. Builds show as two-line rows, logs fill the screen, and on a waiting or running build Approve, Reject and Cancel stay at the bottom of the screen. Add it to your home screen (Share > Add to Home Screen on iPhone, or Install app in Chrome on Android) to open it like an app.
+- **On your phone**: the panel works on phone screens. Bottom tabs open Home, Projects, Logs (it reads *Approve* with a count when deploys wait for approval) and Servers, and *Menu* opens the full side menu. Builds show as two-line rows, logs fill the screen, and on a waiting or running build Approve, Reject and Cancel stay at the bottom of the screen. Add it to your home screen (Share > Add to Home Screen on iPhone, or Install app in Chrome on Android) to open it like an app.
 
 [Back to the docs](README.md)
