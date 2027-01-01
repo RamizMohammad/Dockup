@@ -3,9 +3,9 @@ package hub
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -19,9 +19,10 @@ import (
 )
 
 // Forgot password. "Forgot password?" on the sign-in page makes a one-time
-// reset link for an account that signs in with a password:
+// reset code for an account that signs in with a password, and the same
+// panel then asks for that code and the new password:
 //
-//   - The link is written to a file in <data>/password-reset/ (folder 0700,
+//   - The code is written to a file in <data>/password-reset/ (folder 0700,
 //     file 0600): only someone with access to the server can read it.
 //   - It is also sent to the person's own reset channel when they set one on
 //     their Account page (their private chat with a saved Telegram bot, or
@@ -31,8 +32,9 @@ import (
 //   - If the account has an authenticator app, the reset page asks for its
 //     code (or a recovery code) as well, unless DOCKUP_DEV_MODE=1.
 //
-// The link works once, for 15 minutes; only its SHA-256 is kept, in memory.
-// A new request replaces the old link. The sign-in page answers the same
+// The code works once, for 15 minutes, and only for the account it was made
+// for; only its SHA-256 is kept, in memory. A new request replaces the old
+// code. The sign-in page answers the same
 // way whether or not the account exists. A reset signs out every session of
 // the account, is written to the audit log and is reported to the other
 // admins.
@@ -46,7 +48,7 @@ type resetPending struct {
 	uid, login string
 	file       string
 	exp        time.Time
-	via        string // how the link was delivered, shown on the reset page
+	via        string // how the code was delivered, shown in the panel
 	tries      int
 }
 
@@ -69,18 +71,36 @@ func localURL(u string) bool {
 	return err == nil && localHost(p.Host)
 }
 
-// resetBase is the address a reset link may start with. A link built from a
-// request's Host header could point anywhere (reset poisoning), so without
-// DOCKUP_URL only a local address is trusted.
-func (h *Hub) resetBase(r *http.Request) string {
-	if h.cfg.PublicURL != "" {
-		return strings.TrimRight(h.cfg.PublicURL, "/")
+// Reset codes look like K7QM-2XPA-9RTD: 12 characters from an alphabet
+// without look-alikes (no 0/O, 1/I/L), about 59 random bits.
+const codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+func newResetCode() string {
+	b := make([]byte, 0, 14)
+	for i := 0; i < 12; i++ {
+		if i == 4 || i == 8 {
+			b = append(b, '-')
+		}
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(codeAlphabet))))
+		b = append(b, codeAlphabet[n.Int64()])
 	}
-	if b := h.baseURL(r); localURL(b) {
-		return b
-	}
-	return ""
+	return string(b)
 }
+
+// normCode keeps the letters and digits of a typed code, in upper case.
+func normCode(v string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= '0' && r <= '9', r >= 'A' && r <= 'Z':
+			return r
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		}
+		return -1
+	}, v)
+}
+
+func resetKey(code string) string { return store.Hash("reset:" + normCode(code)) }
 
 func (h *Hub) resetFolder() string { return filepath.Join(h.cfg.DataDir, resetDir) }
 
@@ -94,7 +114,7 @@ func (h *Hub) resetCommands() []map[string]string {
 }
 
 // clearResetFiles removes reset files left from before a restart: their
-// links lived in memory and no longer work.
+// codes lived in memory and no longer work.
 func (h *Hub) clearResetFiles() {
 	files, _ := filepath.Glob(filepath.Join(h.resetFolder(), "*.txt"))
 	for _, f := range files {
@@ -125,7 +145,7 @@ func (h *Hub) forgotAnswer() map[string]any {
 	return map[string]any{"ok": true, "minutes": int(resetTTL.Minutes()), "folder": h.resetFolder(), "commands": h.resetCommands()}
 }
 
-// POST /api/login/forgot {login}: makes a reset link. The answer is the
+// POST /api/login/forgot {login}: makes a reset code. The answer is the
 // same whether or not the account exists.
 func (h *Hub) handleForgot(w http.ResponseWriter, r *http.Request) {
 	var b struct{ Login string }
@@ -156,33 +176,26 @@ func (h *Hub) handleForgot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, answer)
 		return
 	}
-	// three links per account per 15 minutes; past that the answer stays
+	// three codes per account per 15 minutes; past that the answer stays
 	// the same, so it tells nothing
 	if h.hit("forgotacct|"+u.ID, 3, 15*time.Minute) {
-		log.Printf("password reset for %s: too many requests, the last link still works", u.Login)
+		log.Printf("password reset for %s: too many requests, the last code still works", u.Login)
 		writeJSON(w, 200, answer)
 		return
 	}
-	raw := make([]byte, 32)
-	rand.Read(raw)
-	tok := base64.RawURLEncoding.EncodeToString(raw)
-	base := h.resetBase(r)
-	link := "/#/reset/" + tok
-	if base != "" {
-		link = base + link
-	}
+	code := newResetCode()
 	if err := os.MkdirAll(h.resetFolder(), 0o700); err == nil {
 		os.Chmod(h.resetFolder(), 0o700)
 	}
 	file := filepath.Join(h.resetFolder(), u.ID+".txt")
 	exp := time.Now().Add(resetTTL)
 	h.mu.Lock()
-	for k, p := range h.resetPend { // one link per account: a new one replaces the old
+	for k, p := range h.resetPend { // one code per account: a new one replaces the old
 		if p.uid == u.ID {
 			h.dropResetLocked(k)
 		}
 	}
-	h.resetPend[store.Hash(tok)] = &resetPending{uid: u.ID, login: u.Login, file: file, exp: exp, via: "the reset file on the server"}
+	h.resetPend[resetKey(code)] = &resetPending{uid: u.ID, login: u.Login, file: file, exp: exp, via: "the reset file on the server"}
 	h.mu.Unlock()
 
 	second := "none: this account has no authenticator app"
@@ -190,49 +203,45 @@ func (h *Hub) handleForgot(w http.ResponseWriter, r *http.Request) {
 	case u.HasTOTP() && h.cfg.DevMode:
 		second = "skipped: DOCKUP_DEV_MODE=1 is set, so the authenticator code is not asked for"
 	case u.HasTOTP():
-		second = "the reset page asks for this account's authenticator code (or a recovery code)"
-	}
-	where := link
-	if base == "" {
-		where = "open your Dockup address followed by " + link + "\n" +
-			"          (set DOCKUP_URL so Dockup can write the whole link)"
+		second = "the sign-in page asks for this account's authenticator code (or a recovery code) as well"
 	}
 	body := "Dockup password reset\n\n" +
 		"Account:  " + u.Login + "\n" +
-		"Expires:  " + exp.UTC().Format("2006-01-02 15:04 MST") + " (works once)\n" +
-		"Link:     " + where + "\n" +
+		"Code:     " + code + "\n" +
+		"Expires:  " + exp.UTC().Format("2006-01-02 15:04 MST") + " (works once, only for this account)\n" +
 		"2-step:   " + second + "\n\n" +
-		"Dockup deletes this file when the link is used or expires. Didn't ask for it? Ignore it;\n" +
+		"Type the code on the sign-in page, in the reset panel that opened after Forgot password.\n" +
+		"Dockup deletes this file when the code is used or expires. Didn't ask for it? Ignore it;\n" +
 		"your password stays as it is.\n"
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		log.Printf("password reset for %s: could not write %s: %v", u.Login, file, err)
 	} else {
 		os.Chmod(file, 0o600)
 	}
-	h.audit(r, u.Login, "user.password.forgot", "reset link made, valid 15 minutes")
+	h.audit(r, u.Login, "user.password.forgot", "reset code made, valid 15 minutes")
 	// deliver in the background, so the answer takes the same time for
 	// every name
-	go h.deliverReset(*u, store.Hash(tok), link, base != "", file, exp)
+	go h.deliverReset(*u, resetKey(code), code, file, exp)
 	writeJSON(w, 200, answer)
 }
 
-// deliverReset sends the link to the account's own reset channel, or prints
+// deliverReset sends the code to the account's own reset channel, or prints
 // it in the log when there is none or it fails.
-func (h *Hub) deliverReset(u store.User, key, link string, full bool, file string, exp time.Time) {
-	via, why := h.sendToOwn(u, "🔑", "Password reset for "+u.Login,
-		"Someone asked to reset your Dockup password. The link works once, until "+exp.UTC().Format("15:04 MST")+
-			". Didn't ask for it? Ignore this message.", link, full)
+func (h *Hub) deliverReset(u store.User, key, code string, file string, exp time.Time) {
+	via, why := h.sendToOwn(u, "🔑", "Password reset code for "+u.Login,
+		"Someone asked to reset your Dockup password. Type this code in the reset panel on the sign-in page. It works once, until "+
+			exp.UTC().Format("15:04 MST")+". Didn't ask for it? Ignore this message.", code)
 	if via == "" {
 		if why != "" {
 			why = " (" + why + ")"
 		}
-		log.Printf("password reset link for %s, works once for 15 minutes: %s   (also in %s)%s", u.Login, link, file, why)
+		log.Printf("password reset code for %s, works once for 15 minutes: %s   (also in %s)%s", u.Login, code, file, why)
 		via = "the hub log"
 		if why != "" {
 			via += why
 		}
 	} else {
-		log.Printf("password reset for %s: link sent by %s (also in %s)", u.Login, via, file)
+		log.Printf("password reset for %s: code sent by %s (also in %s)", u.Login, via, file)
 	}
 	h.mu.Lock()
 	if p := h.resetPend[key]; p != nil {
@@ -277,9 +286,9 @@ func (h *Hub) ownTarget(u store.User) (store.Alert, string, string) {
 	return store.Alert{}, "", "reset messages only go by Telegram or email"
 }
 
-// sendToOwn sends a message with an optional link to the account's own reset
-// channel. via is "" when nothing was sent; why says why.
-func (h *Hub) sendToOwn(u store.User, emoji, head, summary, link string, full bool) (via, why string) {
+// sendToOwn sends a message, with an optional reset code, to the account's
+// own reset channel. via is "" when nothing was sent; why says why.
+func (h *Hub) sendToOwn(u store.User, emoji, head, summary, code string) (via, why string) {
 	a, label, why := h.ownTarget(u)
 	if label == "" {
 		return "", why
@@ -289,12 +298,8 @@ func (h *Hub) sendToOwn(u store.User, emoji, head, summary, link string, full bo
 		return "", label + ": " + err.Error()
 	}
 	m := alertMsg{Event: "security", Emoji: emoji, Head: head, Summary: summary, When: time.Now()}
-	if link != "" {
-		if full {
-			m.Link = link
-		} else {
-			m.Fields = []alertField{{Label: "Open your Dockup address followed by", Value: link, Code: true}}
-		}
+	if code != "" {
+		m.Fields = []alertField{{Label: "Reset code", Value: code, Code: true}}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -320,43 +325,63 @@ func maskEmail(e string) string {
 	return e[:1] + "···" + e[at:]
 }
 
-// pendingReset returns a copy of the reset for token, if it still works.
-func (h *Hub) pendingReset(tok string) (string, *resetPending) {
-	tok = strings.TrimSpace(tok)
-	if tok == "" {
-		return "", nil
+const resetGone = "this reset code no longer works: ask for a new one"
+
+// pendingReset returns a copy of the reset that code opens for the account
+// named login (its login or email), if it still works. Wrong codes count
+// against the address and the name, so guessing stops long before a code
+// could be found.
+func (h *Hub) pendingReset(r *http.Request, login, code string) (string, *resetPending, int, string) {
+	name := strings.ToLower(strings.TrimSpace(login))
+	if name == "" || len(normCode(code)) != 12 {
+		return "", nil, 400, "enter your username and the 12-character code from the server"
 	}
-	key := store.Hash(tok)
+	ip := h.clientIP(r)
+	if h.limited("resetcode|"+name, 10) || h.limited("resetcodeip|"+ip, 20) {
+		return "", nil, 429, "too many wrong codes: try again in 15 minutes"
+	}
+	key := resetKey(code)
+	var p *resetPending
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	p := h.resetPend[key]
+	if x := h.resetPend[key]; x != nil {
+		if time.Now().After(x.exp) {
+			h.dropResetLocked(key)
+		} else {
+			cp := *x
+			p = &cp
+		}
+	}
+	h.mu.Unlock()
+	if p != nil {
+		match := false
+		h.db.View(func(s *store.State) {
+			if u := userByID(s, p.uid); u != nil {
+				match = strings.EqualFold(u.Login, name) || (u.Email != "" && strings.EqualFold(u.Email, name))
+			}
+		})
+		if !match {
+			p = nil
+		}
+	}
 	if p == nil {
-		return "", nil
+		h.hit("resetcode|"+name, 10, 15*time.Minute)
+		h.hit("resetcodeip|"+ip, 20, 15*time.Minute)
+		return "", nil, 403, "that code does not match or has expired: a code works once, for 15 minutes. Ask for a new one if you need to"
 	}
-	if time.Now().After(p.exp) {
-		h.dropResetLocked(key)
-		return "", nil
-	}
-	cp := *p
-	return key, &cp
+	return key, p, 0, ""
 }
 
-const resetGone = "this reset link has expired or was already used: ask for a new one on the sign-in page"
-
-// POST /api/login/reset/check {token}: what the reset page needs.
+// POST /api/login/reset/check {login, code}: the code is right; what the
+// panel needs for the next step.
 func (h *Hub) handleResetCheck(w http.ResponseWriter, r *http.Request) {
-	if h.hit("resetchk|"+h.clientIP(r), 30, 15*time.Minute) {
-		fail(w, 429, "too many attempts, try again in 15 minutes")
-		return
-	}
-	var b struct{ Token string }
+	var b struct{ Login, Code string }
 	if readJSON(r, &b) != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	_, p := h.pendingReset(b.Token)
+	_, p, status, msg := h.pendingReset(r, b.Login, b.Code)
 	if p == nil {
-		fail(w, 404, resetGone)
+		fail(w, status, msg)
 		return
 	}
 	out := map[string]any{"login": p.login, "expires": p.exp, "via": p.via, "dev": h.cfg.DevMode}
@@ -372,20 +397,20 @@ func (h *Hub) handleResetCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// POST /api/login/reset {token, password, code}: sets the new password.
+// POST /api/login/reset {login, code, password, totp}: sets the new password.
 func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 	if h.hit("ip|"+h.clientIP(r), 30, 10*time.Minute) {
 		fail(w, 429, "too many attempts, try later")
 		return
 	}
-	var b struct{ Token, Password, Code string }
+	var b struct{ Login, Code, Password, TOTP string }
 	if readJSON(r, &b) != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	key, p := h.pendingReset(b.Token)
+	key, p, status, msg := h.pendingReset(r, b.Login, b.Code)
 	if p == nil {
-		fail(w, 404, resetGone)
+		fail(w, status, msg)
 		return
 	}
 	if len(b.Password) < 10 {
@@ -403,7 +428,7 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		h.dropResetLocked(key)
 		h.mu.Unlock()
-		fail(w, 404, resetGone)
+		fail(w, 410, resetGone)
 		return
 	}
 	second := "no authenticator on the account"
@@ -411,7 +436,7 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 		if h.cfg.DevMode {
 			second = "authenticator skipped (DOCKUP_DEV_MODE)"
 		} else {
-			if strings.TrimSpace(b.Code) == "" {
+			if strings.TrimSpace(b.TOTP) == "" {
 				fail(w, 400, "enter the code from your authenticator app")
 				return
 			}
@@ -419,10 +444,10 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 				fail(w, 429, "too many wrong codes: try again in 15 minutes")
 				return
 			}
-			ok, rec, left := h.useSecondFactor(u.ID, b.Code)
+			ok, rec, left := h.useSecondFactor(u.ID, b.TOTP)
 			if !ok {
 				h.hit("mfa|"+u.ID, 10, 15*time.Minute)
-				h.audit(r, u.Login, "user.password.reset.failed", "wrong authenticator code on the reset page")
+				h.audit(r, u.Login, "user.password.reset.failed", "wrong authenticator code in the reset panel")
 				h.mu.Lock()
 				over := false
 				if x := h.resetPend[key]; x != nil {
@@ -434,10 +459,10 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 				}
 				h.mu.Unlock()
 				if over {
-					fail(w, 401, "too many wrong codes: this link no longer works, ask for a new one")
+					fail(w, 410, "too many wrong authenticator codes: this reset code no longer works, ask for a new one")
 					return
 				}
-				fail(w, 403, "that code does not match")
+				fail(w, 403, "that authenticator code does not match")
 				return
 			}
 			h.clearHits("mfa|" + u.ID)
@@ -451,7 +476,7 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	if h.resetPend[key] == nil { // used by another request meanwhile
 		h.mu.Unlock()
-		fail(w, 404, resetGone)
+		fail(w, 410, resetGone)
 		return
 	}
 	h.dropResetLocked(key)
@@ -462,7 +487,7 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.ToLower(u.Login)
 	for k := range h.logins { // lift the lockout from the old password
-		if k == "acct|"+name || strings.HasPrefix(k, "acctip|"+name+"|") {
+		if k == "acct|"+name || strings.HasPrefix(k, "acctip|"+name+"|") || k == "resetcode|"+name {
 			delete(h.logins, k)
 		}
 	}
@@ -479,8 +504,8 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Sessions = out
 	})
-	h.audit(r, u.Login, "user.password.reset", u.Login+" · reset link, "+second)
-	log.Printf("password of %s was reset with a reset link (%s); every session of it was signed out", u.Login, second)
+	h.audit(r, u.Login, "user.password.reset", u.Login+" · reset code, "+second)
+	log.Printf("password of %s was reset with a reset code (%s); every session of it was signed out", u.Login, second)
 	go h.tellAdmins(*u, second, h.clientIP(r))
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -497,9 +522,9 @@ func (h *Hub) tellAdmins(who store.User, second, ip string) {
 		}
 	})
 	for _, a := range admins {
-		summary := who.Login + " reset their password with a reset link from " + orWord(ip, "an unknown address") + " (2-step: " + second +
+		summary := who.Login + " reset their password with a reset code from " + orWord(ip, "an unknown address") + " (2-step: " + second +
 			"). Every session of that account was signed out. Not expected? Check the audit log."
-		if _, why := h.sendToOwn(a, "🛡️", "Security: "+who.Login+"'s password was reset", summary, "", false); why != "" {
+		if _, why := h.sendToOwn(a, "🛡️", "Security: "+who.Login+"'s password was reset", summary, ""); why != "" {
 			log.Printf("could not tell %s about the reset of %s: %s", a.Login, who.Login, why)
 		}
 	}
@@ -561,7 +586,7 @@ func (h *Hub) checkResetVia(u *store.User, credID, chat string) (*store.ResetVia
 	case "telegram":
 		chat = strings.TrimSpace(chat)
 		if strings.HasPrefix(chat, "-") {
-			return nil, fmt.Errorf("that is a group or channel (its ID starts with -): use your own private chat with the bot, so nobody else can read the link")
+			return nil, fmt.Errorf("that is a group or channel (its ID starts with -): use your own private chat with the bot, so nobody else can read the code")
 		}
 		if !tgChatID.MatchString(chat) {
 			return nil, fmt.Errorf("enter your Telegram chat ID: the number the bot sees for your private chat with it")
@@ -578,7 +603,7 @@ func (h *Hub) checkResetVia(u *store.User, credID, chat string) (*store.ResetVia
 	return nil, fmt.Errorf("reset messages can go by Telegram or email only")
 }
 
-// PUT /api/me/reset-via {credId, chatId, password}: choose where reset links
+// PUT /api/me/reset-via {credId, chatId, password}: choose where reset codes
 // go. It needs the current password, so an unattended open browser cannot
 // point the account's resets somewhere else.
 func (h *Hub) setResetVia(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -637,7 +662,7 @@ func (h *Hub) testResetVia(w http.ResponseWriter, r *http.Request, u *store.User
 	cp := *u
 	cp.ResetVia = via
 	label, why := h.sendToOwn(cp, "🔔", "Dockup reset messages work",
-		"Password reset links for "+u.Login+" will come here.", "", false)
+		"Password reset codes for "+u.Login+" will come here.", "")
 	if label == "" {
 		fail(w, 400, "Not sent. "+why)
 		return

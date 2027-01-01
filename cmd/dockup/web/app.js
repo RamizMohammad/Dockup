@@ -998,7 +998,7 @@ function renderAuth() {
         h('h1', {}, setup ? 'Set up Dockup' : two ? 'Enter your code' : forgot ? 'Forgot your password?' : 'Sign in to Dockup'),
         h('div', { class: 'sub' }, setup ? 'Create the first admin account for this instance.'
           : two ? (boot.mfa.methodLabel || 'Password') + ' accepted' + (boot.mfa.name ? ' for ' + boot.mfa.name : '') + '. Now enter the 6-digit code from your authenticator app.'
-          : forgot ? 'Dockup makes a one-time reset link and keeps it on the server, where only someone with access to the server can read it.'
+          : forgot ? 'Dockup makes a one-time reset code and keeps it on the server, where only someone with access to the server can read it. Then you type it here.'
           : boot.providers.length ? 'Use your workspace account or a Dockup password.' : 'Use your Dockup username and password.')),
       themeBtn()));
     if (note) panel.append(h('div', { class: 'callout info' }, icon('clock'), h('div', {}, note)));
@@ -1192,24 +1192,24 @@ function mfaForm() {
 }
 
 // ---------- forgot password ----------
-// How Dockup tries to reach someone who asked for a reset link, in order.
+// How Dockup tries to reach someone who asked for a reset code, in order.
 function resetLadder() {
   const step = (n, ic, t, d, extra) => h('div', { class: 'rs-step' }, h('span', { class: 'rs-n' }, n),
     h('div', { class: 'grow' }, h('b', {}, icon(ic), t), h('div', { class: 'sub' }, d), extra || null));
   return h('div', { class: 'rs-ladder' }, h('div', { class: 'rs-h' }, 'How Dockup tries to reach you'),
-    step('1', 'shield', 'Your authenticator app', 'If your account has one, the reset page asks for its 6-digit code or a recovery code, so the link alone is not enough.'),
-    step('2', 'telegram', 'Your own reset channel', 'Telegram or email, if you set one under Account & Security > Password reset messages. The link never goes to a project\'s alert channels, which are often shared groups.'),
+    step('1', 'shield', 'Your authenticator app', 'If your account has one, this panel asks for its 6-digit code or a recovery code too, so the reset code alone is not enough.'),
+    step('2', 'telegram', 'Your own reset channel', 'Telegram or email, if you set one under Account & Security > Password reset messages. The code never goes to a project\'s alert channels, which are often shared groups.'),
     step('3', 'terminal', 'The hub log', 'When there is no reset channel, or sending fails:', h('div', { class: 'code-box' }, h('code', {}, 'docker logs dockup'), copyBtn('docker logs dockup', 'Command'))),
-    step('4', 'file', 'A protected file on the server', 'Always. The file can only be read with access to the server, and Dockup deletes it once the link is used or expires.'));
+    step('4', 'file', 'A protected file on the server', 'Always. The file can only be read with access to the server, and Dockup deletes it once the code is used or expires.'));
 }
 function forgotForm(back) {
   const box = h('div', { class: 'stack' });
   const login = h('input', { class: 'inp', autocomplete: 'username', required: true, autofocus: true });
   const err = h('div', { class: 'err', role: 'alert' });
-  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Make a reset link', icon('right'));
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Make a reset code', icon('right'));
   const backBtn = () => h('button', { type: 'button', class: 'btn sm ghost', onclick: back }, icon('left'), 'Back to sign in');
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Making the link…');
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Making the code…');
     try {
       const name = login.value.trim();
       const r = await api('POST', '/api/login/forgot', { login: name });
@@ -1221,63 +1221,43 @@ function forgotForm(back) {
   box.append(f, resetLadder());
   return box;
 }
+// After Forgot password: the panel asks for the code from the server, then
+// for the new password (and the authenticator code when the account has one).
 function forgotDone(name, r, backBtn) {
-  return h('div', { class: 'stack' },
-    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'If ', h('b', {}, name), ' signs in with a password, its reset link is ready. It works once, for ' + (r.minutes || 15) + ' minutes, and asking again replaces it.')),
-    h('div', { class: 'stack', style: { gap: '8px' } }, h('b', {}, 'Read the link on the server'),
+  const box = h('div', { class: 'stack' });
+  const code = h('input', { class: 'inp mono', placeholder: 'XXXX-XXXX-XXXX', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '20', required: true, autofocus: true, 'aria-label': 'Reset code' });
+  const err = h('div', { class: 'err', role: 'alert' });
+  const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Check code', icon('right'));
+  const f = h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; busy(btn, true, 'Checking…');
+    try {
+      const info = await api('POST', '/api/login/reset/check', { login: name, code: code.value.trim() });
+      clear(box).append(resetStep(name, code.value.trim(), info, backBtn));
+    } catch (x) { err.textContent = x.message; shake(f); code.select(); } finally { busy(btn, false); }
+  } },
+  h('label', { class: 'f' }, 'Reset code', h('div', { class: 'inp-ic' }, icon('key'), code)), err, btn);
+  box.append(
+    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'If ', h('b', {}, name), ' signs in with a password, a reset code is ready. It works once, for ' + (r.minutes || 15) + ' minutes, only for this account, and asking again replaces it.')),
+    h('div', { class: 'stack', style: { gap: '8px' } }, h('b', {}, 'Read the code on the server'),
       (r.commands || []).map((c) => h('div', { class: 'stack', style: { gap: '4px' } }, h('div', { class: 'hint' }, c.label), h('div', { class: 'code-box' }, h('code', {}, c.cmd), copyBtn(c.cmd, 'Command'))))),
-    resetLadder(),
+    f, resetLadder(),
     boot.passkeys ? h('div', { class: 'hint' }, 'Have a passkey for this account? Go back and sign in with it instead: no reset needed.') : null,
     h('div', { class: 'flex' }, backBtn));
+  return box;
 }
-
-// The page a reset link opens: #/reset/<token>. The token is kept out of the
-// address bar and history as soon as the page reads it.
-let resetTok = '';
-function resetFromHash() {
-  const m = /^#\/reset\/([A-Za-z0-9_-]{20,})/.exec(location.hash);
-  if (m) {
-    resetTok = m[1];
-    try { sessionStorage.setItem('dockup-reset', resetTok); } catch (e) { /* storage unavailable */ }
-    history.replaceState(null, '', location.pathname + '#/reset');
-    return true;
-  }
-  if (!/^#\/reset(\?|$)/.test(location.hash)) return false;
-  if (!resetTok) { try { resetTok = sessionStorage.getItem('dockup-reset') || ''; } catch (e) { /* storage unavailable */ } }
-  return true;
-}
-async function renderReset() {
-  runCleanups();
-  const app = clear($('#app'));
-  const panel = h('div', { class: 'auth-panel' });
-  const head = (eb, t, sub) => h('div', { class: 'auth-head' }, h('div', {}, h('span', { class: 'auth-eyebrow' }, h('i', { 'aria-hidden': 'true' }), eb), h('h1', {}, t), sub ? h('div', { class: 'sub' }, sub) : null), themeBtn());
-  const leave = () => {
-    resetTok = '';
-    try { sessionStorage.removeItem('dockup-reset'); } catch (e) { /* storage unavailable */ }
-    history.replaceState(null, '', location.pathname + '#/');
-    start();
-  };
-  app.append(h('div', { class: 'auth' }, authBrand(), h('main', { class: 'auth-main' }, h('div', { class: 'am-bg', 'aria-hidden': 'true' }), panel)));
-  panel.append(head('Password reset', 'Checking your link…'), spinner());
-  const broken = (msg) => clear(panel).append(head('Password reset', 'This link does not work'),
-    h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, msg)),
-    h('button', { class: 'btn primary auth-go', type: 'button', onclick: leave }, 'Back to sign in', icon('right')));
-  let info;
-  try {
-    if (!resetTok) throw new Error('Open the reset link again: this page no longer has it.');
-    info = await api('POST', '/api/login/reset/check', { token: resetTok });
-  } catch (x) { broken(x.message); return; }
+function resetStep(name, resetCode, info, backBtn) {
+  const box = h('div', { class: 'stack' });
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true, minlength: '10', autofocus: true });
   const pw2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true });
   let rec = false;
-  const code = h('input', { class: 'inp mono otp-inp', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '123456' });
-  const codeLbl = h('span', {}, 'Authenticator code');
+  const totp = h('input', { class: 'inp mono otp-inp', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '123456' });
+  const totpLbl = h('span', {}, 'Authenticator code');
   const swap = h('button', { type: 'button', class: 'btn sm ghost', onclick: () => {
-    rec = !rec; code.value = '';
-    codeLbl.textContent = rec ? 'Recovery code' : 'Authenticator code';
-    code.placeholder = rec ? 'xxxx-xxxx-xxxx' : '123456'; code.maxLength = rec ? 14 : 7; code.inputMode = rec ? 'text' : 'numeric';
+    rec = !rec; totp.value = '';
+    totpLbl.textContent = rec ? 'Recovery code' : 'Authenticator code';
+    totp.placeholder = rec ? 'xxxx-xxxx-xxxx' : '123456'; totp.maxLength = rec ? 14 : 7; totp.inputMode = rec ? 'text' : 'numeric';
     swap.textContent = rec ? 'Use the authenticator app' : 'Use a recovery code';
-    code.focus();
+    totp.focus();
   } }, 'Use a recovery code');
   const err = h('div', { class: 'err', role: 'alert' });
   const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Set new password', icon('right'));
@@ -1285,31 +1265,29 @@ async function renderReset() {
     e.preventDefault(); err.textContent = '';
     if (pw.value.length < 10) { err.textContent = 'Use at least 10 characters'; return; }
     if (pw.value !== pw2.value) { err.textContent = 'Passwords do not match'; return; }
-    if (info.code && !code.value.trim()) { err.textContent = 'Enter the code from your authenticator app'; return; }
+    if (info.code && !totp.value.trim()) { err.textContent = 'Enter the code from your authenticator app'; return; }
     busy(btn, true, 'Saving…');
     try {
-      await api('POST', '/api/login/reset', { token: resetTok, password: pw.value, code: code.value.trim() });
-      resetTok = '';
-      try { sessionStorage.removeItem('dockup-reset'); } catch (x) { /* storage unavailable */ }
-      clear(panel).append(head('Password reset', 'Password changed'),
-        h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Every session of ' + (info.name || info.login) + ' was signed out. Sign in with the new password' + (info.code ? ' and your authenticator code' : '') + '.')),
-        h('button', { class: 'btn primary auth-go', type: 'button', onclick: leave }, 'Sign in', icon('right')));
+      await api('POST', '/api/login/reset', { login: name, code: resetCode, password: pw.value, totp: totp.value.trim() });
+      clear(box).append(h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Password changed. Every session of ' + (info.name || info.login) + ' was signed out. Sign in with the new password' + (info.code ? ' and your authenticator code' : '') + '.')),
+        h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => backBtn.click() }, 'Sign in', icon('right')));
     } catch (x) {
-      if (x.status === 404 || x.status === 401) { broken(x.message); return; }
+      if (x.status === 410 || x.status === 403 && !info.code) { clear(box).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, x.message)), h('div', { class: 'flex' }, backBtn)); return; }
       err.textContent = x.message; shake(f);
     } finally { busy(btn, false); }
   } },
   h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', pw), h('label', { class: 'f' }, 'Confirm', pw2)),
   h('div', { class: 'hint' }, 'At least 10 characters. A passphrase works well.'),
-  info.code ? h('label', { class: 'f' }, codeLbl, h('div', { class: 'inp-ic' }, icon('shield'), code)) : null,
+  info.code ? h('label', { class: 'f' }, totpLbl, h('div', { class: 'inp-ic' }, icon('shield'), totp)) : null,
   info.code && info.recovery ? h('div', { class: 'flex' }, swap) : null,
   err, btn);
-  clear(panel).append(head('Password reset', 'Choose a new password', 'For ' + (info.name || info.login) + ' (' + info.login + '). This link works until ' + new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + '.'),
-    h('div', { class: 'rs-via' }, h('span', { class: 'um-lbl' }, 'How the link reached you'), h('div', {}, info.via || 'the reset file on the server')),
+  box.append(
+    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Code accepted for ' + (info.name || info.login) + ' (' + info.login + '). Choose a new password before ' + new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + '.')),
+    h('div', { class: 'rs-via' }, h('span', { class: 'um-lbl' }, 'How the code reached you'), h('div', {}, info.via || 'the reset file on the server')),
     info.skipped ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'Dev mode is on (DOCKUP_DEV_MODE=1), so the authenticator code is skipped. Turn dev mode off in your compose file once the hub is on a real address.')) : null,
     info.code ? h('div', { class: 'callout info' }, icon('shield'), h('div', {}, 'This account has an authenticator app, so its code is needed too.')) : null,
-    info.passkeys && !info.code ? h('div', { class: 'hint' }, 'This account has a passkey: you can also go back and sign in with it.') : null,
-    f);
+    f, h('div', { class: 'flex' }, backBtn));
+  return box;
 }
 
 function setupForm() {
@@ -6251,7 +6229,7 @@ async function pageUsers() {
     kpi({ tone: pending.length || noWay.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, sub: noWay.length ? noWay.length + ' with no working method' : pending.length ? 'invites not used yet' : 'everyone has signed in' })),
   no2.length ? h('div', { class: 'callout', style: { marginTop: '14px' } }, icon('shield'), h('div', {},
     h('b', {}, no2.length === 1 ? '1 admin or operator has no 2-step sign-in: ' : no2.length + ' admins and operators have no 2-step sign-in: '),
-    no2.map((u) => u.name || u.login).join(', ') + '. A stolen password, or a reset link alone, is enough to sign in as them. They see a reminder every day until they add an authenticator app or a passkey under Account & Security.'))
+    no2.map((u) => u.name || u.login).join(', ') + '. A stolen password, or a reset code alone, is enough to sign in as them. They see a reminder every day until they add an authenticator app or a passkey under Account & Security.'))
     : h('div', { class: 'callout ok', style: { marginTop: '14px' } }, icon('shield'), h('div', {}, 'Every admin and operator has 2-step sign-in (an authenticator app or a passkey).')));
   const userCard = (u) => {
     const me = u.id === boot.user.id;
@@ -6269,7 +6247,7 @@ async function pageUsers() {
           u.passkeys ? h('span', { class: 'um-chip ok', title: 'Signs in with a passkey, no code needed' }, icon('key'), u.passkeys === 1 ? '1 passkey' : u.passkeys + ' passkeys') : null,
           u.totp ? h('span', { class: 'um-chip ok', title: 'Asked for an authenticator code after a password or provider sign-in' }, icon('shield'), 'Authenticator app') : null,
           needs2(u) ? h('span', { class: 'um-chip bad', title: 'No authenticator app and no passkey: a password alone signs in as them' }, icon('alert'), 'No 2-step') : null,
-          u.resetVia ? h('span', { class: 'um-chip', title: 'Password reset links go to their own Telegram chat or email' }, icon('telegram'), 'Reset messages') : null) : null),
+          u.resetVia ? h('span', { class: 'um-chip', title: 'Password reset codes go to their own Telegram chat or email' }, icon('telegram'), 'Reset messages') : null) : null),
       h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
         h('div', { class: 'flex' },
           me ? null : h('button', { class: 'btn xs', type: 'button', onclick: () => editAccess(u, projects, servers, route) }, icon('projects'), 'Access'),
@@ -6752,7 +6730,7 @@ async function pageAccount() {
           } }, 'Revoke')));
       }))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No API tokens.'))));
 }
-// Account page: where this person's password reset links go.
+// Account page: where this person's password reset codes go.
 function resetViaCard(rv) {
   const cur = rv.current && rv.current.kind ? rv.current : null;
   const opts = rv.options || [];
@@ -6768,26 +6746,26 @@ function resetViaCard(rv) {
         h('label', { class: 'f' }, 'Send with', h('select', { class: 'inp', onchange: (e) => { f.credId = e.target.value; draw(); } },
           opts.map((o) => h('option', { value: o.id, selected: o.id === f.credId }, (o.kind === 'telegram' ? 'Telegram: ' : 'Email: ') + o.name)))),
         kind === 'telegram' ? [h('label', { class: 'f' }, 'Your Telegram chat ID', h('input', { class: 'inp mono', value: f.chatId, inputmode: 'numeric', placeholder: '123456789', oninput: (e) => { f.chatId = e.target.value.trim(); } })),
-          h('div', { class: 'hint' }, 'Open a private chat with the bot and send it /start, then get your ID from a bot such as @userinfobot. Group and channel IDs (they start with -) are not accepted: anyone in the group could read your link.')] : null,
-        kind === 'email' ? h('div', { class: 'hint' }, rv.email ? 'Links go to your account email, ' + rv.email + ', not to the credential\'s usual recipients.' : 'Your account has no email address: ask an admin to add one.') : null,
+          h('div', { class: 'hint' }, 'Open a private chat with the bot and send it /start, then get your ID from a bot such as @userinfobot. Group and channel IDs (they start with -) are not accepted: anyone in the group could read your code.')] : null,
+        kind === 'email' ? h('div', { class: 'hint' }, rv.email ? 'Codes go to your account email, ' + rv.email + ', not to the credential\'s usual recipients.' : 'Your account has no email address: ask an admin to add one.') : null,
         rv.password ? h('label', { class: 'f' }, 'Your current password', pw) : null);
     };
     draw();
-    modal({ title: 'Password reset messages', sub: 'Where your reset link goes when you press Forgot password on the sign-in page.', body, actions: [
+    modal({ title: 'Password reset messages', sub: 'Where your reset code goes when you press Forgot password on the sign-in page.', body, actions: [
       { label: 'Cancel', run: () => true },
       { label: 'Send a test', run: async () => { const r = await api('POST', '/api/me/reset-via/test', { credId: f.credId, chatId: f.chatId }); toast('Test sent by ' + r.via); return false; } },
       { label: 'Save', kind: 'primary', submit: true, run: async () => { await api('PUT', '/api/me/reset-via', { credId: f.credId, chatId: f.chatId, password: pw.value }); toast('Reset messages are on'); route(); } }] });
   };
   const off = () => {
     const pw = pwField();
-    modal({ title: 'Turn off reset messages?', sub: 'Reset links then appear only in the hub log and the reset file on the server.', body: rv.password ? h('label', { class: 'f' }, 'Your current password', pw) : null,
+    modal({ title: 'Turn off reset messages?', sub: 'Reset codes then appear only in the hub log and the reset file on the server.', body: rv.password ? h('label', { class: 'f' }, 'Your current password', pw) : null,
       actions: [{ label: 'Cancel', run: () => true }, { label: 'Turn off', kind: 'primary', run: async () => { await api('PUT', '/api/me/reset-via', { credId: '', password: pw.value }); toast('Reset messages turned off'); route(); } }] });
   };
   return h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('telegram'), 'Password reset messages'),
-    h('div', { class: 'sub' }, 'Forgot your password? The reset link is always written to a protected file on the server. Set this up to get it in your own Telegram chat or inbox as well. It never goes to a project\'s alert channels.')),
+    h('div', { class: 'sub' }, 'Forgot your password? The reset code is always written to a protected file on the server. Set this up to get it in your own Telegram chat or inbox as well. It never goes to a project\'s alert channels.')),
     h('span', { class: 'badge ' + (cur ? 'ok' : 'mute') }, cur ? 'On' : 'Off')),
   h('div', { class: 'card-b stack' },
-    cur ? h('div', { class: 'sub' }, 'Links go to ' + (cur.kind === 'telegram' ? 'your Telegram chat ' + cur.chatId : 'your email ' + (rv.email || '')) + ', sent with ' + credName(cur.credId) + '.') : null,
+    cur ? h('div', { class: 'sub' }, 'Codes go to ' + (cur.kind === 'telegram' ? 'your Telegram chat ' + cur.chatId : 'your email ' + (rv.email || '')) + ', sent with ' + credName(cur.credId) + '.') : null,
     !opts.length ? h('div', { class: 'hint' }, 'An admin needs to save a Telegram bot or an email credential on the Credentials page first.')
       : h('div', { class: 'flex' }, h('button', { class: 'btn sm' + (cur ? '' : ' primary'), type: 'button', onclick: edit }, icon(cur ? 'edit' : 'plus'), cur ? 'Change' : 'Set up'),
         cur ? h('button', { class: 'btn sm danger', type: 'button', onclick: off }, 'Turn off') : null)));
@@ -7638,14 +7616,14 @@ const GUIDE = [
       'Admins and operators without an authenticator app or passkey get a reminder every day, and admins see a **No 2-step** chip on them in Users & Roles.',
     ]),
     dH('Forgot password'),
-    dP('Press **Forgot password?** on the sign-in page and enter your username or email. Dockup makes a reset link that works once, for 15 minutes, and tries to reach you in this order:'),
+    dP('Press **Forgot password?** on the sign-in page and enter your username or email. Dockup makes a reset code that works once, for 15 minutes, and opens a panel right there that asks for it. It tries to get the code to you in this order:'),
     dList([
-      '**Authenticator app**: if your account has one, the reset page asks for its code or a recovery code too, so the link alone is not enough.',
-      '**Your own reset channel**: your private Telegram chat or your email, set under **Account & Security → Password reset messages** (it needs your current password). Group chats and project alert channels never get the link.',
+      '**Authenticator app**: if your account has one, the panel asks for its code or a recovery code too, so the reset code alone is not enough.',
+      '**Your own reset channel**: your private Telegram chat or your email, set under **Account & Security → Password reset messages** (it needs your current password). Group chats and project alert channels never get the code.',
       '**The hub log** when there is no channel or sending fails: `docker logs dockup`.',
-      '**A protected file on the server, always**: `docker exec dockup sh -c \'cat /var/lib/dockup/password-reset/*.txt\'`. The folder is 0700 and the file 0600; Dockup deletes it when the link is used or expires.',
+      '**A protected file on the server, always**: `docker exec dockup sh -c \'cat /var/lib/dockup/password-reset/*.txt\'`. The folder is 0700 and the file 0600; Dockup deletes it when the code is used or expires.',
     ]),
-    dP('A reset signs out every session of the account, goes in the audit log and is reported to the other admins. Without `DOCKUP_URL` set, the file holds the path to put after your own address instead of a whole link.'),
+    dP('Type the code in the panel, then your new password. The code only works for the account you entered, and a reset signs out every session of the account, goes in the audit log and is reported to the other admins.'),
     dNote('', '`DOCKUP_DEV_MODE=1` skips the authenticator code on resets, for a hub on your own machine. Admins get a popup asking to turn it off when the hub is opened at a real address.'),
     dH('Sessions end when idle'),
     dP('After no activity, admins are signed out after 1 hour, operators after 30 minutes and viewers after 15 minutes, with a warning and **Stay signed in** two minutes before. API tokens are not affected.'),
@@ -7780,7 +7758,7 @@ function nudges() {
     if (!warned) {
       modal({ title: 'Turn off dev mode', tone: 'danger', sub: 'This hub is open at ' + (boot.dev.address || location.host) + ', and DOCKUP_DEV_MODE=1 is still set.',
         body: h('div', { class: 'stack' },
-          h('div', {}, 'In dev mode a password reset skips the authenticator code, so a reset link alone is enough to take over an account. That is fine on your own machine, not on a real address.'),
+          h('div', {}, 'In dev mode a password reset skips the authenticator code, so a reset code alone is enough to take over an account. That is fine on your own machine, not on a real address.'),
           h('b', {}, 'Remove this line from the environment of the dockup service in your compose file:'),
           h('div', { class: 'code-box' }, h('code', {}, 'DOCKUP_DEV_MODE: "1"')),
           h('b', {}, 'Then recreate the container:'),
@@ -7794,7 +7772,7 @@ function nudges() {
     let seen = 0;
     try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) { /* storage unavailable */ }
     const fresh = boot.resets.filter((x) => new Date(x.time).getTime() > seen);
-    fresh.slice(0, 3).forEach((x) => toast(x.login + '\'s password was reset with a reset link ' + ago(x.time) + (x.how ? ' (' + x.how + ')' : '') + (x.ip ? ' from ' + x.ip : '') + '. Every session of that account was signed out.',
+    fresh.slice(0, 3).forEach((x) => toast(x.login + '\'s password was reset with a reset code ' + ago(x.time) + (x.how ? ' (' + x.how + ')' : '') + (x.ip ? ' from ' + x.ip : '') + '. Every session of that account was signed out.',
       'warn', { title: 'Password reset', ms: 0, action: { label: 'Audit log', run: () => go('#/audit') } }));
     if (fresh.length) { try { localStorage.setItem(key, String(Math.max(...fresh.map((x) => new Date(x.time).getTime())))); } catch (e) { /* storage unavailable */ } }
   }
@@ -7813,7 +7791,7 @@ function nudges() {
         h('li', {}, 'Anyone who learns your password (reused elsewhere, typed into a phishing page, left in a .env file) can sign in as you.'),
         h('li', {}, admin ? 'As you, they could deploy any project, read and change env files, run commands on your servers, add users and change every setting.'
           : 'As you, they could deploy your projects, change their env files and run their commands on your servers.'),
-        h('li', {}, 'A password reset link alone is enough to take over your account.'),
+        h('li', {}, 'A password reset code alone is enough to take over your account.'),
         h('li', {}, 'Admins see on Users & Roles who has not set it up.')),
       h('div', { class: 'sub' }, 'Add an authenticator app (a 6-digit code after your password) or a passkey (your fingerprint, face or device PIN). It takes about a minute. This reminder comes back every day until you do.')),
     onclose: later,
@@ -7831,7 +7809,6 @@ async function route() {
   const gp = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   if (boot.user && guideNav && gp[0] === 'guide') { lastHash = location.hash; guideNav(gp[1]); return; }
   runCleanups();
-  if (resetFromHash()) return renderReset();
   if (!boot.user) return renderAuth();
   lastHash = location.hash;
   const gen = ++routeGen;
@@ -7898,7 +7875,6 @@ async function start() {
     return;
   }
   rememberName(boot.user);
-  if (resetFromHash()) return renderReset();
   if (!boot.user) return renderAuth();
   sessionWatch(boot.session);
   bootHello(firstName(boot.user));
