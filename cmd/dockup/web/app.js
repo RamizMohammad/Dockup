@@ -1197,7 +1197,7 @@ function resetLadder() {
   const step = (n, ic, t, d, extra) => h('div', { class: 'rs-step' }, h('span', { class: 'rs-n' }, n),
     h('div', { class: 'grow' }, h('b', {}, icon(ic), t), h('div', { class: 'sub' }, d), extra || null));
   return h('div', { class: 'rs-ladder' }, h('div', { class: 'rs-h' }, 'How Dockup tries to reach you'),
-    step('1', 'shield', 'Your authenticator app', 'If your account has one, this panel asks for its 6-digit code or a recovery code too, so the reset code alone is not enough.'),
+    step('1', 'shield', 'Your authenticator app', 'If your account has one, its 6-digit code (or a recovery code) can stand in for the reset code. With the reset code instead, the panel asks for the app\'s code too, so the reset code alone is not enough.'),
     step('2', 'telegram', 'Your own reset channel', 'Telegram or email, if you set one under Account & Security > Password reset messages. The code never goes to a project\'s alert channels, which are often shared groups.'),
     step('3', 'terminal', 'The hub log', 'When there is no reset channel, or sending fails:', h('div', { class: 'code-box' }, h('code', {}, 'docker logs dockup'), copyBtn('docker logs dockup', 'Command'))),
     step('4', 'file', 'A protected file on the server', 'Always. The file can only be read with access to the server, and Dockup deletes it once the code is used or expires.'));
@@ -1225,17 +1225,18 @@ function forgotForm(back) {
 // for the new password (and the authenticator code when the account has one).
 function forgotDone(name, r, backBtn) {
   const box = h('div', { class: 'stack' });
-  const code = h('input', { class: 'inp mono', placeholder: 'XXXX-XXXX-XXXX', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '20', required: true, autofocus: true, 'aria-label': 'Reset code' });
+  const code = h('input', { class: 'inp mono', placeholder: 'XXXX-XXXX-XXXX or 123456', autocomplete: 'one-time-code', autocapitalize: 'characters', spellcheck: 'false', maxlength: '20', required: true, autofocus: true, 'aria-label': 'Reset code or authenticator code' });
   const err = h('div', { class: 'err', role: 'alert' });
   const btn = h('button', { class: 'btn primary auth-go', type: 'submit' }, 'Check code', icon('right'));
   const f = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; busy(btn, true, 'Checking…');
     try {
       const info = await api('POST', '/api/login/reset/check', { login: name, code: code.value.trim() });
-      clear(box).append(resetStep(name, code.value.trim(), info, backBtn));
+      clear(box).append(resetStep(info, backBtn));
     } catch (x) { err.textContent = x.message; shake(f); code.select(); } finally { busy(btn, false); }
   } },
-  h('label', { class: 'f' }, 'Reset code', h('div', { class: 'inp-ic' }, icon('key'), code)), err, btn);
+  h('label', { class: 'f' }, 'Reset code or authenticator code', h('div', { class: 'inp-ic' }, icon('key'), code)),
+  h('div', { class: 'hint' }, 'The 12-character code from the server. If your account has an authenticator app, its 6-digit code (or a recovery code) works here too.'), err, btn);
   box.append(
     h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'If ', h('b', {}, name), ' signs in with a password, a reset code is ready. It works once, for ' + (r.minutes || 15) + ' minutes, only for this account, and asking again replaces it.')),
     h('div', { class: 'stack', style: { gap: '8px' } }, h('b', {}, 'Read the code on the server'),
@@ -1245,7 +1246,7 @@ function forgotDone(name, r, backBtn) {
     h('div', { class: 'flex' }, backBtn));
   return box;
 }
-function resetStep(name, resetCode, info, backBtn) {
+function resetStep(info, backBtn) {
   const box = h('div', { class: 'stack' });
   const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true, minlength: '10', autofocus: true });
   const pw2 = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password', required: true });
@@ -1268,11 +1269,11 @@ function resetStep(name, resetCode, info, backBtn) {
     if (info.code && !totp.value.trim()) { err.textContent = 'Enter the code from your authenticator app'; return; }
     busy(btn, true, 'Saving…');
     try {
-      await api('POST', '/api/login/reset', { login: name, code: resetCode, password: pw.value, totp: totp.value.trim() });
+      await api('POST', '/api/login/reset', { ticket: info.ticket, password: pw.value, totp: totp.value.trim() });
       clear(box).append(h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Password changed. Every session of ' + (info.name || info.login) + ' was signed out. Sign in with the new password' + (info.code ? ' and your authenticator code' : '') + '.')),
         h('button', { class: 'btn primary auth-go', type: 'button', onclick: () => backBtn.click() }, 'Sign in', icon('right')));
     } catch (x) {
-      if (x.status === 410 || x.status === 403 && !info.code) { clear(box).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, x.message)), h('div', { class: 'flex' }, backBtn)); return; }
+      if (x.status === 410) { clear(box).append(h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, x.message)), h('div', { class: 'flex' }, backBtn)); return; }
       err.textContent = x.message; shake(f);
     } finally { busy(btn, false); }
   } },
@@ -1282,10 +1283,10 @@ function resetStep(name, resetCode, info, backBtn) {
   info.code && info.recovery ? h('div', { class: 'flex' }, swap) : null,
   err, btn);
   box.append(
-    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Code accepted for ' + (info.name || info.login) + ' (' + info.login + '). Choose a new password before ' + new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + '.')),
-    h('div', { class: 'rs-via' }, h('span', { class: 'um-lbl' }, 'How the code reached you'), h('div', {}, info.via || 'the reset file on the server')),
+    h('div', { class: 'callout ok' }, icon('check'), h('div', {}, 'Accepted for ' + (info.name || info.login) + ' (' + info.login + '). Choose a new password before ' + new Date(info.expires).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + '.')),
+    h('div', { class: 'rs-via' }, h('span', { class: 'um-lbl' }, 'How you got in'), h('div', {}, info.via || 'the reset file on the server')),
     info.skipped ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, 'Dev mode is on (DOCKUP_DEV_MODE=1), so the authenticator code is skipped. Turn dev mode off in your compose file once the hub is on a real address.')) : null,
-    info.code ? h('div', { class: 'callout info' }, icon('shield'), h('div', {}, 'This account has an authenticator app, so its code is needed too.')) : null,
+    info.code ? h('div', { class: 'callout info' }, icon('shield'), h('div', {}, 'This account has an authenticator app, so its code is needed too. Had you typed it in the first step, it would not be asked again.')) : null,
     f, h('div', { class: 'flex' }, backBtn));
   return box;
 }
@@ -7618,7 +7619,7 @@ const GUIDE = [
     dH('Forgot password'),
     dP('Press **Forgot password?** on the sign-in page and enter your username or email. Dockup makes a reset code that works once, for 15 minutes, and opens a panel right there that asks for it. It tries to get the code to you in this order:'),
     dList([
-      '**Authenticator app**: if your account has one, the panel asks for its code or a recovery code too, so the reset code alone is not enough.',
+      '**Authenticator app**: if your account has one, type its 6-digit code (or a recovery code) in place of the reset code. With the reset code instead, the panel asks for the app\'s code too, so the reset code alone is not enough.',
       '**Your own reset channel**: your private Telegram chat or your email, set under **Account & Security → Password reset messages** (it needs your current password). Group chats and project alert channels never get the code.',
       '**The hub log** when there is no channel or sending fails: `docker logs dockup`.',
       '**A protected file on the server, always**: `docker exec dockup sh -c \'cat /var/lib/dockup/password-reset/*.txt\'`. The folder is 0700 and the file 0600; Dockup deletes it when the code is used or expires.',

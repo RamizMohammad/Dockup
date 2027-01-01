@@ -66,7 +66,8 @@ type Hub struct {
 	totpPend  map[string]totpPending // userID -> authenticator being set up
 	mfaPend   map[string]*mfaPending // sha256(cookie) -> sign-in waiting for a code
 	wanChal   map[string]wanChallenge
-	resetPend map[string]*resetPending // sha256(token) -> password reset waiting to be used
+	resetPend map[string]*resetPending // sha256(code) -> password reset waiting to be used
+	resetTix  map[string]*resetTicket  // sha256(ticket) -> password step opened by a code
 	ghAPI     string                   // GitHub REST API base (tests point it at a fake)
 	ghWeb     string                   // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
@@ -111,6 +112,7 @@ func New(cfg Config) (*Hub, error) {
 		mfaPend:   map[string]*mfaPending{},
 		wanChal:   map[string]wanChallenge{},
 		resetPend: map[string]*resetPending{},
+		resetTix:  map[string]*resetTicket{},
 		agentRun:  map[string]map[string]bool{},
 		agentUpd:  map[string]string{},
 		updates:   map[string]*agentUpdate{},

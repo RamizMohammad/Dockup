@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"log"
 	"math/big"
@@ -137,6 +138,11 @@ func (h *Hub) cleanResets(now time.Time) {
 	for k, p := range h.resetPend {
 		if now.After(p.exp) {
 			h.dropResetLocked(k)
+		}
+	}
+	for k, t := range h.resetTix {
+		if now.After(t.exp) {
+			delete(h.resetTix, k)
 		}
 	}
 }
@@ -325,21 +331,117 @@ func maskEmail(e string) string {
 	return e[:1] + "···" + e[at:]
 }
 
-const resetGone = "this reset code no longer works: ask for a new one"
+const resetGone = "this reset has expired or was already used: start again with Forgot password"
 
-// pendingReset returns a copy of the reset that code opens for the account
-// named login (its login or email), if it still works. Wrong codes count
-// against the address and the name, so guessing stops long before a code
-// could be found.
-func (h *Hub) pendingReset(r *http.Request, login, code string) (string, *resetPending, int, string) {
-	name := strings.ToLower(strings.TrimSpace(login))
-	if name == "" || len(normCode(code)) != 12 {
-		return "", nil, 400, "enter your username and the 12-character code from the server"
+// resetTicket is what the code step hands the panel: the right to set a new
+// password for one account for 10 minutes, once.
+type resetTicket struct {
+	uid, login string
+	method     string // reset code | authenticator code | recovery code, N left
+	key        string // the reset code's key, when a reset code was used
+	exp        time.Time
+	tries      int // wrong authenticator codes on the password step
+}
+
+const ticketTTL = 10 * time.Minute
+
+// POST /api/login/reset/check {login, code}: the code step. It takes the
+// reset code from the server, or, for an account with an authenticator app,
+// a current code from the app (or a recovery code). Either opens the
+// password step; a wrong code looks the same whether or not the account
+// exists or has an app.
+func (h *Hub) handleResetCheck(w http.ResponseWriter, r *http.Request) {
+	var b struct{ Login, Code string }
+	if readJSON(r, &b) != nil {
+		fail(w, 400, "bad request")
+		return
+	}
+	name := strings.ToLower(strings.TrimSpace(b.Login))
+	code := strings.TrimSpace(b.Code)
+	n := len(normCode(code))
+	if name == "" || (n != 12 && n != 6) {
+		fail(w, 400, "enter your username and the code: the 12-character reset code from the server, or the 6-digit code from your authenticator app")
+		return
 	}
 	ip := h.clientIP(r)
 	if h.limited("resetcode|"+name, 10) || h.limited("resetcodeip|"+ip, 20) {
-		return "", nil, 429, "too many wrong codes: try again in 15 minutes"
+		fail(w, 429, "too many wrong codes: try again in 15 minutes")
+		return
 	}
+	var t *resetTicket
+	via := ""
+	if n == 12 {
+		if key, p := h.findReset(name, code); p != nil {
+			t = &resetTicket{uid: p.uid, login: p.login, method: "reset code", key: key}
+			via = p.via
+		}
+	}
+	if t == nil {
+		// the authenticator app (or a recovery code) in place of the reset code
+		var u *store.User
+		h.db.View(func(s *store.State) {
+			for _, x := range s.Users {
+				if (strings.EqualFold(x.Login, name) || (x.Email != "" && strings.EqualFold(x.Email, name))) &&
+					x.Allows("password") && x.PassHash != "" && x.HasTOTP() {
+					cp := *x
+					u = &cp
+					return
+				}
+			}
+		})
+		// wrong codes here count on their own key, so a stranger cannot
+		// lock the account's normal 2-step sign-in from this page
+		if u != nil && !h.limited("mfa|"+u.ID, 10) && !h.limited("resetmfa|"+u.ID, 10) {
+			if ok, rec, left := h.useSecondFactor(u.ID, code); ok {
+				h.clearHits("resetmfa|" + u.ID)
+				t = &resetTicket{uid: u.ID, login: u.Login, method: "authenticator code"}
+				via = "your authenticator app, in place of the reset code"
+				if rec {
+					t.method = fmt.Sprintf("recovery code, %d left", left)
+					via = "a recovery code, in place of the reset code"
+				}
+			} else {
+				h.hit("resetmfa|"+u.ID, 10, 15*time.Minute)
+			}
+		}
+	}
+	if t == nil {
+		h.hit("resetcode|"+name, 10, 15*time.Minute)
+		h.hit("resetcodeip|"+ip, 20, 15*time.Minute)
+		fail(w, 403, "that code does not match or has expired: a reset code works once, for 15 minutes, and an authenticator code only for an account that has the app turned on")
+		return
+	}
+	h.clearHits("resetcode|" + name)
+	raw := make([]byte, 32)
+	rand.Read(raw)
+	tok := base64.RawURLEncoding.EncodeToString(raw)
+	t.exp = time.Now().Add(ticketTTL)
+	h.mu.Lock()
+	for k, x := range h.resetTix { // one open password step per account
+		if x.uid == t.uid {
+			delete(h.resetTix, k)
+		}
+	}
+	h.resetTix[store.Hash(tok)] = t
+	h.mu.Unlock()
+	out := map[string]any{"ticket": tok, "login": t.login, "expires": t.exp, "via": via, "dev": h.cfg.DevMode, "method": t.method}
+	h.db.View(func(s *store.State) {
+		if u := userByID(s, t.uid); u != nil {
+			usedApp := t.key == ""
+			out["name"] = firstNonEmpty(u.Name, u.Login)
+			out["code"] = u.HasTOTP() && !h.cfg.DevMode && !usedApp
+			out["skipped"] = u.HasTOTP() && h.cfg.DevMode && !usedApp
+			out["recovery"] = u.TOTP != nil && len(u.TOTP.Recovery) > 0
+			out["passkeys"] = len(u.Passkeys)
+		}
+	})
+	h.audit(r, t.login, "user.password.reset.code", "code step passed with "+t.method)
+	writeJSON(w, 200, out)
+}
+
+// findReset returns the pending reset that code opens for the account named
+// name (its login or email), if it still works.
+func (h *Hub) findReset(name, code string) (string, *resetPending) {
 	key := resetKey(code)
 	var p *resetPending
 	h.mu.Lock()
@@ -352,65 +454,44 @@ func (h *Hub) pendingReset(r *http.Request, login, code string) (string, *resetP
 		}
 	}
 	h.mu.Unlock()
-	if p != nil {
-		match := false
-		h.db.View(func(s *store.State) {
-			if u := userByID(s, p.uid); u != nil {
-				match = strings.EqualFold(u.Login, name) || (u.Email != "" && strings.EqualFold(u.Email, name))
-			}
-		})
-		if !match {
-			p = nil
-		}
-	}
 	if p == nil {
-		h.hit("resetcode|"+name, 10, 15*time.Minute)
-		h.hit("resetcodeip|"+ip, 20, 15*time.Minute)
-		return "", nil, 403, "that code does not match or has expired: a code works once, for 15 minutes. Ask for a new one if you need to"
+		return "", nil
 	}
-	return key, p, 0, ""
-}
-
-// POST /api/login/reset/check {login, code}: the code is right; what the
-// panel needs for the next step.
-func (h *Hub) handleResetCheck(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Login, Code string }
-	if readJSON(r, &b) != nil {
-		fail(w, 400, "bad request")
-		return
-	}
-	_, p, status, msg := h.pendingReset(r, b.Login, b.Code)
-	if p == nil {
-		fail(w, status, msg)
-		return
-	}
-	out := map[string]any{"login": p.login, "expires": p.exp, "via": p.via, "dev": h.cfg.DevMode}
+	match := false
 	h.db.View(func(s *store.State) {
 		if u := userByID(s, p.uid); u != nil {
-			out["name"] = firstNonEmpty(u.Name, u.Login)
-			out["code"] = u.HasTOTP() && !h.cfg.DevMode
-			out["skipped"] = u.HasTOTP() && h.cfg.DevMode
-			out["recovery"] = u.TOTP != nil && len(u.TOTP.Recovery) > 0
-			out["passkeys"] = len(u.Passkeys)
+			match = strings.EqualFold(u.Login, name) || (u.Email != "" && strings.EqualFold(u.Email, name))
 		}
 	})
-	writeJSON(w, 200, out)
+	if !match {
+		return "", nil
+	}
+	return key, p
 }
 
-// POST /api/login/reset {login, code, password, totp}: sets the new password.
+// POST /api/login/reset {ticket, password, totp}: sets the new password.
+// After a reset code, an account with an authenticator app gives its code
+// here as well; after the app's code, it is not asked again.
 func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 	if h.hit("ip|"+h.clientIP(r), 30, 10*time.Minute) {
 		fail(w, 429, "too many attempts, try later")
 		return
 	}
-	var b struct{ Login, Code, Password, TOTP string }
+	var b struct{ Ticket, Password, TOTP string }
 	if readJSON(r, &b) != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	key, p, status, msg := h.pendingReset(r, b.Login, b.Code)
-	if p == nil {
-		fail(w, status, msg)
+	tkey := store.Hash(strings.TrimSpace(b.Ticket))
+	h.mu.Lock()
+	var t *resetTicket
+	if x := h.resetTix[tkey]; x != nil && time.Now().Before(x.exp) && (x.key == "" || h.resetPend[x.key] != nil) {
+		cp := *x
+		t = &cp
+	}
+	h.mu.Unlock()
+	if t == nil || strings.TrimSpace(b.Ticket) == "" {
+		fail(w, 410, resetGone)
 		return
 	}
 	if len(b.Password) < 10 {
@@ -419,23 +500,26 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	var u *store.User
 	h.db.View(func(s *store.State) {
-		if x := userByID(s, p.uid); x != nil && x.Allows("password") {
+		if x := userByID(s, t.uid); x != nil && x.Allows("password") {
 			cp := *x
 			u = &cp
 		}
 	})
 	if u == nil {
 		h.mu.Lock()
-		h.dropResetLocked(key)
+		delete(h.resetTix, tkey)
 		h.mu.Unlock()
 		fail(w, 410, resetGone)
 		return
 	}
-	second := "no authenticator on the account"
-	if u.HasTOTP() {
-		if h.cfg.DevMode {
-			second = "authenticator skipped (DOCKUP_DEV_MODE)"
-		} else {
+	how := t.method
+	if t.key != "" { // a reset code: the authenticator app, when the account has one
+		switch {
+		case !u.HasTOTP():
+			how += ", no authenticator on the account"
+		case h.cfg.DevMode:
+			how += ", authenticator skipped (DOCKUP_DEV_MODE)"
+		default:
 			if strings.TrimSpace(b.TOTP) == "" {
 				fail(w, 400, "enter the code from your authenticator app")
 				return
@@ -450,10 +534,11 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 				h.audit(r, u.Login, "user.password.reset.failed", "wrong authenticator code in the reset panel")
 				h.mu.Lock()
 				over := false
-				if x := h.resetPend[key]; x != nil {
+				if x := h.resetTix[tkey]; x != nil {
 					x.tries++
 					if x.tries >= 5 {
-						h.dropResetLocked(key)
+						delete(h.resetTix, tkey)
+						h.dropResetLocked(t.key)
 						over = true
 					}
 				}
@@ -466,20 +551,25 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.clearHits("mfa|" + u.ID)
-			second = "authenticator code"
+			how += ", authenticator code"
 			if rec {
-				second = fmt.Sprintf("recovery code, %d left", left)
+				how += fmt.Sprintf(" (recovery code, %d left)", left)
 			}
 		}
 	}
 	nh := hashPassword(b.Password) // slow: outside the store lock
 	h.mu.Lock()
-	if h.resetPend[key] == nil { // used by another request meanwhile
+	if h.resetTix[tkey] == nil { // used by another request meanwhile
 		h.mu.Unlock()
 		fail(w, 410, resetGone)
 		return
 	}
-	h.dropResetLocked(key)
+	delete(h.resetTix, tkey)
+	for k, p := range h.resetPend { // every open reset code of the account ends
+		if p.uid == u.ID {
+			h.dropResetLocked(k)
+		}
+	}
 	for k, m := range h.mfaPend { // sign-ins waiting for a code
 		if m.uid == u.ID {
 			delete(h.mfaPend, k)
@@ -504,9 +594,9 @@ func (h *Hub) handleReset(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Sessions = out
 	})
-	h.audit(r, u.Login, "user.password.reset", u.Login+" · reset code, "+second)
-	log.Printf("password of %s was reset with a reset code (%s); every session of it was signed out", u.Login, second)
-	go h.tellAdmins(*u, second, h.clientIP(r))
+	h.audit(r, u.Login, "user.password.reset", u.Login+" · "+how)
+	log.Printf("password of %s was reset (%s); every session of it was signed out", u.Login, how)
+	go h.tellAdmins(*u, how, h.clientIP(r))
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -522,7 +612,7 @@ func (h *Hub) tellAdmins(who store.User, second, ip string) {
 		}
 	})
 	for _, a := range admins {
-		summary := who.Login + " reset their password with a reset code from " + orWord(ip, "an unknown address") + " (2-step: " + second +
+		summary := who.Login + " reset their password from " + orWord(ip, "an unknown address") + " (" + second +
 			"). Every session of that account was signed out. Not expected? Check the audit log."
 		if _, why := h.sendToOwn(a, "🛡️", "Security: "+who.Login+"'s password was reset", summary, ""); why != "" {
 			log.Printf("could not tell %s about the reset of %s: %s", a.Login, who.Login, why)
