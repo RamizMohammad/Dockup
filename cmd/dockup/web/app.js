@@ -2166,6 +2166,15 @@ function projectSections(projects, sections, opts) {
   return out;
 }
 
+// srcShort trims a source for the card: owner/repo for GitHub, host/path
+// for other git hosts, the plain path for a folder; the full text is the tooltip
+function srcShort(p) {
+  let t = String(p.source || '').trim();
+  if (p.kind !== 'git') return t;
+  t = t.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/^([^/:]+):(?!\d+\/)/, '$1/').replace(/\.git$/i, '').replace(/\/+$/, '');
+  return t.replace(/^(www\.)?github\.com\//i, '');
+}
+
 function projectCard(p) {
   const run = p.running, last = p.last;
   const state = p.disabled ? 'off' : run ? 'run' : !last ? 'none' : last.status === 'success' ? 'ok' : last.status === 'failed' ? 'bad' : 'none';
@@ -2181,18 +2190,22 @@ function projectCard(p) {
       h('button', { class: 'btn sm', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('down')));
   } else act = h('button', { class: 'btn sm ghost', type: 'button', 'aria-label': 'More actions', onclick: (e) => { e.stopPropagation(); actionMenu(e.currentTarget, p); } }, icon('more'));
   const mood = { run: 'busy', ok: 'happy', bad: 'worried', off: 'sleepy' }[state] || 'calm';
+  const dotc = { ok: 'ok', bad: 'bad' }[state] || '';
   return h('div', { class: 'pc pc-' + state },
     h('div', { class: 'pc-top' }, projIcon(p, 'pc-logo', () => mascot(mood, null, 'pc-dh')),
-      h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
-      p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
-      p.down && p.down.length ? h('a', { class: 'badge bad', href: '#/projects/' + p.id, title: 'Down: ' + p.down.join(', ') }, h('span', { class: 'dot sm bad' }), p.down.length === 1 ? p.down[0] + ' down' : p.down.length + ' services down') : null,
-      h('span', { class: 'tag pc-srv', title: 'Server' }, p.server || '?')),
-    h('div', { class: 'pc-src', title: p.source + (p.liveBranch ? '. Running a one-off deploy of branch ' + p.liveBranch : '') }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, p.source),
-      p.liveBranch ? h('span', { class: 'badge warn br-tag' }, icon('branch'), p.liveBranch) : null),
+      h('div', { class: 'pc-id' },
+        h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
+        h('div', { class: 'pc-src', title: p.source + (p.liveBranch ? '. Running a one-off deploy of branch ' + p.liveBranch : '') }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, srcShort(p)),
+          p.liveBranch ? h('span', { class: 'badge warn br-tag' }, icon('branch'), p.liveBranch) : null)),
+      p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history)),
+    h('div', { class: 'pc-meta' },
+      h('span', { class: 'pc-srv', title: 'Server: ' + (p.server || '?') }, icon('server'), h('span', {}, p.server || '?')),
+      p.down && p.down.length ? h('a', { class: 'badge bad', href: '#/projects/' + p.id, title: 'Down: ' + p.down.join(', ') }, h('span', { class: 'dot sm bad' }), p.down.length === 1 ? p.down[0] + ' down' : p.down.length + ' services down') : null),
     p.folder ? h('span', { class: 'pc-fold' }, p.folder) : null,
     h('div', { class: 'pc-hist', title: 'Last 12 builds, oldest first' }, histBars(p.history, !!run)),
     h('div', { class: 'pc-foot' },
-      h('div', { class: 'pc-status' }, status, h('span', { class: 'faint' }, run ? (TRIGGER[run.trigger] || run.trigger) : last ? ago(last.finished) + (d !== null ? ' · ' + dur(d) : '') : (p.trigger || ''))),
+      h('div', { class: 'pc-status' }, h('div', { class: 'pc-st' }, dotc ? h('span', { class: 'dot ' + dotc }) : null, status),
+        h('span', { class: 'faint' }, run ? (TRIGGER[run.trigger] || run.trigger) : last ? ago(last.finished) + (d !== null ? ' · ' + dur(d) : '') : (p.trigger || ''))),
       act),
     run && run.status === 'running' ? h('div', { class: 'progress pc-prog' }, h('i')) : null);
 }
