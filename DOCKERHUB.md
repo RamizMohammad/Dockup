@@ -90,6 +90,8 @@ The agent connects out to the hub; the panel shows it online within seconds.
 | `DOCKUP_GITHUB_CLIENT_ID` / `_SECRET` | – | Sign in with GitHub |
 | `DOCKUP_GOOGLE_CLIENT_ID` / `_SECRET` | – | Sign in with Google |
 | `DOCKUP_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_NAME` | – | Any OIDC provider (Keycloak, Authentik, Okta, Entra…) |
+| `DOCKUP_RESET_2FA` | – | Remove that account's authenticator app and passkeys at start (lost phone, no other admin) |
+| `DOCKUP_DEV_MODE` | off | `1` on your own machine only: password resets skip the authenticator code |
 | `DOCKUP_HUB` / `DOCKUP_TOKEN` | – | Agent mode: hub URL and server token |
 
 Names from the earlier DeployHub releases (`DEPLOYHUB_*`) are still accepted.
@@ -99,6 +101,7 @@ Names from the earlier DeployHub releases (`DEPLOYHUB_*`) are still accepted.
 - Dockup drives the host Docker daemon through the socket, which is **root-equivalent**: treat admin access to Dockup like root on those servers.
 - Put TLS in front (Caddy, nginx, Traefik) and set `DOCKUP_URL` and `DOCKUP_TRUST_PROXY=1`.
 - Back up `/var/lib/dockup` **including `secret.key`** (or set `DOCKUP_SECRET_KEY`); without it, stored credentials cannot be decrypted.
+- Forgot password writes a one-time, 15-minute reset link to a `0600` file in the data folder (and to your own Telegram chat or email if you set one), and asks for the authenticator code too.
 - The first admin needs a one-time setup code, logins are rate limited per IP and per account, builds never see Dockup's own secrets, and API and agent tokens are stored hashed.
 
 ## Tags

@@ -25,6 +25,7 @@ Names from the earlier DeployHub releases (`DEPLOYHUB_*`) are still accepted.
 | `DOCKUP_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_NAME` | – | Any OIDC provider (Keycloak, Authentik, Okta, Entra…) |
 | `DOCKUP_IDLE_ADMIN` / `_OPERATOR` / `_VIEWER` | `60` / `30` / `15` | Minutes without activity before a session of that role is signed out |
 | `DOCKUP_RESET_2FA` | – | A login or email: that account's authenticator app and passkeys are removed when the hub starts. Remove it again after use |
+| `DOCKUP_DEV_MODE` | off | `1` on your own machine only: a password reset skips the authenticator code. Admins get a popup when the hub is opened at a real address with it on |
 | `DOCKUP_HUB` / `DOCKUP_TOKEN` | – | Agent mode: hub URL and server token |
 
 ## Compose file variables

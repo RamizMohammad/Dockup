@@ -28,6 +28,7 @@ services:
       # DOCKUP_ADMIN_USER: admin
       # DOCKUP_ADMIN_PASSWORD: change-me-please
       # DOCKUP_ADMIN_EMAIL: you@example.com       # invite an SSO admin instead
+      # DOCKUP_DEV_MODE: "1"                       # own machine only: password resets skip the authenticator code
       # DOCKUP_GITHUB_CLIENT_ID: ""
       # DOCKUP_GITHUB_CLIENT_SECRET: ""
       # DOCKUP_GOOGLE_CLIENT_ID: ""

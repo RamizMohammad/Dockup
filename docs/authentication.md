@@ -44,6 +44,50 @@ Every account can add both from **Account & Security**.
 - **Lost phone or key:** use a recovery code, or an admin opens **Users & Roles → Reset 2-step** to turn off the app
   or remove passkeys. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.
 
+## Forgot password
+
+**Forgot password?** on the sign-in page makes a one-time reset link for an account that signs in with a password.
+The page answers the same way whether or not the account exists, and shows how Dockup tries to reach you:
+
+1. **Authenticator app.** If the account has one, the reset page asks for its code (or a recovery code) as well, so
+   the link alone is not enough. `DOCKUP_DEV_MODE=1` skips this (see below).
+2. **Your own reset channel.** Under **Account & Security → Password reset messages** each person can choose their
+   private chat with a saved Telegram bot, or their own email address through a saved email credential. Setting it
+   needs the current password. Telegram group and channel IDs (starting with `-`) are refused, and the link never
+   goes to a project's alert channels or to a credential's usual recipients, because those are often shared.
+3. **The hub log**, when there is no reset channel or sending fails: `docker logs dockup`.
+4. **A file on the server, always:** `<data dir>/password-reset/<account id>.txt`. The folder is mode `0700` and the
+   file `0600`, so only the hub's own user (root in the container) and people with root on the server can read it.
+   Read it with `docker exec dockup sh -c 'cat /var/lib/dockup/password-reset/*.txt'` or, on the server,
+   `sudo sh -c 'cat /var/lib/dockup/password-reset/*.txt'`. The sign-in page shows both commands with your data path.
+
+How the link is protected:
+
+- It works **once, for 15 minutes**. Asking again replaces it, and at most 3 links per account are made per 15
+  minutes. Only its SHA-256 is kept, in memory, so a restart ends every open link (and removes the files).
+- Without `DOCKUP_URL`, Dockup only writes a whole link when you opened the page on `localhost`; otherwise it writes
+  the path (`/#/reset/…`) to put after your own address, so a forged `Host` header cannot make a link to another site.
+- The token stays in the part of the address after `#`, which browsers never send to servers or in a `Referer`.
+- Five wrong authenticator codes end the link. Requests, checks and codes are rate limited per address and account.
+- A reset signs out **every session** of the account, lifts the sign-in lockout, is written to the audit log, is
+  sent to every other admin's own reset channel, and shows as a notice to admins the next time they open Dockup.
+
+Accounts that sign in only with SSO have no Dockup password to reset. A passkey is the quicker way back in, if the
+account has one.
+
+## Dev mode
+
+`DOCKUP_DEV_MODE=1` is for a hub on your own machine: a password reset does not ask for the authenticator code. When
+an admin opens the hub at an address that is not `localhost` while dev mode is on, a popup asks them to remove the
+variable from the compose file and recreate the container, and the hub log warns at start when `DOCKUP_URL` is a
+real address. Leave it unset on a server.
+
+## 2-step reminders
+
+Admins and operators without an authenticator app or a passkey see a popup after signing in that explains what a
+password alone puts at risk. **Remind me tomorrow** hides it for a day; it comes back every day until they add one.
+On **Users & Roles** admins see a **No 2-step** chip on those people and a line listing them at the top.
+
 ## Session length
 
 Sessions end after a stretch without activity, by role: **admins 1 hour, operators 30 minutes, viewers 15 minutes**
