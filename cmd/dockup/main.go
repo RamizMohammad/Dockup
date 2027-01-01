@@ -57,6 +57,9 @@ hub environment:
                               sign-out (default 60 / 30 / 15)
   DOCKUP_RESET_2FA=<login>    remove that account's authenticator app and
                               passkeys at start (lost phone, no other admin)
+  DOCKUP_DEV_MODE=1           hub on your own machine: a password reset skips
+                              the authenticator code (admins are warned when
+                              the hub is reached at a real address)
   DOCKUP_GITHUB_CLIENT_ID / _SECRET   (or connect a GitHub App in System Settings)
   DOCKUP_GOOGLE_CLIENT_ID / _SECRET
   DOCKUP_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET / _NAME
@@ -105,6 +108,7 @@ func main() {
 			Idle: map[string]time.Duration{"admin": minutes("IDLE_ADMIN"), "operator": minutes("IDLE_OPERATOR"),
 				"viewer": minutes("IDLE_VIEWER")},
 			ResetMFA: envx.Get("RESET_2FA"),
+			DevMode:  envx.Get("DEV_MODE") == "1",
 		})
 		if err != nil {
 			log.Fatal(err)

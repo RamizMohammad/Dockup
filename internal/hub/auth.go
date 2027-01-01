@@ -234,7 +234,7 @@ func publicUser(u *store.User) map[string]any {
 		servers = []store.ServerRole{}
 	}
 	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "email": u.Email, "role": u.Role, "provider": u.Provider, "avatar": u.Avatar,
-		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys), "limited": u.Limited, "access": access, "servers": servers}
+		"totp": u.HasTOTP(), "passkeys": len(u.Passkeys), "resetVia": u.ResetVia != nil, "limited": u.Limited, "access": access, "servers": servers}
 }
 
 // ---------- first-run setup ----------
@@ -409,6 +409,10 @@ func (h *Hub) handleBoot(w http.ResponseWriter, r *http.Request) {
 			if mv := h.moveBanner(); mv != nil {
 				out["move"] = mv
 			}
+			out["resets"] = h.recentResets(p.user.Login)
+			if h.cfg.DevMode {
+				out["dev"] = map[string]any{"on": true, "exposed": !localURL(h.baseURL(r)), "address": h.instanceName(r)}
+			}
 		}
 	} else if mp := h.mfaState(r); mp != nil {
 		out["mfa"] = mp
@@ -566,6 +570,7 @@ func (h *Hub) janitor(ctx interface{ Done() <-chan struct{} }) {
 				}
 			}
 			h.mu.Unlock()
+			h.cleanResets(now)
 		}
 	}
 }

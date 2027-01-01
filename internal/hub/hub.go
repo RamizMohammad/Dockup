@@ -38,6 +38,10 @@ type Config struct {
 	// ResetMFA names an account (login or email) whose authenticator app and
 	// passkeys are removed at start: the way back in when nobody can.
 	ResetMFA string
+	// DevMode (DOCKUP_DEV_MODE=1) is for a hub on your own machine: a
+	// password reset does not ask for the authenticator code. Admins are
+	// warned when the hub is reached at a real address with it on.
+	DevMode bool
 }
 
 type Hub struct {
@@ -62,6 +66,7 @@ type Hub struct {
 	totpPend  map[string]totpPending // userID -> authenticator being set up
 	mfaPend   map[string]*mfaPending // sha256(cookie) -> sign-in waiting for a code
 	wanChal   map[string]wanChallenge
+	resetPend map[string]*resetPending // sha256(token) -> password reset waiting to be used
 	ghAPI     string // GitHub REST API base (tests point it at a fake)
 	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
@@ -105,6 +110,7 @@ func New(cfg Config) (*Hub, error) {
 		totpPend:  map[string]totpPending{},
 		mfaPend:   map[string]*mfaPending{},
 		wanChal:   map[string]wanChallenge{},
+		resetPend: map[string]*resetPending{},
 		agentRun:  map[string]map[string]bool{},
 		agentUpd:  map[string]string{},
 		updates:   map[string]*agentUpdate{},
@@ -127,6 +133,7 @@ func New(cfg Config) (*Hub, error) {
 	h.syncBoot()
 	h.checkMoved()
 	h.resetMFA()
+	h.clearResetFiles()
 	h.initSetupCode()
 	return h, nil
 }
@@ -287,6 +294,14 @@ func (h *Hub) startupWarnings() []string {
 			"follow whatever Host header a request carries. Set DOCKUP_URL=https://your.domain before exposing the hub.")
 	case strings.HasPrefix(u, "http://"):
 		out = append(out, "DOCKUP_URL is plain http://: passwords, session cookies and agent secrets cross the network unencrypted. Put the hub behind HTTPS.")
+	}
+	if h.cfg.DevMode {
+		if h.cfg.PublicURL != "" && !localURL(h.cfg.PublicURL) {
+			out = append(out, "DOCKUP_DEV_MODE=1 while DOCKUP_URL is a real address ("+h.cfg.PublicURL+"): password resets skip the "+
+				"authenticator code. Remove DOCKUP_DEV_MODE from your compose file and recreate the container.")
+		} else {
+			out = append(out, "DOCKUP_DEV_MODE=1: password resets skip the authenticator code. Use it only for a hub on your own machine.")
+		}
 	}
 	return out
 }

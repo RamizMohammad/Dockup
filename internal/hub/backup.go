@@ -81,7 +81,7 @@ func serverPaths(s *store.State, id string) []runner.PackPath {
 // ready env file. Values the image sets itself, and one-off switches, are
 // left out.
 func envJSON() []byte {
-	skip := map[string]bool{"RESET_2FA": true, "HELPER_OF": true, "CHECKOUT_OWNER": true, "HOST_ROOT": true}
+	skip := map[string]bool{"RESET_2FA": true, "DEV_MODE": true, "HELPER_OF": true, "CHECKOUT_OWNER": true, "HOST_ROOT": true}
 	out := map[string]string{}
 	for _, kv := range os.Environ() {
 		k, v, _ := strings.Cut(kv, "=")

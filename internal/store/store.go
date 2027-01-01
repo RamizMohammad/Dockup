@@ -55,6 +55,18 @@ type User struct {
 	// including projects added there later. Where a server role and a
 	// project role both apply, the higher one counts.
 	Servers []ServerRole `json:"servers,omitempty"`
+	// ResetVia is where this person's password reset links go: their own
+	// chat with a saved Telegram bot, or their own email address through a
+	// saved email credential. nil = the hub log and the reset file only.
+	ResetVia *ResetVia `json:"resetVia,omitempty"`
+}
+
+// ResetVia is a personal way to receive password reset links. It names one
+// saved notification credential, and for Telegram one private chat, so a
+// link never goes to a group or to the credential's usual recipients.
+type ResetVia struct {
+	CredID string `json:"credId"`
+	ChatID string `json:"chatId,omitempty"` // telegram: the person's own chat with the bot
 }
 
 // ServerRole is one server a limited account may use, and its role on every

@@ -3005,3 +3005,18 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
   .sf-pk { display: none; }
   .sf-line, .sf-link.run .sf-line, .sf-mid .sf-link.run .sf-line, .sf.run .sf-end, .sf.ok .sf-end.b, .sf-cap i { animation: none !important; }
 }
+
+/* forgot password: the link on the sign-in form, the delivery ladder, the reset page */
+.auth-forgot { display: flex; justify-content: center; margin-top: -4px; }
+.auth-panel .code-box { white-space: normal; }
+.auth-panel .code-box code { white-space: pre-wrap; word-break: break-all; }
+.rs-ladder { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel-2); }
+.rs-h { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.rs-step { display: flex; gap: 10px; align-items: flex-start; }
+.rs-step b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.rs-step b svg.i { width: 14px; height: 14px; color: var(--accent); }
+.rs-step .sub { font-size: 12px; margin-top: 2px; }
+.rs-step .code-box { margin-top: 6px; }
+.rs-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 99px; font: 600 11px var(--mono);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.rs-via { display: grid; gap: 4px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r); font-size: 13px; }
