@@ -67,8 +67,8 @@ type Hub struct {
 	mfaPend   map[string]*mfaPending // sha256(cookie) -> sign-in waiting for a code
 	wanChal   map[string]wanChallenge
 	resetPend map[string]*resetPending // sha256(token) -> password reset waiting to be used
-	ghAPI     string // GitHub REST API base (tests point it at a fake)
-	ghWeb     string // GitHub web base, for the manifest flow and app sign-in
+	ghAPI     string                   // GitHub REST API base (tests point it at a fake)
+	ghWeb     string                   // GitHub web base, for the manifest flow and app sign-in
 	ghStates  map[string]ghState
 	agentRun  map[string]map[string]bool      // serverID -> build IDs the agent reports as running
 	agentUpd  map[string]string               // serverID -> "" if the agent can update itself, else why not
