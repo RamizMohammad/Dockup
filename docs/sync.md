@@ -152,9 +152,8 @@ How it runs:
 - **Each source runs on its own.** A run covers one source, with its own cache on the hub
   (`<data>/sync/<sync id>-<source id>`; the first source keeps `<data>/sync/<sync id>`), so several sources of
   one sync can run at the same time (still two runs at a time across the hub).
-- **Run all** (the sync's page and card) starts one run for every source that is not running already. The
-  sync's page has a **Sources** card: each source with where it goes, its own last run, the last commit it
-  synced, and **Run**, **Log** and **Webhook** for that source alone.
+- **Run all** (the sync's page and card) starts one run for every source that is not running already. Each
+  source's row on the sync's page has **Run**, **Log** and **Webhook** for that source alone.
 - **On push:** a push runs only the sources it reached. With the GitHub App, Dockup matches the push's
   repository and branch. The sync's webhook does the same: add it to each source repository and Dockup picks the
   source from the push's repository and branch. Each source also has its own address (the sync's webhook with
@@ -164,6 +163,12 @@ How it runs:
   source's result is judged against its own last run, so **Works again** means that source works again. Alerts
   name the source in **From** and its branch or folder in **To**. Commit as works per source: each target branch
   remembers its own last commit. Keep at each destination counts each source's archives apart.
+- **Mirror is per branch.** Dockup never runs `git push --mirror`: every push names one branch
+  (`<commit>:refs/heads/<branch>`), so a Mirror sync with several sources force-pushes only the running source's
+  own target branch and never touches or deletes the branches of the other sources, or any other branch.
+- **The sync's page** shows one row per source: its repository and branch, its own moving link and last run
+  (number, result, when, and the reason under the row when it failed), and the target branch or folder it lands
+  in with **Run**, **Log** and its webhook address.
 - **Existing syncs** are unchanged: they are a sync with one source. Adding sources later keeps the first source's
   cache, history and last commit.
 
