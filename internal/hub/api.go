@@ -194,6 +194,7 @@ func (h *Hub) routes(m *http.ServeMux) {
 
 func (h *Hub) static() http.Handler {
 	fsrv := http.FileServerFS(h.cfg.WebFS)
+	assets := &webAssets{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			fail(w, 404, "not found")
@@ -205,15 +206,10 @@ func (h *Hub) static() http.Handler {
 		}
 		if _, err := fs.Stat(h.cfg.WebFS, p); err != nil {
 			r.URL.Path = "/"
+			p = "index.html"
 		}
-		// fonts and brand images never change within a version; the app shell
-		// is revalidated on every load so an upgrade shows up immediately
-		if strings.HasPrefix(p, "fonts/") || strings.HasPrefix(p, "brand/") {
-			w.Header().Set("Cache-Control", "public, max-age=604800")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-		fsrv.ServeHTTP(w, r)
+		// caching rules are in webcache.go
+		assets.serveStatic(w, r, h.cfg.WebFS, p, fsrv)
 	})
 }
 

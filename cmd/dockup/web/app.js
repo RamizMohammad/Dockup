@@ -252,10 +252,53 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 //  API
 // =====================================================================
 class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+// ---------- page data cache (in the browser only) ----------
+// Pages draw at once from the last answer they saw, then ask the hub again
+// and redraw if it changed. The last answers live in memory for this tab and,
+// for the busy page reads, in localStorage so a new tab or a reload starts
+// from them too. Keys carry the account id and the hub version, so accounts
+// never share data and an upgrade starts clean; signing out clears them.
+// The HTTP side uses ETags: the browser revalidates and the hub answers 304
+// when nothing changed, so an unchanged list is not sent twice.
+const CACHE_KEEP = [/^\/api\/dashboard$/, /^\/api\/builds\?limit=\d+$/, /^\/api\/syncs$/, /^\/api\/syncs\/[\w-]+$/];
+const CACHE_MEM = [/^\/api\/builds\?/, /^\/api\/audit\?q=/, /^\/api\/projects\/[\w-]+$/, /^\/api\/projects\/[\w-]+\/builds/];
+const memCache = new Map();
+const cachePrefix = () => 'dockup-c:' + (boot.user ? boot.user.id : '-') + ':' + (boot.version || 'dev') + ':';
+function cached(path) {
+  if (!boot.user) return null;
+  const k = cachePrefix() + path;
+  if (memCache.has(k)) return memCache.get(k);
+  if (!CACHE_KEEP.some((re) => re.test(path))) return null;
+  try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v !== null) memCache.set(k, v); return v; } catch (e) { return null; }
+}
+function cachePut(path, data) {
+  if (!boot.user || data === null || data === undefined) return;
+  const keep = CACHE_KEEP.some((re) => re.test(path));
+  if (!keep && !CACHE_MEM.some((re) => re.test(path))) return;
+  const k = cachePrefix() + path;
+  memCache.set(k, data);
+  if (memCache.size > 80) memCache.delete(memCache.keys().next().value);
+  if (!keep) return;
+  try { const txt = JSON.stringify(data); if (txt.length < 1500000) localStorage.setItem(k, txt); } catch (e) { /* full or blocked: memory only */ }
+}
+// cacheClear drops this browser's cached page data: all of it, or every
+// account's but the one given (after a sign-in as someone else)
+function cacheClear(keepUser) {
+  memCache.clear();
+  try {
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('dockup-c:') && !(keepUser && k.startsWith('dockup-c:' + keepUser + ':' + (boot.version || 'dev') + ':'))) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+  } catch (e) { /* storage blocked */ }
+}
+
 async function api(method, path, body) {
   const raw = body instanceof Blob; // a file is sent as it is (project logos)
   const r = await fetch(path, {
-    method, credentials: 'same-origin', cache: 'no-store',
+    method, credentials: 'same-origin', cache: method === 'GET' ? 'no-cache' : 'no-store',
     headers: { 'X-Dockup': '1', ...(body !== undefined ? { 'Content-Type': raw ? (body.type || 'application/octet-stream') : 'application/json' } : {}) },
     body: body !== undefined ? (raw ? body : JSON.stringify(body)) : undefined,
   });
@@ -266,6 +309,7 @@ async function api(method, path, body) {
     boot.user = null; renderAuth(); throw new ApiError('signed out', 401);
   }
   if (!r.ok) throw new ApiError((data && data.error) || r.statusText || ('HTTP ' + r.status), r.status);
+  if (method === 'GET') cachePut(path, data);
   return data;
 }
 
@@ -1751,7 +1795,7 @@ function pageHeader(crumbs, title, opts) {
 
 async function signOut() {
   try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
-  boot.user = null; summary = null; rememberName(null); location.hash = '#/'; renderAuth();
+  cacheClear(); boot.user = null; summary = null; rememberName(null); location.hash = '#/'; renderAuth();
 }
 
 // =====================================================================
@@ -2903,6 +2947,13 @@ async function pageDashboard() {
     frames.forEach((f, id) => paint(f, id));
   };
 
+  // draw at once from what this browser saw last; fresh data redraws it
+  if (!summary) summary = cached('/api/dashboard');
+  const cb = cached('/api/builds?limit=500');
+  if (cb) { builds = cb.filter((x) => x.action !== 'poll'); buildsFull = cb.length >= 500; }
+  if (syncsOn) { syncs = cached('/api/syncs') || []; for (const x of syncs) { const c = cached('/api/syncs/' + x.id); if (c) runs[x.id] = c.runs || []; } }
+  let built = false;
+  if (summary && summary.projects.length) { build(); built = true; draw(); settleShell(); }
   await refreshSummary();
   if (!summary) { main.append(emptyState('alert', 'Could not load the dashboard', 'Check that the hub is running.')); return; }
   const drawGs = async () => {
@@ -2920,7 +2971,8 @@ async function pageDashboard() {
   await drawGs();
   if (location.hash.startsWith('#/welcome')) return;
   refreshNav();
-  build();
+  if (!built) build();
+  draw();
   await Promise.all([loadBuilds(), loadSyncs()]);
   draw();
   every(5000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
@@ -3064,6 +3116,7 @@ async function pageProjects() {
   drawLayout();
   secBusy = false; secRedraw = draw;
   onCleanup(() => { secRedraw = null; secBusy = false; });
+  if (summary) { draw(); settleShell(); } // the last summary at once; the new one redraws
   await refreshSummary(); refreshNav(); draw();
   every(5000, async () => { await refreshSummary(); draw(); });
 }
@@ -3449,7 +3502,8 @@ async function logsBuilds(main) {
   };
   main.append(h('div', { class: 'bg-bar' }, h('div', { class: 'filters' }, search, pSel), h('div', { class: 'flex', style: { gap: '8px' } }, h('span', { class: 'faint', style: { fontSize: '12px' } }, 'Group by'), groupSeg)),
     chips, slot);
-  await refreshSummary(); refreshNav();
+  if (summary) refreshSummary(); else await refreshSummary();
+  refreshNav();
   (summary ? summary.projects : []).slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => pSel.append(h('option', { value: p.id }, p.name)));
   let builds = [];
   const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -3524,6 +3578,8 @@ async function logsBuilds(main) {
     }));
   };
   const load = async () => { try { builds = await api('GET', '/api/builds?limit=300' + (project ? '&project=' + project : '')); draw(); } catch (e) { fail(e); } };
+  const seen = cached('/api/builds?limit=300'); // draw the last list at once, then refresh
+  if (seen) { builds = seen; draw(); settleShell(); }
   await load();
   every(4000, load);
 }
@@ -3603,6 +3659,7 @@ async function logsLive(body, ctx) {
     await Promise.all([refreshSummary(), syncsOn ? api('GET', '/api/syncs').then((l) => { syncs = l || []; }).catch(() => {}) : null]);
     refreshNav(); draw();
   };
+  if (summary) { syncs = cached('/api/syncs') || []; draw(); settleShell(); }
   await load();
   every(3000, load);
 }
@@ -3611,6 +3668,7 @@ async function logsEvents(body) {
   const slot = h('div', { class: 'grid g2 dash-row' }, skeleton('cards', 2));
   body.append(slot);
   const draw = () => { if (summary) clear(slot).append(outagesCard(summary), skippedCard(summary)); };
+  if (summary) { draw(); settleShell(); }
   await refreshSummary(); refreshNav(); draw();
   every(5000, async () => { await refreshSummary(); if (summary) { draw(); refreshNav(); } });
 }
@@ -3682,6 +3740,12 @@ async function logsSyncs(body, ctx) {
     }));
   };
   let sig = '';
+  const seenList = cached('/api/syncs');
+  if (seenList) {
+    syncs = seenList;
+    for (const x of syncs) { const c = cached('/api/syncs/' + x.id); if (c) runs[x.id] = c.runs || []; }
+    draw(); settleShell();
+  }
   const load = async () => {
     try {
       syncs = (await api('GET', '/api/syncs')) || [];
@@ -6429,6 +6493,13 @@ async function pageSyncs() {
     }));
     return { l, s: l.map((x) => runSig[x.id]) };
   };
+  // draw the syncs this browser saw last at once, then refresh
+  const seenList = cached('/api/syncs');
+  if (seenList) {
+    list = seenList;
+    for (const x of list) { const c = cached('/api/syncs/' + x.id); if (c) runs[x.id] = c.runs || []; }
+    draw(); settleShell();
+  }
   const first = await load().catch((e) => { fail(e); return { l: [], s: [] }; });
   list = first.l;
   secRedraw = draw; onCleanup(() => { secRedraw = null; });
@@ -6441,8 +6512,10 @@ async function pageSync(id) {
   if (id === 'new' || location.hash.split('?')[0].split('/')[3] === 'edit') return pageSyncEdit(id === 'new' ? null : id);
   const main = shell('projects');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
-  const x = await api('GET', '/api/syncs/' + id);
+  const seen = cached('/api/syncs/' + id);
   const body = h('div', { class: 'sf-page' });
+  if (seen) { main.append(body); drawSync(body, seen, () => {}); settleShell(); } // the last view at once
+  const x = await api('GET', '/api/syncs/' + id);
   main.append(body);
   const busy = (d) => { const r = (d.runs || [])[0]; return !!r && (r.status === 'running' || r.status === 'queued'); };
   const refresh = syncLive(body, x, () => api('GET', '/api/syncs/' + id), busy, (d) => drawSync(body, d, refresh));
@@ -7489,6 +7562,8 @@ async function logsAudit(main, ctx) {
       draw();
     } catch (e) { fail(e); }
   }
+  const seen = cached('/api/audit?q=');
+  if (seen) { list = seen; draw(); settleShell(); }
   await load();
 }
 
@@ -8712,7 +8787,10 @@ async function start() {
   if (!boot.user) return renderAuth();
   sessionWatch(boot.session);
   bootHello(firstName(boot.user));
-  await refreshSummary();
+  cacheClear(boot.user.id); // another account's or an older version's data goes
+  // start from the last summary this account saw, and fetch the new one meanwhile
+  summary = cached('/api/dashboard');
+  if (summary) refreshSummary(); else await refreshSummary();
   await route();
   nudges();
 }

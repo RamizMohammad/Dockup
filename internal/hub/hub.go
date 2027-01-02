@@ -232,6 +232,10 @@ func (h *Hub) secureHeaders(n http.Handler) http.Handler {
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			hd.Set("Cache-Control", "no-store")
+			if etagOK(r) { // page reads revalidate with an ETag (webcache.go)
+				serveETag(n, w, r)
+				return
+			}
 		}
 		n.ServeHTTP(w, r)
 	})
