@@ -17,8 +17,9 @@ The side panel has three main pages:
     skipped pushes, busiest project). **Reset** goes back to the default. The layout is saved per account in
     this browser.
   - KPI tiles take a solid status colour (green healthy, amber needs a look, red failing, blue busy) with white
-    text; a tile with nothing to flag stays white. Chart panels stay white and show colour only in their bars,
-    lines and donut segments. Dockhand in the corner shows the mood. The same tile, with the same colours, is used
+    text, a large icon and Dockhand in the corner; a plain count is blue. Chart panels stay white and show colour only in their bars,
+    lines and donut segments. Each panel puts its headline number under the title, the donut grows with the
+    panel, and states at zero fold into one quiet line. Dockhand in the corner shows the mood. The same tile, with the same colours, is used
     on the project page, a sync's page, Credentials, Users and Account & Security. Project
     and sync cards show their last result as a small status chip beside the name; no coloured edge lines are used
     anywhere in the panel. Point at any bar, slice or point for
