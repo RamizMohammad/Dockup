@@ -978,6 +978,89 @@ type Sync struct {
 	// LastMade is, with CommitAs, the target commit of the last run that
 	// worked: a target that moved since was changed outside Dockup.
 	LastMade string `json:"lastMade,omitempty"`
+	// Folder, on an archive sync, is the folder under every destination the
+	// first source's archives go to (empty: the destination itself).
+	Folder string `json:"folder,omitempty"`
+	// More are the sources after the first (Source), each landing in its
+	// own target branch (git) or folder (archive). A sync with none is a
+	// plain one-source sync, as before.
+	More []SyncSource `json:"more,omitempty"`
+}
+
+// SyncSource is one more source of a sync. Repo.Branch is the branch read
+// from it; Branch is the target branch it is pushed to (git) and Folder the
+// folder under each destination its archives go to (archive).
+type SyncSource struct {
+	ID         string   `json:"id"`
+	Repo       SyncRepo `json:"repo"`
+	Branch     string   `json:"branch,omitempty"`
+	Folder     string   `json:"folder,omitempty"`
+	LastCommit string   `json:"lastCommit,omitempty"`
+	LastMade   string   `json:"lastMade,omitempty"`
+}
+
+// SyncMaxSources is how many sources one sync can have.
+const SyncMaxSources = 10
+
+// Part is what one source of a sync looks like on its own: a copy of the
+// sync with that source as Source, its target branch as Target.Branch, its
+// folder under every destination, and its own last commits. sid "" is the
+// first source. ok is false when there is no such source.
+func (x Sync) Part(sid string) (Sync, bool) {
+	p := x
+	p.More = nil
+	p.Dests = append([]SyncDest{}, x.Dests...)
+	if x.CommitAs != nil {
+		ca := *x.CommitAs
+		p.CommitAs = &ca
+	}
+	folder := x.Folder
+	if sid != "" {
+		var m *SyncSource
+		for i := range x.More {
+			if x.More[i].ID == sid {
+				m = &x.More[i]
+			}
+		}
+		if m == nil {
+			return p, false
+		}
+		p.Source, p.Target.Branch, folder = m.Repo, m.Branch, m.Folder
+		p.LastCommit, p.LastMade = m.LastCommit, m.LastMade
+	}
+	for i := range p.Dests {
+		p.Dests[i].Sub = folder
+	}
+	p.Folder = folder
+	return p, true
+}
+
+// SourceIDs lists the sync's sources: "" for the first, then More.
+func (x *Sync) SourceIDs() []string {
+	out := []string{""}
+	for _, m := range x.More {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
+// SetLast records a source's last commits after a run that worked.
+func (x *Sync) SetLast(sid, commit string, made *string) {
+	if sid == "" {
+		x.LastCommit = commit
+		if made != nil {
+			x.LastMade = *made
+		}
+		return
+	}
+	for i := range x.More {
+		if x.More[i].ID == sid {
+			x.More[i].LastCommit = commit
+			if made != nil {
+				x.More[i].LastMade = *made
+			}
+		}
+	}
 }
 
 // SyncCommitAs is who a Commit as sync's commits are by. An empty committer
@@ -1036,14 +1119,18 @@ type SyncDest struct {
 	Bucket       string `json:"bucket,omitempty"` // s3
 	Prefix       string `json:"prefix,omitempty"` // s3: folder in the bucket
 	Folder       string `json:"folder,omitempty"` // gdrive: folder ID
+	// Sub is, while a run of one source goes, the folder under this
+	// destination its archives go to. It is never saved.
+	Sub string `json:"-"`
 }
 
 // SyncRun is one run of a sync.
 type SyncRun struct {
 	ID       string     `json:"id"`
 	Number   int        `json:"number"`
-	Status   string     `json:"status"`  // queued | running | success | failed | cancelled
-	Trigger  string     `json:"trigger"` // manual | push | schedule | webhook
+	Src      string     `json:"src,omitempty"` // the source it ran: "" the first, else a SyncSource ID
+	Status   string     `json:"status"`        // queued | running | success | failed | cancelled
+	Trigger  string     `json:"trigger"`       // manual | push | schedule | webhook
 	By       string     `json:"by,omitempty"`
 	Commit   string     `json:"commit,omitempty"`
 	Subject  string     `json:"subject,omitempty"`
@@ -1074,6 +1161,7 @@ type SyncSent struct {
 // SyncUpload is an archive Dockup uploaded.
 type SyncUpload struct {
 	Dest string    `json:"dest"`
+	Src  string    `json:"src,omitempty"` // the source it came from
 	Ref  string    `json:"ref"`
 	Name string    `json:"name"`
 	Size int64     `json:"size"`

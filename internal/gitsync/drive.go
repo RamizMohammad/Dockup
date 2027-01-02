@@ -316,3 +316,57 @@ func (d *Drive) Delete(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// Sub finds the folder at path (one or more names joined by /) under the
+// folder, making each one that is missing, and returns the last one's ID.
+// An empty path is the folder itself.
+func (d *Drive) Sub(ctx context.Context, path string) (string, error) {
+	parent := d.Folder
+	for _, name := range strings.Split(strings.Trim(path, "/"), "/") {
+		if name == "" {
+			continue
+		}
+		q := "name = '" + strings.ReplaceAll(strings.ReplaceAll(name, `\`, `\\`), "'", `\'`) + "' and '" + parent +
+			"' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+		resp, err := d.call(ctx, "GET", driveAPI+"/files?q="+url.QueryEscape(q)+"&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true", nil, nil)
+		if err != nil {
+			return "", err
+		}
+		var found struct {
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
+		}
+		if resp.StatusCode >= 300 {
+			err = driveErr(resp)
+			resp.Body.Close()
+			return "", err
+		}
+		json.NewDecoder(resp.Body).Decode(&found)
+		resp.Body.Close()
+		if len(found.Files) > 0 && found.Files[0].ID != "" {
+			parent = found.Files[0].ID
+			continue
+		}
+		meta, _ := json.Marshal(map[string]any{"name": name, "parents": []string{parent}, "mimeType": "application/vnd.google-apps.folder"})
+		resp, err = d.call(ctx, "POST", driveAPI+"/files?supportsAllDrives=true&fields=id", bytes.NewReader(meta), map[string]string{"Content-Type": "application/json; charset=UTF-8"})
+		if err != nil {
+			return "", err
+		}
+		if resp.StatusCode >= 300 {
+			err = driveErr(resp)
+			resp.Body.Close()
+			return "", err
+		}
+		var made struct {
+			ID string `json:"id"`
+		}
+		json.NewDecoder(resp.Body).Decode(&made)
+		resp.Body.Close()
+		if made.ID == "" {
+			return "", errors.New("Google Drive made no folder " + name)
+		}
+		parent = made.ID
+	}
+	return parent, nil
+}

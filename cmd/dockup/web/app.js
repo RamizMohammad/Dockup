@@ -2520,6 +2520,7 @@ function syncStateOf(x) {
   if (x.disabled) return 'off';
   if (x.running) return 'run';
   if (!x.last) return 'never';
+  if (x.srcLast && Object.values(x.srcLast).some((r) => r && r.status === 'failed')) return 'bad';
   return x.last.status === 'success' ? 'ok' : x.last.status === 'failed' ? 'bad' : 'never';
 }
 
@@ -3829,8 +3830,9 @@ async function logsSyncs(body, ctx) {
     h('thead', {}, h('tr', {}, h('th', {}, ''), syncRunsGroup !== 'sync' ? h('th', {}, 'Sync') : null, h('th', {}, 'Run'), h('th', {}, 'Result'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Duration'), h('th', {}, syncRunsGroup === 'day' ? 'Time' : 'Queued'), h('th', { class: 'num' }, ''))),
     h('tbody', {}, list.map(({ x, r }) => h('tr', { class: 'bg-row', onclick: (e) => { if (!e.target.closest('a,button')) go('#/sync/' + x.id); } },
       h('td', { class: 'c bl-dot' }, dot(r.status)),
-      syncRunsGroup !== 'sync' ? h('td', { class: 'bl-proj' }, h('a', { class: 'cell-title', href: '#/sync/' + x.id }, x.name)) : null,
-      h('td', { class: 'bl-no' }, h('span', { class: 'm ' + stc(r.status), style: { fontWeight: 600 } }, '#' + r.number)),
+      syncRunsGroup !== 'sync' ? h('td', { class: 'bl-proj' }, h('a', { class: 'cell-title', href: '#/sync/' + x.id }, x.name), srcLabel(x, r) ? h('div', { class: 'faint ellip', style: { fontSize: '12px', maxWidth: '240px' } }, srcLabel(x, r)) : null) : null,
+      h('td', { class: 'bl-no' }, h('span', { class: 'm ' + stc(r.status), style: { fontWeight: 600 } }, '#' + r.number),
+        syncRunsGroup === 'sync' && srcLabel(x, r) ? h('div', { class: 'faint', style: { fontSize: '12px' } }, 'Source ' + (srcIndex(x, r.src) + 1 || '?')) : null),
       h('td', { class: 'bl-act' }, runResult(x, r)),
       h('td', { class: 'bl-trig' }, h('span', { class: 'm' }, SYNC_TRIG[r.trigger] || r.trigger), r.by ? h('span', { class: 'faint' }, ' · ' + r.by) : null),
       h('td', { class: 'm bl-commit' }, short(r.commit) || h('span', { class: 'faint' }, '–')),
@@ -6349,7 +6351,21 @@ const SYNC_RESULT = { same: 'already in sync', created: 'branch created', 'fast-
 const SYNC_TRIG = { manual: 'by hand', push: 'push', schedule: 'schedule', webhook: 'webhook' };
 const repoShort = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/^ssh:\/\//, '').replace(/^git@/, '').replace(/\.git$/, '');
 const destLabel = (d) => d.kind === 's3' ? 'S3 ' + d.bucket + (d.prefix ? '/' + d.prefix : '') : 'Drive folder ' + (d.folder || '').slice(0, 8) + ((d.folder || '').length > 8 ? '…' : '');
-const syncTo = (x) => x.kind === 'git' ? repoShort(x.target.repo) + ' · ' + x.target.branch : (x.dests || []).map(destLabel).join(', ');
+const syncTo = (x) => x.kind === 'git' ? repoShort(x.target.repo) + ' · ' + ((x.more || []).length ? ((x.more || []).length + 1) + ' branches' : x.target.branch) : (x.dests || []).map(destLabel).join(', ');
+// a sync's sources: the first (source, with the target branch or folder it
+// goes to) and the ones after it (more). id '' is the first.
+const syncSources = (x) => [{ id: '', repo: x.source, into: x.kind === 'git' ? (x.target || {}).branch || '' : x.folder || '' }]
+  .concat((x.more || []).map((m) => ({ id: m.id, repo: m.repo, into: x.kind === 'git' ? m.branch || '' : m.folder || '', lastCommit: m.lastCommit })));
+const srcIndex = (x, sid) => syncSources(x).findIndex((y) => y.id === (sid || ''));
+const intoTxt = (x, into) => x.kind === 'git' ? into : into ? into + '/' : 'the destination itself';
+// "Source 2 · owner/repo · main" for a run of a sync with several sources
+function srcLabel(x, r) {
+  if (!(x.more || []).length) return null;
+  const i = srcIndex(x, r.src);
+  if (i < 0) return 'a removed source';
+  const y = syncSources(x)[i];
+  return 'Source ' + (i + 1) + ' · ' + (repoParts(y.repo.repo).path || y.repo.repo) + ' · ' + y.repo.branch;
+}
 const syncTriggers = (x) => [x.onPush ? 'on push' : null, x.cron ? 'schedule ' + x.cron : null, 'by hand'].filter(Boolean);
 const runDur = (r) => isZero(r.started) ? null : (isZero(r.finished) ? Date.now() : new Date(r.finished).getTime()) - new Date(r.started).getTime();
 function runResult(x, r) {
@@ -6367,8 +6383,12 @@ function runResult(x, r) {
 const SYNC_ALERT_EVENTS = [['started', 'When it starts'], ['success', 'Worked'], ['failed', 'Failed'], ['recovered', 'Works again'], ['cancelled', 'Cancelled']];
 const SYNC_ALERT_DEF = ['failed', 'recovered'];
 const gbytes = (n) => !n ? '0 B' : n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : n >= 1 << 10 ? Math.round(n / 1024) + ' KB' : n + ' B';
-async function runSync(x, after) {
-  try { const r = await api('POST', '/api/syncs/' + x.id + '/run'); toast(x.name + ': run #' + r.number + ' started'); if (after) after(); } catch (e) { fail(e); }
+async function runSync(x, after, src) {
+  try {
+    const r = await api('POST', '/api/syncs/' + x.id + '/run', src === undefined ? undefined : { src });
+    toast(x.name + ': ' + (r.count > 1 ? r.count + ' runs started, one for each source' : 'run #' + r.number + ' started'));
+    if (after) after();
+  } catch (e) { fail(e); }
 }
 // a run's log, refreshed while it runs
 function syncLogModal(x, r) {
@@ -6387,7 +6407,7 @@ function syncLogModal(x, r) {
       if (now && (now.status === 'running' || now.status === 'queued')) timer = setTimeout(load, 2000);
     } catch (e) { pre.textContent = e.message || String(e); }
   };
-  modal({ wide: true, title: x.name + ' · run #' + r.number, sub: (SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' · ' + r.by : '') + ' · ' + fmtDate(r.queued), body: pre,
+  modal({ wide: true, title: x.name + ' · run #' + r.number, sub: (srcLabel(x, r) ? srcLabel(x, r) + ' · ' : '') + (SYNC_TRIG[r.trigger] || r.trigger) + (r.by ? ' · ' + r.by : '') + ' · ' + fmtDate(r.queued), body: pre,
     onclose: () => clearTimeout(timer), actions: [{ label: 'Close', run: () => true }] });
   load();
 }
@@ -6418,7 +6438,8 @@ function syncLink(x, r, mini) {
 function syncMini(x) {
   const r = x.last && x.running && x.last.status !== 'running' && x.last.status !== 'queued' ? { status: 'running' } : x.last;
   return h('div', { class: 'sf-row' },
-    h('span', { class: 'sf-chip', title: x.source.repo }, icon(repoIcon(x.source.repo)), h('span', { class: 'sf-ct' }, repoParts(x.source.repo).path), h('span', { class: 'sf-cb' }, x.source.branch)),
+    h('span', { class: 'sf-chip', title: syncSources(x).map((y) => y.repo.repo + ' · ' + y.repo.branch).join('\n') }, icon(repoIcon(x.source.repo)), h('span', { class: 'sf-ct' }, repoParts(x.source.repo).path), h('span', { class: 'sf-cb' }, x.source.branch),
+      (x.more || []).length ? h('span', { class: 'sf-cb' }, '+' + x.more.length) : null),
     syncLink(x, r, true),
     x.kind === 'git'
       ? h('span', { class: 'sf-chip', title: x.target.repo }, icon(repoIcon(x.target.repo)), h('span', { class: 'sf-ct' }, repoParts(x.target.repo).path), h('span', { class: 'sf-cb' }, x.target.branch))
@@ -6434,11 +6455,18 @@ function syncFlow(x, r0, access, cred, row) {
   const cap = (a) => live ? h('span', { class: 'sf-cap live' }, h('i'), a ? 'reading' : mode === 'arc' ? 'uploading' : 'writing') : h('span', { class: 'sf-cap' }, a ? 'from' : 'to');
   const end = (side, ic, title, id, rows) => h('div', { class: 'card sf-end ' + side }, h('div', { class: 'card-h' }, h('h2', {}, icon(ic), title), cap(side === 'a')),
     h('div', { class: 'card-b sf-body' }, id, h('dl', { class: 'cr-fp' }, rows)));
-  const src = end('a', 'git', 'Source', repoId(x.source.repo, x.source.branch), [row('Repository', h('span', { class: 'm' }, x.source.repo)), row('Access', access(x.source)),
-    row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
+  const srcs = syncSources(x), many = srcs.length > 1;
+  const src = many
+    ? end('a', 'git', 'Sources', h('div', { class: 'sf-id' }, h('span', { class: 'sf-ic' }, icon('layers')),
+      h('div', { class: 'sf-nm' }, h('b', {}, countOf(srcs.length, 'source')), h('span', {}, x.kind === 'git' ? 'each into its own target branch' : 'each into its own folder')),
+      h('span', { class: 'sf-br m' }, icon(x.kind === 'git' ? 'branch' : 'folder'), String(srcs.length))),
+    srcs.map((y, i) => row(String(i + 1), h('span', { class: 'm', title: y.repo.repo }, (repoParts(y.repo.repo).path || y.repo.repo) + ' · ' + y.repo.branch))))
+    : end('a', 'git', 'Source', repoId(x.source.repo, x.source.branch), [row('Repository', h('span', { class: 'm' }, x.source.repo)), row('Access', access(x.source)),
+      x.kind === 'archive' && x.folder ? row('Folder', h('span', { class: 'm' }, x.folder + '/')) : null,
+      row('Last synced', x.lastCommit ? h('span', { class: 'm' }, short(x.lastCommit)) : 'not yet')]);
   let dst;
   if (x.kind === 'git') {
-    dst = end('b', 'branch', 'Target', repoId(x.target.repo, x.target.branch), [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Access', access(x.target)),
+    dst = end('b', 'branch', 'Target', repoId(x.target.repo, many ? srcs.length + ' branches' : x.target.branch), [row('Repository', h('span', { class: 'm' }, x.target.repo)), row('Access', access(x.target)),
       row('Mode', x.force ? 'Mirror (force push)' : 'Fast-forward only')]);
   } else {
     const ds = x.dests || [];
@@ -6518,8 +6546,10 @@ function syncCard(x, hist, refresh) {
   const r = x.last, st = syncStateOf(x);
   const state = { ok: 'ok', bad: 'bad', run: 'run', off: 'off' }[st] || 'none';
   const d = r ? runDur(r) : null;
-  const src = repoParts(x.source.repo);
-  const dstTxt = x.kind === 'git' ? repoParts(x.target.repo).path + ' · ' + x.target.branch : syncTo(x) || 'no destination';
+  const src = repoParts(x.source.repo), nSrc = 1 + (x.more || []).length;
+  const dstTxt = x.kind === 'git' ? repoParts(x.target.repo).path + ' · ' + (nSrc > 1 ? nSrc + ' branches' : x.target.branch)
+    : (syncTo(x) || 'no destination') + (nSrc > 1 ? ' · ' + nSrc + ' folders' : '');
+  const srcFails = nSrc > 1 && x.srcLast ? Object.values(x.srcLast).filter((y) => y && y.status === 'failed').length : 0;
   const status = x.running && r ? h('a', { class: 'runc', href: '#/sync/' + x.id }, icon(r.status === 'queued' ? 'clock' : 'loader', r.status === 'queued' ? null : 'spin'), ' #' + r.number + ' ' + (r.status === 'queued' ? 'waiting' : 'running') + (d !== null && r.status === 'running' ? ' · ' + dur(d) : ''))
     : r ? h('a', { class: stc(r.status), href: '#/sync/' + x.id, title: r.status === 'failed' ? r.reason || '' : '' }, '#' + r.number + ' ' + ({ success: r.result === 'same' ? 'already in step' : 'worked', failed: 'failed', cancelled: 'cancelled' }[r.status] || r.status))
       : h('span', { class: 'faint' }, 'Not run yet');
@@ -6541,7 +6571,8 @@ function syncCard(x, hist, refresh) {
     h('div', { class: 'pc-top' }, h('span', { class: 'sc-logo ' + (x.kind === 'git' ? 'git' : 'arc'), 'aria-hidden': 'true' }, icon(x.kind === 'git' ? repoIcon(x.source.repo) : 'box')),
       h('div', { class: 'pc-id' },
         h('a', { class: 'pc-name', href: '#/sync/' + x.id, title: x.name }, x.name),
-        h('div', { class: 'pc-src', title: x.source.repo + ' · ' + x.source.branch }, icon('branch'), h('span', {}, (src.path || x.source.repo) + ' · ' + x.source.branch))),
+        h('div', { class: 'pc-src', title: syncSources(x).map((y) => y.repo.repo + ' · ' + y.repo.branch).join('\n') }, icon(nSrc > 1 ? 'layers' : 'branch'),
+          h('span', {}, nSrc > 1 ? nSrc + ' sources · ' + (srcFails ? srcFails + ' failing' : (src.path || x.source.repo) + ' and more') : (src.path || x.source.repo) + ' · ' + x.source.branch))),
       x.disabled ? h('span', { class: 'badge mute' }, 'off') : healthPill(hist), stChip(state)),
     h('div', { class: 'sc-to', title: (x.kind === 'git' ? x.target.repo : syncTo(x)) || '' }, syncLink(x, x.running ? { status: 'running' } : r, true),
       h('span', { class: 'sc-to-t' }, icon(x.kind === 'git' ? repoIcon(x.target.repo) : 'box'), h('span', {}, dstTxt))),
@@ -6560,7 +6591,7 @@ function syncCard(x, hist, refresh) {
 function syncSections(list, runs, opts) {
   const view = projView(), board = view.layout === 'board', group = syncPref('dockup-sync-group', SYNC_GROUPS, 'kind');
   const filter = (opts.filter || '').toLowerCase();
-  const shown = list.filter((x) => !filter || [x.name, x.source.repo, x.source.branch, x.kind === 'git' ? x.target.repo + ' ' + x.target.branch : syncTo(x)].join(' ').toLowerCase().includes(filter));
+  const shown = list.filter((x) => !filter || [x.name, x.kind === 'git' ? x.target.repo : syncTo(x)].concat(syncSources(x).map((y) => y.repo.repo + ' ' + y.repo.branch + ' ' + y.into)).join(' ').toLowerCase().includes(filter));
   const closed = syncSecClosed();
   const out = h('div', { class: 'pc-wrap sec-wrap' + (board ? ' board' : '') + (view.density === 'compact' ? ' dense' : ''), style: { '--card-w': (CARD_W[view.width] || CARD_W.m) + 'px' } });
   const holder = board ? h('div', { class: 'sec-board' }) : out;
@@ -6653,9 +6684,50 @@ async function pageSync(id) {
   if (seen) { main.append(body); drawSync(body, seen, () => {}); settleShell(); } // the last view at once
   const x = await api('GET', '/api/syncs/' + id);
   main.append(body);
-  const busy = (d) => { const r = (d.runs || [])[0]; return !!r && (r.status === 'running' || r.status === 'queued'); };
+  const busy = (d) => (d.runs || []).some((r) => r.status === 'running' || r.status === 'queued');
   const refresh = syncLive(body, x, () => api('GET', '/api/syncs/' + id), busy, (d) => drawSync(body, d, refresh));
   drawSync(body, x, refresh);
+}
+// srcCell names one source of a sync in a table: its number and repository.
+function srcCell(x, sid) {
+  const i = srcIndex(x, sid);
+  if (i < 0) return h('span', { class: 'faint' }, 'a removed source');
+  const y = syncSources(x)[i];
+  return h('span', { class: 'ss-cell' }, h('span', { class: 'ss-n' }, String(i + 1)), h('span', { class: 'm' }, (repoParts(y.repo.repo).path || y.repo.repo) + ' · ' + y.repo.branch));
+}
+// syncSourcesCard: on a sync with several sources, one row per source with
+// where it goes, its own last run and its own Run, log and webhook.
+function syncSourcesCard(x, runs, access, refresh) {
+  const srcs = syncSources(x);
+  const busyR = (r) => r.status === 'running' || r.status === 'queued';
+  const hook = (sid) => x.webhookUrl + '&src=' + (sid || '1');
+  const stTxt = { run: 'syncing', wait: 'waiting', ok: 'worked', bad: 'failed', idle: 'cancelled' };
+  const stIc = { run: () => icon('loader', 'spin'), wait: () => icon('clock'), ok: () => icon('check'), bad: () => icon('x'), idle: () => icon('info') };
+  const rows = srcs.map((y, i) => {
+    const mine = runs.filter((r) => (r.src || '') === y.id);
+    const r = mine.find(busyR) || mine[0];
+    const st = syncState(r);
+    const last = y.id === '' ? x.lastCommit : y.lastCommit;
+    const acts = [];
+    if (r && busyR(r)) acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Live log'));
+    else if (can('operator')) acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, refresh, y.id) }, icon(st === 'bad' ? 'refresh' : 'play'), st === 'bad' ? 'Run again' : 'Run'));
+    if (r && !busyR(r)) acts.push(h('button', { class: 'btn xs ghost', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log'));
+    if (x.webhookUrl && x.onPush) acts.push(h('button', { class: 'btn xs ghost', type: 'button', title: 'Copy this source’s own webhook address', onclick: () => copy(hook(y.id), 'Webhook URL for source ' + (i + 1)) }, icon('webhook'), 'Webhook'));
+    return h('tr', {},
+      h('td', {}, h('div', { class: 'ss-src' }, h('span', { class: 'ss-n' }, String(i + 1)),
+        h('div', { class: 'ss-tx' }, h('b', { class: 'm', title: y.repo.repo }, repoParts(y.repo.repo).path || y.repo.repo),
+          h('span', { class: 'faint' }, y.repo.branch + ' · ' + access(y.repo))))),
+      h('td', {}, h('span', { class: 'ss-into m' }, icon(x.kind === 'git' ? 'branch' : 'folder'), intoTxt(x, y.into))),
+      h('td', {}, h('div', { class: 'ss-st ' + ({ ok: 'okc', bad: 'badc', run: 'runc', wait: 'warnc' }[st] || 'faint'), title: r && r.status === 'failed' ? r.reason || '' : '' },
+        stIc[st](), r ? ' #' + r.number + ' ' + stTxt[st] : ' not run yet'),
+      r ? h('div', { class: 'faint ellip', style: { fontSize: '12px', maxWidth: '220px' }, title: r.reason || '' }, busyR(r) ? (SYNC_TRIG[r.trigger] || r.trigger) : ago(isZero(r.finished) ? r.queued : r.finished) + (r.status === 'failed' && r.reason ? ' · ' + r.reason : '')) : null),
+      h('td', { class: 'm' }, last ? short(last) : h('span', { class: 'faint' }, '–')),
+      h('td', { class: 'num nowrap' }, h('div', { class: 'ss-acts' }, acts)));
+  });
+  return h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('layers'), 'Sources'),
+    h('span', { class: 'sub' }, x.kind === 'git' ? 'each source keeps its own branch of ' + (repoParts(x.target.repo).path || x.target.repo) + ' in step' : 'each source’s archives go to its own folder at every destination')),
+  h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Source'), h('th', {}, x.kind === 'git' ? 'Into target branch' : 'Into folder'), h('th', {}, 'Last run'), h('th', {}, 'Last synced'), h('th', { class: 'num' }, ''))),
+    h('tbody', {}, rows))));
 }
 // The sync page reads like a project page: headline numbers, then the flow
 // and the runs in a wide column, and how it runs, Commit as and Alerts as
@@ -6663,12 +6735,15 @@ async function pageSync(id) {
 function drawSync(main, x, refresh) {
   main.replaceChildren();
   const runs = x.runs || [];
-  const r0 = runs[0];
-  const live = r0 && (r0.status === 'running' || r0.status === 'queued');
+  const isLive = (r) => !!r && (r.status === 'running' || r.status === 'queued');
+  // the run to show: the one going now (the oldest of them), else the newest
+  const r0 = runs.filter(isLive).pop() || runs[0];
+  const live = isLive(r0);
+  const srcs = syncSources(x), many = srcs.length > 1;
   const actions = [];
   if (can('operator')) actions.push(live
-    ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); refresh(); } catch (e) { fail(e); } } }, icon('stop'), 'Cancel run')
-    : h('button', { class: 'btn primary', type: 'button', onclick: () => runSync(x, refresh) }, icon('play'), 'Run now'));
+    ? h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('POST', '/api/syncs/' + x.id + '/cancel'); toast('Cancelling'); refresh(); } catch (e) { fail(e); } } }, icon('stop'), many && runs.filter(isLive).length > 1 ? 'Cancel runs' : 'Cancel run')
+    : h('button', { class: 'btn primary', type: 'button', title: many ? 'Runs every source, one run each' : null, onclick: () => runSync(x, refresh) }, icon('play'), many ? 'Run all' : 'Run now'));
   if (live) actions.unshift(h('button', { class: 'btn', type: 'button', onclick: () => syncLogModal(x, r0) }, icon('terminal'), 'Live log'));
   if (can('admin')) {
     actions.push(h('button', { class: 'btn', type: 'button', onclick: () => syncModal({ cur: x }) }, icon('edit'), 'Edit'));
@@ -6681,6 +6756,7 @@ function drawSync(main, x, refresh) {
   main.append(pageHeader([{ label: 'projects & sync', href: '#/projects' }, { label: 'sync', href: '#/sync' }, { label: x.name }], x.name, {
     sub: (x.kind === 'git' ? (x.commitAs ? 'Repo to repo, one commit per run as ' + x.commitAs.name + '.' : x.force ? 'Repo to repo, mirror: the target branch is made the same as the source.' : 'Repo to repo, fast-forward only: commits only the target has stop the sync.')
       : 'Repo to storage: each run zips the newest commit and uploads it' + (x.keep ? ', keeping the newest ' + x.keep + ' at each destination.' : ', keeping every copy.'))
+      + (many ? ' ' + srcs.length + ' sources, each ' + (x.kind === 'git' ? 'into its own branch of one target.' : 'into its own folder at every destination.') + ' Each source runs on its own.' : '')
       + (x.disabled ? ' Turned off: it runs only by hand.' : ''),
     actions }));
 
@@ -6712,18 +6788,22 @@ function drawSync(main, x, refresh) {
   const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' });
   main.append(h('div', { class: 'sd-grid' }, colMain, colSide));
   colMain.append(h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
+  if (many) colMain.append(syncSourcesCard(x, runs, access, refresh));
 
   const item = (ic, k, v, on) => h('div', { class: 'sd-item' + (on ? '' : ' off') }, h('span', { class: 'sd-ic' }, icon(ic)),
     h('div', { class: 'sd-tx' }, h('span', { class: 'sd-k' }, k), h('div', { class: 'sd-v' }, v)));
   const side = (ic, title, note, body) => h('div', { class: 'card sd-card' }, h('div', { class: 'sd-h' }, h('h2', {}, icon(ic), title), note ? h('span', { class: 'sd-note' }, note) : null), h('div', { class: 'sd-b' }, body));
-  const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook' : 'The webhook on the source repository') : 'Off';
+  const anyGH = srcs.some((y) => y.repo.installation || /github\.com/.test(y.repo.repo));
+  const pushTxt = x.onPush ? (many ? (anyGH ? 'GitHub App push events, or the webhook; a push runs only the source it reached' : 'The webhook on each source repository; a push runs only the source it reached')
+    : anyGH ? 'GitHub App push events, or the webhook' : 'The webhook on the source repository') : 'Off';
   colSide.append(side('webhook', 'When it runs', null, [
-    item('webhook', 'On push to ' + x.source.branch, pushTxt, x.onPush),
+    item('webhook', many ? 'On push to any source' : 'On push to ' + x.source.branch, pushTxt, x.onPush),
     item('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
     item('play', 'By hand', 'Run now, for operators and admins', true),
-    x.webhookUrl && x.onPush ? h('div', { class: 'sd-hook-w' }, h('span', { class: 'sd-k' }, 'Webhook for the source repository'),
+    x.webhookUrl && x.onPush ? h('div', { class: 'sd-hook-w' }, h('span', { class: 'sd-k' }, many ? 'Webhook for every source repository' : 'Webhook for the source repository'),
       h('div', { class: 'sd-hook' }, h('code', { title: 'The token is hidden; Copy copies the whole address' }, x.webhookUrl.replace(/token=.*/, 'token=••••')), copyBtn(x.webhookUrl, 'Webhook URL')),
-      h('span', { class: 'hint' }, 'GitHub, GitLab, Gitea: payload URL, push events. Regenerate the token under Edit.')) : null]));
+      h('span', { class: 'hint' }, many ? 'Add it to each source repository. Dockup runs the source the push names by its repository and branch; each source in Sources also has its own address. Regenerate the token under Edit.'
+        : 'GitHub, GitLab, Gitea: payload URL, push events. Regenerate the token under Edit.')) : null]));
   const ca = x.kind === 'git' && x.commitAs;
   if (ca) colSide.append(side('user', 'Commit as', 'one commit per run', [
     item('user', 'Author', h('span', { class: 'm' }, ca.name + ' <' + ca.email + '>'), true),
@@ -6753,9 +6833,10 @@ function drawSync(main, x, refresh) {
     alTest ? h('div', { class: 'cr-test' }, alTest, alStatus) : null]));
   colMain.append(h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('history'), 'Runs'), h('span', { class: 'sub' }, 'the newest 40')),
     runs.length ? h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Run'), h('th', {}, 'Status'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Result'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Run'), many ? h('th', {}, 'Source') : null, h('th', {}, 'Status'), h('th', {}, 'Trigger'), h('th', {}, 'Commit'), h('th', {}, 'Result'), h('th', {}, 'Duration'), h('th', {}, 'Started'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, runs.map((r) => h('tr', {},
         h('td', { class: 'm ' + stc(r.status), style: { fontWeight: 600 } }, '#' + r.number),
+        many ? h('td', { class: 'nowrap', title: srcLabel(x, r) || '' }, srcCell(x, r.src)) : null,
         h('td', {}, badge(r.status)),
         h('td', { class: 'nowrap' }, h('span', { class: 'm' }, SYNC_TRIG[r.trigger] || r.trigger), r.by ? h('span', { class: 'faint' }, ' · ' + r.by) : null),
         h('td', { class: 'm', title: r.subject || '' }, r.commit ? short(r.commit) : h('span', { class: 'faint' }, '–'), r.subject ? h('span', { class: 'faint ellip', style: { maxWidth: '220px', display: 'inline-block', verticalAlign: 'bottom', marginLeft: '6px' } }, r.subject) : null),
@@ -6769,8 +6850,9 @@ function drawSync(main, x, refresh) {
     const dn = (id) => { const d = (x.dests || []).find((y) => y.id === id); return d ? destLabel(d) : 'a removed destination'; };
     colMain.append(h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('download'), 'Archives kept'),
       h('span', { class: 'sub' }, x.keep ? 'the newest ' + x.keep + ' per destination; older ones Dockup uploaded are removed' : 'every archive is kept')),
-    ups.length ? h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Where'), h('th', {}, 'Size'), h('th', {}, 'Run'), h('th', {}, 'Uploaded'))),
-      h('tbody', {}, ups.map((u) => h('tr', {}, h('td', { class: 'm' }, u.name), h('td', {}, dn(u.dest)), h('td', { class: 'm' }, gbytes(u.size)), h('td', { class: 'm' }, '#' + u.run),
+    ups.length ? h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'File'), many ? h('th', {}, 'Source') : null, h('th', {}, 'Where'), h('th', {}, 'Size'), h('th', {}, 'Run'), h('th', {}, 'Uploaded'))),
+      h('tbody', {}, ups.map((u) => h('tr', {}, h('td', { class: 'm' }, u.name), many ? h('td', { class: 'nowrap' }, srcCell(x, u.src)) : null,
+        h('td', {}, dn(u.dest) + (srcIndex(x, u.src) >= 0 && syncSources(x)[srcIndex(x, u.src)].into ? ' › ' + syncSources(x)[srcIndex(x, u.src)].into : '')), h('td', { class: 'm' }, gbytes(u.size)), h('td', { class: 'm' }, '#' + u.run),
         h('td', { class: 'm mute', title: fmtDate(u.time) }, ago(u.time)))))))
       : h('div', { class: 'card-b faint' }, 'Nothing uploaded yet.')));
   }
@@ -6794,9 +6876,38 @@ async function pageSyncEdit(id) {
   const notify0 = creds.filter((c) => ALERT_KINDS[c.kind]);
   const alerts0 = cur ? (cur.alerts ? { off: !!cur.alerts.off, events: cur.alerts.events || [], credIds: cur.alerts.credIds || [] } : { off: true, events: SYNC_ALERT_DEF.slice(), credIds: [] })
     : { off: notify0.length !== 1, events: SYNC_ALERT_DEF.slice(), credIds: notify0.length === 1 ? [notify0[0].id] : [] };
-  const f = cur ? clone({ name: cur.name, kind: cur.kind, source: cur.source, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
-    dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled, alerts: alerts0 })
-    : { name: '', kind: kind0 || 'git', source: { repo: '', branch: 'main' }, target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0 };
+  // every source: where it is read, and the target branch (git) or folder
+  // under every destination (archive) it goes to. The first is the sync's
+  // source; the rest are sent as more.
+  const srcRow = (r, toBranch, folder, sid) => ({ id: sid || '', repo: (r && r.repo) || '', branch: (r && r.branch) || 'main', credentialId: (r && r.credentialId) || '',
+    installation: (r && r.installation) || 0, toBranch: toBranch || '', folder: folder || '' });
+  const f = cur ? clone({ name: cur.name, kind: cur.kind, target: cur.target || { repo: '', branch: 'main' }, force: !!cur.force, format: cur.format || 'zip',
+    dests: cur.dests || [], keep: cur.keep || 0, onPush: !!cur.onPush, cron: cur.cron || '', disabled: !!cur.disabled, alerts: alerts0,
+    sources: [srcRow(cur.source, (cur.target && cur.target.branch) || 'main', cur.folder)].concat((cur.more || []).map((m) => srcRow(m.repo, m.branch, m.folder, m.id))) })
+    : { name: '', kind: kind0 || 'git', target: { repo: '', branch: 'main' }, force: false, format: 'zip', dests: [], keep: 10, onPush: true, cron: '', disabled: false, alerts: alerts0,
+      sources: [srcRow(null, 'main', '')] };
+  const MAX_SOURCES = 10;
+  // where a source goes, compared the way the hub compares them
+  const intoOf = (y) => (f.kind === 'git' ? (y.toBranch || '').trim() : (y.folder || '').trim().replace(/^\/+|\/+$/g, '')).toLowerCase();
+  const dupMsg = () => {
+    const seen = {};
+    for (let i = 0; i < f.sources.length; i++) {
+      const k = intoOf(f.sources[i]);
+      if (f.kind === 'git' && !k) continue;
+      if (k in seen) return 'Sources ' + (seen[k] + 1) + ' and ' + (i + 1) + ' both go to ' + (f.kind === 'git' ? 'branch ' + k : k ? 'folder ' + k : 'the destination itself')
+        + '. Give each source its own ' + (f.kind === 'git' ? 'branch.' : 'folder.');
+      seen[k] = i;
+    }
+    return '';
+  };
+  // the body the hub takes: the first source as source (with its target
+  // branch or folder), the others as more
+  const payload = () => {
+    const [a, ...rest] = f.sources;
+    const repo = (y) => ({ repo: y.repo, branch: y.branch || 'main', credentialId: y.credentialId, installation: y.installation });
+    return Object.assign({}, f, { sources: undefined, source: repo(a), target: Object.assign({}, f.target, { branch: a.toBranch || 'main' }), folder: a.folder,
+      more: rest.map((y) => ({ id: y.id, repo: repo(y), branch: y.toBranch, folder: y.folder })), commitAs: commitAsOut() });
+  };
   // Commit as: push the source's files as one new commit by this person
   const ca0 = cur && cur.commitAs;
   const ca = { on: !!ca0, name: (ca0 && ca0.name) || '', email: (ca0 && ca0.email) || '', own: !!(ca0 && ca0.committerName),
@@ -6824,10 +6935,29 @@ async function pageSyncEdit(id) {
     h('option', { value: 'new' }, '+ Add an access token…'));
     return nfL('Access', sel, write ? 'Needs write access. A token: contents read and write. The GitHub App: Contents: Read and write in its settings on GitHub.' : 'Read access is enough.');
   };
-  const repoFields = (r, write) => h('div', { class: 'fgrid' },
+  const repoFields = (r, write, noBranch) => h('div', { class: 'fgrid' },
     nfL(nfReq('Repository URL'), txt(r, 'repo', 'https://github.com/owner/repo.git'), 'https:// or git@ (with an SSH key).', 'full'),
-    nfL(nfReq('Branch'), txt(r, 'branch', 'main'), write ? 'Created if it does not exist.' : null),
+    noBranch ? null : nfL(nfReq('Branch'), txt(r, 'branch', 'main'), write ? 'Created if it does not exist.' : null),
     accessSel(r, write));
+  // Sources: one card per source, each with where it goes
+  let dupEl = null;
+  const sourcesBody = () => {
+    const many = f.sources.length > 1;
+    dupEl = h('div', { class: 'badc' });
+    const cards = f.sources.map((y, i) => h('div', { class: 'ed-src' },
+      h('div', { class: 'ed-src-h' }, h('b', {}, h('span', { class: 'ss-n' }, String(i + 1)), many || i > 0 ? 'Source ' + (i + 1) : 'Source'),
+        i > 0 ? h('button', { type: 'button', class: 'icon-btn', title: 'Remove source ' + (i + 1), 'aria-label': 'Remove source ' + (i + 1), onclick: () => { f.sources.splice(i, 1); draw(); } }, icon('trash')) : null),
+      h('div', { class: 'stack', style: { gap: '10px' } }, repoFields(y, false),
+        h('div', { class: 'fgrid' }, f.kind === 'git'
+          ? nfL(nfReq('Into target branch'), txt(y, 'toBranch', i === 0 ? 'main' : 'source-' + (i + 1)), 'The branch of the target repository this source is pushed to. Created if it does not exist.')
+          : nfL('Into folder', txt(y, 'folder', many ? 'app-' + (i + 1) : 'optional'), many ? 'A folder under every destination, made if it is missing. Each source needs its own; one may leave it empty to go straight into the destination.'
+            : 'Optional. A folder under every destination. Empty puts archives straight into the destination.')))));
+    return [...cards,
+      dupEl,
+      f.sources.length < MAX_SOURCES ? h('div', {}, h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { f.sources.push(srcRow(null, '', '')); draw(); } }, icon('plus'), 'Add another source'),
+        h('span', { class: 'hint', style: { marginLeft: '8px' } }, f.kind === 'git' ? 'Several repositories into one target, each in its own branch.' : 'Several repositories to the same destinations, each in its own folder.')) : h('div', { class: 'hint' }, 'A sync can have up to ' + MAX_SOURCES + ' sources.'),
+      many ? h('div', { class: 'hint' }, 'Each source runs on its own: a push to one source runs only that source, Run all runs every one, and each has its own history and alerts.') : null];
+  };
   const seg = (items, on, set) => h('div', { class: 'seg' }, items.map(([v, l, ic]) => h('button', { type: 'button', class: on === v ? 'on' : '', onclick: () => { set(v); draw(); } }, ic ? icon(ic) : null, l)));
   const section = (title, sub, ...kids) => h('div', { class: 'stack', style: { gap: '10px' } }, h('div', {}, h('b', {}, title), sub ? h('div', { class: 'hint' }, sub) : null), ...kids);
   const destRow = (d, i) => {
@@ -6930,11 +7060,11 @@ async function pageSyncEdit(id) {
   const runCheck = async () => {
     clear(checkRows).append(h('span', { class: 'hint' }, icon('loader', 'spin'), ' Reaching every end…'));
     try {
-      const res = await api('POST', '/api/syncs/check', Object.assign({}, f, { commitAs: commitAsOut() }));
+      const res = await api('POST', '/api/syncs/check', payload());
       clear(checkRows).append((res.rows || []).map((rw) => h('div', { class: rw.ok ? 'okc' : 'badc' }, icon(rw.ok ? 'check' : 'x'), ' ', h('b', {}, rw.what), ': ' + (rw.note || ''))));
     } catch (e) { clear(checkRows).append(h('div', { class: 'badc' }, icon('x'), ' ' + e.message)); }
   };
-  const checkBody = () => [h('div', { class: 'hint' }, 'Reach the source' + (f.kind === 'git' ? ' and the target' : ' and every destination') + ' with the saved access before you ' + (isNew ? 'create the sync.' : 'save.') + ' Nothing is pushed or uploaded.'),
+  const checkBody = () => [h('div', { class: 'hint' }, 'Reach ' + (f.sources.length > 1 ? 'every source' : 'the source') + (f.kind === 'git' ? ' and the target' : ' and every destination') + ' with the saved access before you ' + (isNew ? 'create the sync.' : 'save.') + ' Nothing is pushed or uploaded.'),
     h('div', {}, h('button', { type: 'button', class: 'btn', onclick: runCheck }, icon('shield'), 'Check connections')), checkRows];
   const generalBody = () => {
     const off = h('input', { type: 'checkbox', checked: !f.disabled, onchange: (e) => { f.disabled = !e.target.checked; updNav(); } });
@@ -6949,10 +7079,17 @@ async function pageSyncEdit(id) {
   const SECS = {
     general: { title: 'General', sub: 'What it syncs, its name, and whether it runs by itself.', body: generalBody, state: () => f.name.trim() ? 'done' : 'req',
       sum: () => f.name.trim() ? (f.kind === 'git' ? 'repo → repo' : 'repo → storage') + ' · ' + f.name.trim() : 'needs a name' },
-    source: { title: 'Source', sub: f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.', body: () => [repoFields(f.source, false)],
-      state: () => f.source.repo ? 'done' : 'req', sum: () => f.source.repo ? repoShort(f.source.repo) + ' · ' + (f.source.branch || 'main') : 'needs a repository' },
-    target: { title: 'Target', sub: 'Repository 2 and its branch (b2). Dockup pushes the source branch here.', body: () => [repoFields(f.target, true)],
-      state: () => f.target.repo ? 'done' : 'req', sum: () => f.target.repo ? repoShort(f.target.repo) + ' · ' + (f.target.branch || 'main') : 'needs a repository' },
+    source: { title: 'Sources', sub: '', body: sourcesBody,
+      state: () => f.sources.every((y) => y.repo && (f.kind !== 'git' || (y.toBranch || '').trim())) && !dupMsg() ? 'done' : 'req',
+      sum: () => {
+        const a = f.sources[0];
+        if (!a.repo) return 'needs a repository';
+        if (dupMsg()) return 'two sources go to the same ' + (f.kind === 'git' ? 'branch' : 'folder');
+        if (f.sources.length > 1) return f.sources.length + ' sources · ' + (f.sources.some((y) => !y.repo) ? 'one needs a repository' : f.kind === 'git' ? 'each into its own branch' : 'each into its own folder');
+        return repoShort(a.repo) + ' · ' + (a.branch || 'main') + (f.kind === 'git' ? ' → ' + (a.toBranch || '…') : a.folder ? ' → ' + a.folder + '/' : '');
+      } },
+    target: { title: 'Target', sub: 'Repository 2. Each source is pushed to its own branch of it, picked under Sources. It is written to.', body: () => [repoFields(f.target, true, true)],
+      state: () => f.target.repo ? 'done' : 'req', sum: () => f.target.repo ? repoShort(f.target.repo) + ' · ' + (f.sources.length > 1 ? f.sources.length + ' branches' : f.sources[0].toBranch || 'main') : 'needs a repository' },
     commits: { title: 'Commits', sub: 'Copy the source commits, or commit as one user; and what happens when the target changed.', body: commitsBody,
       state: () => ca.on && (!ca.name.trim() || !ca.email.trim() || (ca.own && (!ca.committerName.trim() || !ca.committerEmail.trim()))) ? 'req' : 'done',
       sum: () => ca.on ? 'commit as ' + (ca.name.trim() || '…') + (f.force ? ' · overwrite' : '') : f.force ? 'mirror (force push)' : 'fast-forward only' },
@@ -6963,7 +7100,7 @@ async function pageSyncEdit(id) {
       sum: () => [f.onPush ? 'on push' : null, f.cron ? 'schedule' : null, 'by hand'].filter(Boolean).join(' · ') },
     alerts: { title: 'Alerts', sub: 'Hear about runs on Telegram, Discord, Slack or email.', body: alertBody, state: alertState,
       sum: () => f.alerts.off ? 'off' : f.alerts.events.length + ' event' + (f.alerts.events.length === 1 ? '' : 's') + ' · ' + countOf(f.alerts.credIds.length, 'credential') },
-    check: { title: isNew ? 'Check & create' : 'Check', sub: 'Reach every end before saving.', body: checkBody, state: () => 'opt', sum: () => 'reach both ends' },
+    check: { title: isNew ? 'Check & create' : 'Check', sub: 'Reach every end before saving.', body: checkBody, state: () => 'opt', sum: () => f.sources.length > 1 ? 'reach every end' : 'reach both ends' },
   };
   const order = () => f.kind === 'git' ? ['general', 'source', 'target', 'commits', 'runs', 'alerts', 'check'] : ['general', 'source', 'archive', 'runs', 'alerts', 'check'];
   const required = () => f.kind === 'git' ? ['general', 'source', 'target', 'commits'] : ['general', 'source', 'archive'];
@@ -6992,6 +7129,7 @@ async function pageSyncEdit(id) {
         h('span', { class: 'ed-num sm ' + st }, numOf(sid, i, st)),
         h('span', { class: 'ed-step-t' }, h('b', {}, SECS[sid].title), h('span', {}, SECS[sid].sum()))));
     });
+    if (dupEl) dupEl.textContent = dupMsg();
     const miss = firstMissing();
     clear(counts).append(h('div', { class: 'ed-bar' }, h('i', { style: { width: Math.round(100 * done / Math.max(1, total)) + '%' } })),
       h('span', {}, done + ' of ' + total + ' set'), miss ? h('span', { class: 'bad-t' }, SECS[miss].title + ' needs input') : null);
@@ -7020,7 +7158,8 @@ async function pageSyncEdit(id) {
   function draw() {
     const o = order();
     cards = {};
-    SECS.source.sub = f.kind === 'git' ? 'Repository 1 and its branch (b1). It is only read.' : 'The branch to archive. Only its newest commit is fetched.';
+    SECS.source.sub = f.kind === 'git' ? 'The repositories and branches to read (only read), and the target branch each one is pushed to.'
+      : 'The branches to archive (only the newest commit is fetched), and the folder under every destination each one goes to.';
     o.forEach((sid, i) => {
       const d = SECS[sid];
       const num = h('span', { class: 'ed-num' }), stateChip = h('span', { class: 'ed-state' });
@@ -7047,7 +7186,7 @@ async function pageSyncEdit(id) {
     const al = f.alerts;
     if (!al.off && !al.events.length) { toast('Alerts: choose when to send, or turn alerts off', 'bad'); open('alerts'); return; }
     if (!al.off && !al.credIds.length) { toast('Alerts: pick a credential to send with, or turn alerts off', 'bad'); open('alerts'); return; }
-    const out = Object.assign({}, f, { alerts: al.off && !al.credIds.length ? null : al, commitAs: commitAsOut() });
+    const out = Object.assign(payload(), { alerts: al.off && !al.credIds.length ? null : al });
     saveBtn.disabled = true;
     try {
       const res = cur ? await api('PUT', '/api/syncs/' + cur.id, out) : await api('POST', '/api/syncs', out);
@@ -8551,7 +8690,7 @@ const GUIDE = [
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
       ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels, each a different kind of chart (builds per day as a stacked area, project health as one square per project, sync health as a gauge with a strip of the latest runs, projects per server as bars). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels (also a 10-week build calendar) and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. KPI tiles take a solid status colour (green, amber, red or blue) with white text, the same tile on every page; chart panels stay white and show colour only in their bars, lines and segments. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
-      ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
+      ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source or how many sources, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
       ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
@@ -8688,7 +8827,8 @@ const GUIDE = [
     dP('On the **Previews** tab, a project that uses the GitHub App can give every open pull request its own stack, port and link. It is redeployed on each push and removed when the pull request closes.'),
     dH('Copy code to another place'),
     dP('**Projects & Sync → Sync** keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
-    dP('**New sync** (in the header of Projects & Sync, beside **New compose project**) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Source, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
+    dP('**New sync** (in the header of Projects & Sync, beside **New compose project**) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Sources, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
+    dP('One sync can take several sources into one target. Under **Edit → Sources**, **Add another source** (up to 10): for repo to repo, each source has its own **Into target branch** of the one target repository; for repo to storage, each has its own **Into folder** under every destination (made if missing). Two sources can never go to the same branch or folder. Each source runs on its own: a push to one runs only that source, **Run all** runs every one, and the sync\'s page lists the sources with their own last run, **Run**, log and webhook address.'),
     dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
     dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },

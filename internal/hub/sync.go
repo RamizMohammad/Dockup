@@ -45,8 +45,8 @@ var syncSem = make(chan struct{}, 2)
 // one was already going (it starts when that one ends).
 type syncLive struct {
 	mu     sync.Mutex
-	cancel map[string]context.CancelFunc // sync ID -> running run
-	again  map[string]string             // sync ID -> trigger of the run to start next
+	cancel map[string]context.CancelFunc // liveKey(sync, source) -> running run
+	again  map[string]string             // liveKey(sync, source) -> trigger of the run to start next
 	seen   string                        // last minute the schedule was checked
 }
 
@@ -54,6 +54,44 @@ var syncs = &syncLive{cancel: map[string]context.CancelFunc{}, again: map[string
 
 func (h *Hub) syncCache(id string) string { return filepath.Join(h.cfg.DataDir, "sync", id) }
 func (h *Hub) syncTmp() string            { return filepath.Join(h.cfg.DataDir, "work", "sync-tmp") }
+
+// syncCacheFor is the fetch cache of one source of a sync: the first source
+// keeps the sync's own (so syncs made before there were several sources keep
+// theirs), every other source has one of its own.
+func (h *Hub) syncCacheFor(id, sid string) string {
+	if sid == "" {
+		return h.syncCache(id)
+	}
+	return h.syncCache(id) + "-" + sid
+}
+
+// liveKey names one source of a sync in syncs.cancel and syncs.again.
+func liveKey(id, sid string) string { return id + "/" + sid }
+
+// liveKeys lists the keys of a sync in m (every source, or one).
+func liveKeys[V any](m map[string]V, id string) []string {
+	var out []string
+	for k := range m {
+		if strings.HasPrefix(k, id+"/") {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// lastOf is the newest run of one source of a sync, or nil.
+func lastOf(x *store.Sync, sid string) *store.SyncRun {
+	for _, r := range x.Runs {
+		if r.Src == sid {
+			return r
+		}
+	}
+	return nil
+}
+
+func runBusy(r *store.SyncRun) bool {
+	return r != nil && (r.Status == "running" || r.Status == "queued")
+}
 
 func syncByID(s *store.State, id string) *store.Sync {
 	for _, x := range s.Syncs {
@@ -73,6 +111,9 @@ type syncView struct {
 	Last       *store.SyncRun    `json:"last,omitempty"`
 	Running    bool              `json:"running"`
 	Creds      map[string]string `json:"creds,omitempty"` // credential ID -> name
+	// SrcLast is, on a sync with more than one source, the newest run of
+	// each source (key "" is the first source).
+	SrcLast map[string]*store.SyncRun `json:"srcLast,omitempty"`
 }
 
 func (h *Hub) syncView(s *store.State, x *store.Sync, u *store.User, r *http.Request, full bool) syncView {
@@ -81,10 +122,26 @@ func (h *Hub) syncView(s *store.State, x *store.Sync, u *store.User, r *http.Req
 	if u.HubRole() == "admin" && x.Webhook != "" {
 		v.WebhookURL = h.baseURL(r) + "/hooks/sync/" + x.ID + "?token=" + x.Webhook
 	}
-	if len(x.Runs) > 0 {
+	// the last run is the one going now, if any, else the newest
+	for _, r := range x.Runs {
+		if runBusy(r) {
+			last := *r
+			v.Last, v.Running = &last, true
+			break
+		}
+	}
+	if v.Last == nil && len(x.Runs) > 0 {
 		last := *x.Runs[0]
 		v.Last = &last
-		v.Running = last.Status == "running" || last.Status == "queued"
+	}
+	if len(x.More) > 0 {
+		v.SrcLast = map[string]*store.SyncRun{}
+		for _, sid := range x.SourceIDs() {
+			if r := lastOf(x, sid); r != nil {
+				cp := *r
+				v.SrcLast[sid] = &cp
+			}
+		}
 	}
 	if !full {
 		v.Sync.Runs, v.Sync.Uploads = nil, nil
@@ -93,6 +150,7 @@ func (h *Hub) syncView(s *store.State, x *store.Sync, u *store.User, r *http.Req
 		v.Sync.Uploads = append([]store.SyncUpload{}, x.Uploads...)
 	}
 	v.Sync.Dests = append([]store.SyncDest{}, x.Dests...)
+	v.Sync.More = append([]store.SyncSource{}, x.More...)
 	v.Creds = map[string]string{}
 	for _, id := range syncCredIDs(x) {
 		if c := credByID(s, id); c != nil {
@@ -107,6 +165,11 @@ func syncCredIDs(x *store.Sync) []string {
 	for _, id := range []string{x.Source.CredentialID, x.Target.CredentialID} {
 		if id != "" {
 			out = append(out, id)
+		}
+	}
+	for _, m := range x.More {
+		if m.Repo.CredentialID != "" {
+			out = append(out, m.Repo.CredentialID)
 		}
 	}
 	for _, d := range x.Dests {
@@ -209,6 +272,8 @@ type syncInput struct {
 	RegenHook bool                `json:"regenWebhook"`
 	Alerts    *store.SyncAlerts   `json:"alerts"`
 	CommitAs  *store.SyncCommitAs `json:"commitAs"`
+	Folder    string              `json:"folder"` // archive: the first source's folder under every destination
+	More      []store.SyncSource  `json:"more"`   // the sources after the first
 }
 
 var (
@@ -310,6 +375,9 @@ func (h *Hub) cleanSync(s *store.State, id string, in *syncInput) error {
 	default:
 		return errors.New("kind must be git or archive")
 	}
+	if err := cleanSources(s, in); err != nil {
+		return err
+	}
 	in.Cron = strings.TrimSpace(in.Cron)
 	if in.Cron != "" {
 		if _, err := cron.Parse(in.Cron); err != nil {
@@ -321,6 +389,89 @@ func (h *Hub) cleanSync(s *store.State, id string, in *syncInput) error {
 		return err
 	}
 	in.Alerts = a
+	return nil
+}
+
+// cleanFolder trims and checks a folder under a destination ("" is the
+// destination itself).
+func cleanFolder(v, what string) (string, error) {
+	v = strings.Trim(strings.TrimSpace(v), "/")
+	if !reSyncPrefix.MatchString(v) || strings.Contains(v, "..") || strings.Contains(v, "//") {
+		return "", fmt.Errorf("%s: the folder may only hold letters, digits, . _ - and /", what)
+	}
+	return v, nil
+}
+
+// cleanSources checks the sources after the first: each one is read like the
+// first and lands in its own target branch (git) or folder (archive), and no
+// two sources may land in the same one.
+func cleanSources(s *store.State, in *syncInput) error {
+	if len(in.More)+1 > store.SyncMaxSources {
+		return fmt.Errorf("a sync can have up to %d sources", store.SyncMaxSources)
+	}
+	in.Folder = strings.TrimSpace(in.Folder)
+	if in.Kind == "archive" {
+		f, err := cleanFolder(in.Folder, "Source 1")
+		if err != nil {
+			return err
+		}
+		in.Folder = f
+	} else {
+		in.Folder = ""
+	}
+	first := in.Target.Branch
+	if in.Kind == "archive" {
+		first = in.Folder
+	}
+	taken := map[string]int{strings.ToLower(first): 1}
+	ids := map[string]bool{}
+	tgt := strings.TrimSuffix(strings.ToLower(in.Target.Repo), ".git")
+	for i := range in.More {
+		m := &in.More[i]
+		what := fmt.Sprintf("Source %d", i+2)
+		if m.ID == "" || !store.ValidID(m.ID) || ids[m.ID] {
+			m.ID = store.NewID()
+		}
+		ids[m.ID] = true
+		m.LastCommit, m.LastMade = "", "" // kept by saveSync, never taken from the form
+		if err := cleanRepo(s, &m.Repo, what); err != nil {
+			return err
+		}
+		var into string
+		if in.Kind == "git" {
+			m.Folder = ""
+			m.Branch = strings.TrimSpace(m.Branch)
+			if m.Branch == "" {
+				return fmt.Errorf("%s: pick the target branch it goes to", what)
+			}
+			if err := gitsync.Check(gitsync.Repo{URL: in.Target.Repo, Branch: m.Branch}); err != nil {
+				return fmt.Errorf("%s: target branch: %w", what, err)
+			}
+			if strings.TrimSuffix(strings.ToLower(m.Repo.Repo), ".git") == tgt && m.Repo.Branch == m.Branch {
+				return fmt.Errorf("%s: the source and the target are the same branch", what)
+			}
+			into = m.Branch
+		} else {
+			m.Branch = ""
+			f, err := cleanFolder(m.Folder, what)
+			if err != nil {
+				return err
+			}
+			m.Folder = f
+			into = f
+		}
+		if n := taken[strings.ToLower(into)]; n > 0 {
+			if in.Kind == "git" {
+				return fmt.Errorf("%s goes to target branch %s, like source %d: give each source its own branch", what, into, n)
+			}
+			where := "folder " + into
+			if into == "" {
+				where = "the destination itself (no folder)"
+			}
+			return fmt.Errorf("%s goes to %s, like source %d: give each source its own folder", what, where, n)
+		}
+		taken[strings.ToLower(into)] = i + 2
+	}
 	return nil
 }
 
@@ -402,6 +553,12 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 			return
 		}
 	}
+	for i := range in.More {
+		if err := h.checkInstall(&in.More[i].Repo, fmt.Sprintf("Source %d", i+2)); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	}
 	var err error
 	var saved store.Sync
 	h.db.Update(func(s *store.State) {
@@ -415,17 +572,34 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 				return
 			}
 		}
-		// a different source or destination starts the archive count afresh
-		if x.Source.Repo != in.Source.Repo || x.Source.Branch != in.Source.Branch {
+		// a different source or folder starts the archive count afresh
+		if x.Source.Repo != in.Source.Repo || x.Source.Branch != in.Source.Branch || x.Folder != in.Folder {
 			x.LastCommit = ""
 		}
 		// Commit as starts afresh on another target, or when it is turned on or off
-		if x.Target.Repo != in.Target.Repo || x.Target.Branch != in.Target.Branch || (x.CommitAs == nil) != (in.CommitAs == nil) {
+		freshMade := x.Target.Repo != in.Target.Repo || (x.CommitAs == nil) != (in.CommitAs == nil) || in.CommitAs == nil
+		if freshMade || x.Target.Branch != in.Target.Branch {
 			x.LastMade = ""
 		}
-		if in.CommitAs == nil {
-			x.LastMade = ""
+		// more sources keep what they had, under the same rules
+		prev := map[string]store.SyncSource{}
+		for _, m := range x.More {
+			prev[m.ID] = m
 		}
+		for i := range in.More {
+			m := &in.More[i]
+			o, ok := prev[m.ID]
+			if !ok {
+				continue
+			}
+			if o.Repo.Repo == m.Repo.Repo && o.Repo.Branch == m.Repo.Branch && o.Folder == m.Folder {
+				m.LastCommit = o.LastCommit
+			}
+			if !freshMade && o.Branch == m.Branch {
+				m.LastMade = o.LastMade
+			}
+		}
+		x.Folder, x.More = in.Folder, in.More
 		x.CommitAs = in.CommitAs
 		x.Name, x.Kind, x.Source, x.Target, x.Force = in.Name, in.Kind, in.Source, in.Target, in.Force
 		x.Format, x.Dests, x.Keep, x.OnPush, x.Cron, x.Disabled = in.Format, in.Dests, in.Keep, in.OnPush, in.Cron, in.Disabled
@@ -443,9 +617,13 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 		for _, d := range in.Dests {
 			keep[d.ID] = true
 		}
+		srcs := map[string]bool{"": true}
+		for _, m := range in.More {
+			srcs[m.ID] = true
+		}
 		ups := x.Uploads[:0]
 		for _, u := range x.Uploads {
-			if keep[u.Dest] { // archives of a removed destination are no longer tracked (nor removed)
+			if keep[u.Dest] && srcs[u.Src] { // archives of a removed destination or source are no longer tracked (nor removed)
 				ups = append(ups, u)
 			}
 		}
@@ -478,12 +656,12 @@ func (h *Hub) saveSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 func (h *Hub) deleteSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 	id := r.PathValue("id")
 	var name string
-	var runs []string
+	var runs, sids []string
 	h.db.Update(func(s *store.State) {
 		out := s.Syncs[:0]
 		for _, x := range s.Syncs {
 			if x.ID == id {
-				name = x.Name
+				name, sids = x.Name, x.SourceIDs()
 				for _, run := range x.Runs {
 					runs = append(runs, run.ID)
 				}
@@ -498,14 +676,18 @@ func (h *Hub) deleteSync(w http.ResponseWriter, r *http.Request, u *store.User) 
 		return
 	}
 	syncs.mu.Lock()
-	if c := syncs.cancel[id]; c != nil {
-		c()
+	for _, k := range liveKeys(syncs.cancel, id) {
+		syncs.cancel[k]()
 	}
-	delete(syncs.again, id)
+	for _, k := range liveKeys(syncs.again, id) {
+		delete(syncs.again, k)
+	}
 	syncs.mu.Unlock()
 	go func() {
 		time.Sleep(3 * time.Second) // let a cancelled run let go of its files
-		os.RemoveAll(h.syncCache(id))
+		for _, sid := range sids {
+			os.RemoveAll(h.syncCacheFor(id, sid))
+		}
 		for _, rid := range runs {
 			os.Remove(h.db.LogPath(rid))
 		}
@@ -514,29 +696,79 @@ func (h *Hub) deleteSync(w http.ResponseWriter, r *http.Request, u *store.User) 
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// POST /api/syncs/{id}/run
+// srcPick is the optional body of run and cancel: one source, or every
+// source when Src is nil.
+type srcPick struct {
+	Src *string `json:"src"`
+}
+
+func readSrcPick(r *http.Request) *string {
+	var in srcPick
+	if r.ContentLength != 0 {
+		readJSON(r, &in)
+	}
+	return in.Src
+}
+
+// POST /api/syncs/{id}/run: every source, or {"src": "<id>"} for one ("" is
+// the first source). A source that is running already is left alone.
 func (h *Hub) runSyncNow(w http.ResponseWriter, r *http.Request, u *store.User) {
-	run, err := h.startSync(r.PathValue("id"), "manual", u.Login)
-	if err != nil {
+	id, pick := r.PathValue("id"), readSrcPick(r)
+	var sids []string
+	h.db.View(func(s *store.State) {
+		if x := syncByID(s, id); x != nil {
+			sids = x.SourceIDs()
+		}
+	})
+	if len(sids) == 0 {
+		fail(w, 400, "sync not found")
+		return
+	}
+	if pick != nil {
+		sids = []string{*pick}
+	}
+	var started []*store.SyncRun
+	var err error
+	for _, sid := range sids {
+		run, e := h.startSync(id, sid, "manual", u.Login)
+		if e != nil {
+			err = e
+			continue
+		}
+		started = append(started, run)
+	}
+	if len(started) == 0 {
 		fail(w, 400, err.Error())
 		return
 	}
-	h.audit(r, u.Login, "sync.run", r.PathValue("id"))
-	writeJSON(w, 200, run)
+	h.audit(r, u.Login, "sync.run", id)
+	out := *started[0]
+	writeJSON(w, 200, map[string]any{"id": out.ID, "number": out.Number, "src": out.Src, "status": out.Status, "count": len(started)})
 }
 
-// POST /api/syncs/{id}/cancel
+// POST /api/syncs/{id}/cancel: every running source, or {"src": "<id>"}.
 func (h *Hub) cancelSync(w http.ResponseWriter, r *http.Request, u *store.User) {
-	id := r.PathValue("id")
+	id, pick := r.PathValue("id"), readSrcPick(r)
 	syncs.mu.Lock()
-	c := syncs.cancel[id]
-	delete(syncs.again, id)
+	var cs []context.CancelFunc
+	for _, k := range liveKeys(syncs.cancel, id) {
+		if pick == nil || k == liveKey(id, *pick) {
+			cs = append(cs, syncs.cancel[k])
+		}
+	}
+	for _, k := range liveKeys(syncs.again, id) {
+		if pick == nil || k == liveKey(id, *pick) {
+			delete(syncs.again, k)
+		}
+	}
 	syncs.mu.Unlock()
-	if c == nil {
+	if len(cs) == 0 {
 		fail(w, 400, "the sync is not running")
 		return
 	}
-	c()
+	for _, c := range cs {
+		c()
+	}
 	h.audit(r, u.Login, "sync.cancel", id)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -585,7 +817,7 @@ func (h *Hub) checkSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 		switch {
 		case err != nil:
 			add(what, errors.New(l.Clean(err.Error())), "")
-		case head == "" && what == "Source":
+		case head == "" && strings.HasPrefix(what, "Source"):
 			add(what, fmt.Errorf("branch %s was not found", sr.Branch), "")
 		case head == "":
 			add(what, nil, "reached; branch "+sr.Branch+" does not exist yet and will be created")
@@ -593,9 +825,35 @@ func (h *Hub) checkSync(w http.ResponseWriter, r *http.Request, u *store.User) {
 			add(what, nil, "reached; "+sr.Branch+" is at "+head[:7])
 		}
 	}
-	repo("Source", in.Source, false)
+	many := len(in.More) > 0
+	if many {
+		repo("Source 1", in.Source, false)
+		for i, m := range in.More {
+			repo(fmt.Sprintf("Source %d", i+2), m.Repo, false)
+		}
+		cp := in
+		cp.More = append([]store.SyncSource{}, in.More...)
+		if cp.Kind == "git" {
+			cp.Target.Branch = strings.TrimSpace(cp.Target.Branch)
+			if cp.Target.Branch == "" {
+				cp.Target.Branch = "main"
+			}
+		}
+		var err error
+		h.db.View(func(s *store.State) { err = cleanSources(s, &cp) })
+		add("Where each source goes", err, fmt.Sprintf("%d sources, each into its own %s", len(in.More)+1, map[bool]string{true: "branch", false: "folder"}[in.Kind == "git"]))
+	} else {
+		repo("Source", in.Source, false)
+	}
 	if in.Kind == "git" {
 		repo("Target", in.Target, true)
+		for i, m := range in.More {
+			t := in.Target
+			t.Branch = m.Branch
+			if strings.TrimSpace(t.Branch) != "" {
+				repo(fmt.Sprintf("Target for source %d", i+2), t, true)
+			}
+		}
 		if in.Target.Installation == 0 {
 			rows = append(rows, row{"Write access", true, "checked on the first run: reading works with any token, pushing needs write access"})
 		}
@@ -681,15 +939,29 @@ func (u uploader) probe(ctx context.Context) error {
 	return u.drive.Probe(ctx)
 }
 
+// put uploads into the destination, under the source's folder (dest.Sub)
+// when it has one. On Drive, that folder is found or made first.
 func (u uploader) put(ctx context.Context, name, path, ctype string) (string, error) {
 	if u.kind == "s3" {
 		key := name
-		if u.dest.Prefix != "" {
-			key = u.dest.Prefix + "/" + name
+		for _, p := range []string{u.dest.Sub, u.dest.Prefix} {
+			if p != "" {
+				key = p + "/" + key
+			}
 		}
 		return key, u.s3.Put(ctx, key, path, ctype)
 	}
-	return u.drive.Put(ctx, name, path, ctype)
+	dr := u.drive
+	if u.dest.Sub != "" {
+		id, err := u.drive.Sub(ctx, u.dest.Sub)
+		if err != nil {
+			return "", fmt.Errorf("folder %s: %w", u.dest.Sub, err)
+		}
+		cp := *u.drive
+		cp.Folder = id
+		dr = &cp
+	}
+	return dr.Put(ctx, name, path, ctype)
 }
 
 func (u uploader) remove(ctx context.Context, ref string) error {
@@ -746,17 +1018,24 @@ func destName(d store.SyncDest) string {
 		if d.Prefix != "" {
 			p += "/" + d.Prefix
 		}
+		if d.Sub != "" {
+			p += "/" + d.Sub
+		}
 		return "S3 " + p
+	}
+	if d.Sub != "" {
+		return "Drive folder " + d.Folder + " › " + d.Sub
 	}
 	return "Drive folder " + d.Folder
 }
 
 // ---------------- running ----------------
 
-// startSync records a new run and starts it. While a run of the same sync
-// is going, a push or schedule asks for one more run after it; a manual run
-// is refused.
-func (h *Hub) startSync(id, trigger, by string) (*store.SyncRun, error) {
+// startSync records a new run of one source of a sync (sid "" is the first)
+// and starts it. While a run of the same source is going, a push or schedule
+// asks for one more run after it; a manual run is refused. Sources of one
+// sync run side by side, each with its own cache.
+func (h *Hub) startSync(id, sid, trigger, by string) (*store.SyncRun, error) {
 	var run *store.SyncRun
 	var err error
 	var dropped []string
@@ -767,18 +1046,22 @@ func (h *Hub) startSync(id, trigger, by string) (*store.SyncRun, error) {
 			err = errors.New("sync not found")
 			return
 		}
+		if _, ok := x.Part(sid); !ok {
+			err = errors.New("the sync has no such source")
+			return
+		}
 		if x.Disabled && trigger != "manual" {
 			err = errors.New("the sync is turned off")
 			return
 		}
-		if len(x.Runs) > 0 && (x.Runs[0].Status == "running" || x.Runs[0].Status == "queued") {
+		if l := lastOf(x, sid); runBusy(l) {
 			busy = true
-			cp := *x.Runs[0]
+			cp := *l
 			run = &cp
 			return
 		}
 		x.Next++
-		r := &store.SyncRun{ID: store.NewID(), Number: x.Next, Status: "queued", Trigger: trigger, By: by, Queued: time.Now()}
+		r := &store.SyncRun{ID: store.NewID(), Number: x.Next, Src: sid, Status: "queued", Trigger: trigger, By: by, Queued: time.Now()}
 		x.Runs = append([]*store.SyncRun{r}, x.Runs...)
 		if len(x.Runs) > store.SyncRunsKept {
 			for _, old := range x.Runs[store.SyncRunsKept:] {
@@ -797,14 +1080,14 @@ func (h *Hub) startSync(id, trigger, by string) (*store.SyncRun, error) {
 			return nil, errors.New("the sync is already running")
 		}
 		syncs.mu.Lock()
-		syncs.again[id] = trigger
+		syncs.again[liveKey(id, sid)] = trigger
 		syncs.mu.Unlock()
 		return run, nil
 	}
 	for _, rid := range dropped {
 		os.Remove(h.db.LogPath(rid))
 	}
-	go h.runSync(id, run.ID)
+	go h.runSync(id, sid, run.ID)
 	return run, nil
 }
 
@@ -822,20 +1105,21 @@ func (h *Hub) setRun(id, runID string, fn func(x *store.Sync, r *store.SyncRun))
 	})
 }
 
-func (h *Hub) runSync(id, runID string) {
+func (h *Hub) runSync(id, sid, runID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), syncTimeout)
 	defer cancel()
+	key := liveKey(id, sid)
 	syncs.mu.Lock()
-	syncs.cancel[id] = cancel
+	syncs.cancel[key] = cancel
 	syncs.mu.Unlock()
 	defer func() {
 		syncs.mu.Lock()
-		delete(syncs.cancel, id)
-		next := syncs.again[id]
-		delete(syncs.again, id)
+		delete(syncs.cancel, key)
+		next := syncs.again[key]
+		delete(syncs.again, key)
 		syncs.mu.Unlock()
 		if next != "" {
-			h.startSync(id, next, "")
+			h.startSync(id, sid, next, "")
 		}
 	}()
 	logf := func(line string) { h.logs.Append(runID, line) }
@@ -858,35 +1142,42 @@ func (h *Hub) runSync(id, runID string) {
 	}
 	defer func() { <-syncSem }()
 
+	// x is the sync as this source sees it: its repository as Source, its
+	// target branch and folder, its own last commits
 	var x store.Sync
+	many := false
 	h.setRun(id, runID, func(s *store.Sync, r *store.SyncRun) {
+		p, ok := s.Part(sid)
+		if !ok {
+			return // the source was removed meanwhile
+		}
 		r.Status, r.Started = "running", time.Now()
 		if s.Kind == "git" && s.CommitAs != nil {
 			r.As = s.CommitAs.Who()
 		}
-		x = *s
-		if s.CommitAs != nil {
-			ca := *s.CommitAs
-			x.CommitAs = &ca
-		}
-		x.Dests = append([]store.SyncDest{}, s.Dests...)
+		x, many = p, len(s.More) > 0
 	})
 	if x.ID == "" {
-		return // deleted meanwhile
+		h.endRun(id, runID, l, nil, errors.New("the sync or this source was removed"))
+		return
 	}
 	h.syncAlert(id, runID, true)
-	l.Printf("Run of %s started on the hub", x.Name)
+	if many {
+		l.Printf("Run of %s started on the hub, for source %s · %s", x.Name, repoName(x.Source.Repo), x.Source.Branch)
+	} else {
+		l.Printf("Run of %s started on the hub", x.Name)
+	}
 	var res gitsync.Result
 	var err error
 	if x.Kind == "git" {
-		res, err = h.runGitSync(ctx, x, l)
+		res, err = h.runGitSync(ctx, x, sid, l)
 	} else {
-		res, err = h.runArchive(ctx, x, runID, l)
+		res, err = h.runArchive(ctx, x, sid, runID, l)
 	}
 	h.endRun(id, runID, l, &res, err)
 }
 
-func (h *Hub) runGitSync(ctx context.Context, x store.Sync, l *gitsync.Log) (gitsync.Result, error) {
+func (h *Hub) runGitSync(ctx context.Context, x store.Sync, sid string, l *gitsync.Log) (gitsync.Result, error) {
 	src, err := h.syncRepo(x.Source, false)
 	if err != nil {
 		return gitsync.Result{}, fmt.Errorf("source: %w", err)
@@ -905,17 +1196,17 @@ func (h *Hub) runGitSync(ctx context.Context, x store.Sync, l *gitsync.Log) (git
 		l.Printf("%s %s → %s %s, one commit as %s, %s", x.Source.Repo, x.Source.Branch, x.Target.Repo, x.Target.Branch, ca.Who(), mode)
 		id := gitsync.Identity{Name: ca.Name, Email: ca.Email, CommitterName: ca.CommitterName, CommitterEmail: ca.CommitterEmail,
 			Message: ca.Message, Repo: repoName(x.Source.Repo)}
-		return gitsync.Commit(ctx, h.syncCache(x.ID), src, dst, id, x.LastMade, x.Force, l)
+		return gitsync.Commit(ctx, h.syncCacheFor(x.ID, sid), src, dst, id, x.LastMade, x.Force, l)
 	}
 	mode := "fast-forward only"
 	if x.Force {
 		mode = "mirror (overwrites the target)"
 	}
 	l.Printf("%s %s → %s %s, %s", x.Source.Repo, x.Source.Branch, x.Target.Repo, x.Target.Branch, mode)
-	return gitsync.Branch(ctx, h.syncCache(x.ID), src, dst, x.Force, l)
+	return gitsync.Branch(ctx, h.syncCacheFor(x.ID, sid), src, dst, x.Force, l)
 }
 
-func (h *Hub) runArchive(ctx context.Context, x store.Sync, runID string, l *gitsync.Log) (gitsync.Result, error) {
+func (h *Hub) runArchive(ctx context.Context, x store.Sync, sid, runID string, l *gitsync.Log) (gitsync.Result, error) {
 	src, err := h.syncRepo(x.Source, false)
 	if err != nil {
 		return gitsync.Result{}, fmt.Errorf("source: %w", err)
@@ -932,7 +1223,7 @@ func (h *Hub) runArchive(ctx context.Context, x store.Sync, runID string, l *git
 	}
 	slug := func(v string) string { return strings.Trim(reSlug.ReplaceAllString(v, "-"), "-.") }
 	prefix := slug(repoName) + "-" + slug(x.Source.Branch)
-	res, err := gitsync.Archive(ctx, h.syncCache(x.ID), src, x.Format, prefix, tmp, l)
+	res, err := gitsync.Archive(ctx, h.syncCacheFor(x.ID, sid), src, x.Format, prefix, tmp, l)
 	if err != nil {
 		return res, err
 	}
@@ -971,9 +1262,9 @@ func (h *Hub) runArchive(ctx context.Context, x store.Sync, runID string, l *git
 		var number int
 		h.setRun(x.ID, runID, func(s *store.Sync, r *store.SyncRun) {
 			number = r.Number
-			s.Uploads = append(s.Uploads, store.SyncUpload{Dest: d.ID, Ref: ref, Name: name, Size: fi.Size(), Run: number, Time: time.Now()})
+			s.Uploads = append(s.Uploads, store.SyncUpload{Dest: d.ID, Src: sid, Ref: ref, Name: name, Size: fi.Size(), Run: number, Time: time.Now()})
 		})
-		h.prune(ctx, x.ID, d, l)
+		h.prune(ctx, x.ID, sid, d, l)
 	}
 	h.setRun(x.ID, runID, func(_ *store.Sync, r *store.SyncRun) { r.Sent = sent })
 	if failed == len(x.Dests) {
@@ -985,9 +1276,9 @@ func (h *Hub) runArchive(ctx context.Context, x store.Sync, runID string, l *git
 	return res, nil
 }
 
-// prune removes the oldest archives of destination d beyond the sync's Keep.
-// Only archives Dockup uploaded itself are ever removed.
-func (h *Hub) prune(ctx context.Context, id string, d store.SyncDest, l *gitsync.Log) {
+// prune removes the oldest archives of one source at destination d beyond
+// the sync's Keep. Only archives Dockup uploaded itself are ever removed.
+func (h *Hub) prune(ctx context.Context, id, sid string, d store.SyncDest, l *gitsync.Log) {
 	var old []store.SyncUpload
 	h.db.View(func(s *store.State) {
 		x := syncByID(s, id)
@@ -996,7 +1287,7 @@ func (h *Hub) prune(ctx context.Context, id string, d store.SyncDest, l *gitsync
 		}
 		var mine []store.SyncUpload
 		for _, u := range x.Uploads {
-			if u.Dest == d.ID {
+			if u.Dest == d.ID && u.Src == sid {
 				mine = append(mine, u)
 			}
 		}
@@ -1023,7 +1314,7 @@ func (h *Hub) prune(ctx context.Context, id string, d store.SyncDest, l *gitsync
 		if x := syncByID(s, id); x != nil {
 			out := x.Uploads[:0]
 			for _, u := range x.Uploads {
-				if !(u.Dest == d.ID && gone[u.Ref]) {
+				if !(u.Dest == d.ID && u.Src == sid && gone[u.Ref]) {
 					out = append(out, u)
 				}
 			}
@@ -1055,13 +1346,15 @@ func (h *Hub) endRun(id, runID string, l *gitsync.Log, res *gitsync.Result, err 
 			r.Ahead, r.Dropped, r.Saved, r.Made = res.Ahead, res.Dropped, res.Saved, res.Made
 		}
 		if status == "success" && res != nil {
-			x.LastCommit = res.Commit
+			var made *string
 			if r.As != "" && x.CommitAs != nil && x.CommitAs.Who() == r.As {
-				x.LastMade = res.Made
-				if x.LastMade == "" {
-					x.LastMade = res.Before // already the same files
+				m := res.Made
+				if m == "" {
+					m = res.Before // already the same files
 				}
+				made = &m
 			}
+			x.SetLast(r.Src, res.Commit, made)
 		}
 	})
 	h.syncAlert(id, runID, false)
@@ -1131,59 +1424,92 @@ func (h *Hub) syncLoop(ctx context.Context) {
 	}
 }
 
+// scheduledSync starts a run of each source of x that has new commits.
 func (h *Hub) scheduledSync(x store.Sync) {
-	if x.LastCommit != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		src, err := h.syncRepo(x.Source, false)
-		if err == nil {
-			l := gitsync.NewLog(nil)
-			l.Mask(src.Token)
-			if head, err := gitsync.Head(ctx, "", src, l); err == nil && head == x.LastCommit {
-				return // nothing new on the source
-			}
+	for _, sid := range x.SourceIDs() {
+		p, ok := x.Part(sid)
+		if !ok {
+			continue
 		}
+		go func(sid string, p store.Sync) {
+			if p.LastCommit != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				src, err := h.syncRepo(p.Source, false)
+				if err == nil {
+					l := gitsync.NewLog(nil)
+					l.Mask(src.Token)
+					if head, err := gitsync.Head(ctx, "", src, l); err == nil && head == p.LastCommit {
+						return // nothing new on this source
+					}
+				}
+			}
+			h.startSync(x.ID, sid, "schedule", "")
+		}(sid, p)
 	}
-	h.startSync(x.ID, "schedule", "")
 }
 
-// pushedSyncs starts the syncs whose source is repo full name (owner/name on
-// GitHub) at branch, after a GitHub App push event.
+// pushedSyncs starts the sync sources whose repository is full name
+// (owner/name on GitHub) at branch, after a GitHub App push event.
 func (h *Hub) pushedSyncs(fullName, branch string) int {
 	n := 0
-	for _, id := range h.syncsFor(fullName, branch) {
-		if _, err := h.startSync(id, "push", "github"); err == nil {
+	for _, t := range h.syncsFor(fullName, branch) {
+		if _, err := h.startSync(t[0], t[1], "push", "github"); err == nil {
 			n++
 		}
 	}
 	return n
 }
 
-// syncsFor lists the syncs a push to fullName at branch starts.
-func (h *Hub) syncsFor(fullName, branch string) []string {
-	var ids []string
+// syncsFor lists the sync sources a push to fullName at branch starts, as
+// {sync ID, source ID}.
+func (h *Hub) syncsFor(fullName, branch string) [][2]string {
+	var out [][2]string
 	h.db.View(func(s *store.State) {
 		for _, x := range s.Syncs {
-			if !x.OnPush || x.Disabled || x.Source.Branch != branch {
+			if !x.OnPush || x.Disabled {
 				continue
 			}
-			if owner, name, ok := h.ghRepo(x.Source.Repo); ok && strings.EqualFold(owner+"/"+name, fullName) {
-				ids = append(ids, x.ID)
+			for _, sid := range x.SourceIDs() {
+				p, _ := x.Part(sid)
+				if p.Source.Branch != branch {
+					continue
+				}
+				if owner, name, ok := h.ghRepo(p.Source.Repo); ok && strings.EqualFold(owner+"/"+name, fullName) {
+					out = append(out, [2]string{x.ID, sid})
+				}
 			}
 		}
 	})
-	return ids
+	return out
+}
+
+// sameRepo says whether two repository addresses name the same repository,
+// whatever their form (https, ssh, scp-like, with or without .git).
+func sameRepo(a, b string) bool {
+	a, b = strings.ToLower(repoName(a)), strings.ToLower(repoName(b))
+	return a != "" && a == b
 }
 
 // POST /hooks/sync/{id}: the sync's own webhook, for any git host. Signed
 // like a project webhook: a GitHub-style HMAC, or the token in a header or
 // ?token=.
+//
+// On a sync with several sources, ?src=<id> picks one ("" or "1" the first).
+// Without it, the push's repository and branch pick the sources it matches;
+// a push that names no repository starts every source on that branch.
 func (h *Hub) syncHook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var secret, branch string
+	var secret string
+	var parts []store.Sync
+	var sids []string
 	h.db.View(func(s *store.State) {
 		if x := syncByID(s, id); x != nil {
-			secret, branch = x.Webhook, x.Source.Branch
+			secret = x.Webhook
+			for _, sid := range x.SourceIDs() {
+				p, _ := x.Part(sid)
+				parts, sids = append(parts, p), append(sids, sid)
+			}
 		}
 	})
 	if secret == "" {
@@ -1209,21 +1535,80 @@ func (h *Hub) syncHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		Repo struct {
+			FullName string `json:"full_name"`
+			Clone    string `json:"clone_url"`
+			SSH      string `json:"ssh_url"`
+			HTML     string `json:"html_url"`
+			HTTP     string `json:"git_http_url"` // GitLab
+			SSH2     string `json:"git_ssh_url"`  // GitLab
+		} `json:"repository"`
+		Project struct { // GitLab
+			HTTP string `json:"git_http_url"`
+			SSH  string `json:"git_ssh_url"`
+			Web  string `json:"web_url"`
+		} `json:"project"`
 	}
 	json.Unmarshal(body, &payload)
-	if payload.Ref != "" && payload.Ref != "refs/heads/"+branch {
-		writeJSON(w, 200, map[string]string{"skipped": "other branch"})
+	var urls []string
+	for _, u := range []string{payload.Repo.Clone, payload.Repo.SSH, payload.Repo.HTML, payload.Repo.HTTP, payload.Repo.SSH2, payload.Project.HTTP, payload.Project.SSH, payload.Project.Web} {
+		if u != "" {
+			urls = append(urls, u)
+		}
+	}
+	pick, picked := r.URL.Query()["src"]
+	var hit []string
+	for i, p := range parts {
+		if picked {
+			want := pick[0]
+			if want == "1" {
+				want = ""
+			}
+			if sids[i] != want {
+				continue
+			}
+		}
+		if payload.Ref != "" && payload.Ref != "refs/heads/"+p.Source.Branch {
+			continue
+		}
+		if !picked && len(urls) > 0 {
+			match := false
+			for _, u := range urls {
+				match = match || sameRepo(u, p.Source.Repo)
+			}
+			if payload.Repo.FullName != "" && strings.HasSuffix(strings.ToLower(repoName(p.Source.Repo)), "/"+strings.ToLower(payload.Repo.FullName)) {
+				match = true
+			}
+			// a sync with one source keeps working when the host names its
+			// repository another way
+			if !match && len(parts) > 1 {
+				continue
+			}
+		}
+		hit = append(hit, sids[i])
+	}
+	if len(hit) == 0 {
+		writeJSON(w, 200, map[string]string{"skipped": "no source of this sync is that repository and branch"})
 		return
 	}
 	if on, why := h.paused(); on {
 		fail(w, 503, pausedMsg(why))
 		return
 	}
-	run, err := h.startSync(id, "webhook", "")
-	if err != nil {
+	var nums []int
+	var err error
+	for _, sid := range hit {
+		run, e := h.startSync(id, sid, "webhook", "")
+		if e != nil {
+			err = e
+			continue
+		}
+		nums = append(nums, run.Number)
+	}
+	if len(nums) == 0 {
 		fail(w, 400, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "run": run.Number})
+	writeJSON(w, 200, map[string]any{"ok": true, "run": nums[0], "runs": nums})
 }

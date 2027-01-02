@@ -97,7 +97,7 @@ func (h *Hub) syncAlert(id, runID string, start bool) {
 			}
 			prev := ""
 			for _, o := range p.Runs[i+1:] {
-				if o.Status == "success" || o.Status == "failed" {
+				if o.Src == r.Src && (o.Status == "success" || o.Status == "failed") {
 					prev = o.Status
 					break
 				}
@@ -112,8 +112,9 @@ func (h *Hub) syncAlert(id, runID string, start bool) {
 		if !hit {
 			return
 		}
-		x = *p
-		x.Dests = append([]store.SyncDest{}, p.Dests...)
+		// the sync as the run's source sees it, so From, To and the branch
+		// are that source's
+		x, _ = p.Part(run.Src)
 		x.Alerts = &store.SyncAlerts{Events: append([]string{}, p.Alerts.Events...)}
 		seen := map[string]bool{}
 		for _, cid := range p.Alerts.CredIDs {
