@@ -3488,3 +3488,50 @@ a.cv-hl:hover { color: var(--link); }
 /* project and sync cards: white; the solid status chip says the state */
 .pc-bad, .pc-run { background: var(--panel); border-color: var(--line); }
 .st-chip.s-ok { background: var(--sf-ok); } .st-chip.s-bad { background: var(--sf-bad); } .st-chip.s-run { background: var(--sf-info); }
+
+/* =====================================================================
+   One tile everywhere. kpi() now draws the same .dt tile as the
+   Dashboard, so the project page, sync page, Credentials and Users share
+   its height, padding, type sizes and solid status colours.
+   ===================================================================== */
+.grid > .dt, .sd-kpis > .dt { height: auto; min-height: 124px; }
+.sd-kpis .dt { min-height: 124px; }
+.dt-v b a { color: inherit; text-decoration: none; }
+.dt-v b a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dt:not([class*="t-"]) .dt-v b a { color: var(--accent); }
+.st-chip.s-warn { background: var(--sf-warn); border-color: transparent; color: #fff; }
+
+/* ---------- Account & Security ---------- */
+.acc-profile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); padding: 20px; }
+.acc-id { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+.avatar.acc-av { width: 56px; height: 56px; font-size: 18px; cursor: default; flex: none; }
+.acc-id-t { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.acc-id-t h2 { margin: 0; font-size: 18px; }
+.acc-role { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.acc-role svg.i { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--accent); }
+.acc-role b { color: var(--fg-strong); white-space: nowrap; }
+.acc-ways { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.acc-way { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.acc-way .grow { display: flex; flex-direction: column; min-width: 0; }
+.acc-way b { font-size: 13px; }
+.acc-way .grow span { font-size: 12px; color: var(--muted); }
+.acc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.acc-pair > :only-child { grid-column: 1 / -1; }
+.acc-pair > .card { display: flex; flex-direction: column; margin: 0; }
+.acc-pair > .card > .card-b:last-child, .acc-pair > .card > form.card-b { flex: 1; display: flex; flex-direction: column; }
+.acc-pair .acc-act { margin-top: auto; }
+.acc-state { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 13px; font-weight: 600; color: var(--muted); }
+.acc-state.on { color: var(--ok-text); }
+.acc-state .st-chip { width: 22px; height: 22px; }
+.acc-tbl { overflow-x: auto; }
+.acc-dev { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.acc-dev .grow { min-width: 0; }
+.acc-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.acc-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.acc-meta svg.i { width: 12px; height: 12px; }
+.acc-here-t { color: var(--info-text); font-weight: 600; }
+tr.acc-here td { background: color-mix(in srgb, var(--c-info) 5%, transparent); }
+@media (max-width: 900px) {
+  .acc-profile, .acc-pair { grid-template-columns: minmax(0, 1fr); }
+  .acc-pair > :only-child { grid-column: auto; }
+}

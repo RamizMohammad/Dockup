@@ -224,18 +224,12 @@ function h(tag, attrs, ...kids) {
 }
 // kpi is a headline card. tone carries status, never decoration:
 // ok = healthy, bad = broken now, warn = needs attention, info = neutral fact.
-function kpi(o) {
-  return h('div', { class: 'stat' + (o.tone ? ' tone-' + o.tone : '') + (o.dh ? ' has-dh' : ''), title: o.title || null },
-    o.dh ? mascot(o.dh, null, 'kpi-dh') : null,
-    h('div', { class: 'top-r' }, h('span', { class: 'ic' }, icon(o.ic || 'info')), o.chip ? h('span', { class: 'chip' }, o.chip) : null),
-    h('div', { class: 'k' }, o.label),
-    o.value !== undefined ? h('div', { class: 'v' }, h('b', {}, o.value), o.sub ? h('span', {}, o.sub) : null) : null,
-    o.body || null,
-    o.foot ? h('div', { class: 'foot' }, o.foot) : null);
-}
-// dtile is the calm headline tile of the Dashboard and the sync page: a white
-// card whose state shows as a thin edge, a tinted icon and, for problems, the
-// colour of the number. Only a real problem tints the card itself.
+// kpi is the same tile as dtile everywhere (Dashboard, project page, sync
+// page, Credentials, Users), so every page shares one look and one set of
+// solid status colours. 'live' maps to the blue busy colour.
+function kpi(o) { return dtile(Object.assign({}, o, { tone: o.tone === 'live' ? 'info' : o.tone })); }
+// dtile is the one headline tile: white when there is nothing to say, a solid
+// status colour (green, blue, amber, red) with white text when there is.
 function dtile(o) {
   return h('div', { class: 'dt' + (o.tone ? ' t-' + o.tone : ''), title: o.title || null },
     h('div', { class: 'dt-h' }, h('span', { class: 'dt-ic' }, icon(o.ic || 'info')), h('span', { class: 'dt-k' }, o.label),
@@ -3257,7 +3251,7 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
   const pass = recent.length ? Math.round(recent.filter((b) => b.status === 'success').length / recent.length * 100) : null;
   const durs = finished.filter((b) => b.status === 'success').slice(0, 20).map(buildDur).filter((x) => x !== null);
   const avg = durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null;
-  const buildLink = (b) => h('div', { class: 'kpi-line' }, h('a', { class: 'm', href: '#/builds/' + b.id }, '#' + b.number));
+  const buildLink = (b) => h('a', { href: '#/builds/' + b.id, title: 'Open build #' + b.number }, '#' + b.number);
   // a failure only colours the card while it is the latest outcome
   const brokenNow = lastBad && (!lastOk || new Date(lastBad.finished) > new Date(lastOk.finished));
   const health = pass === null ? null : pass;
@@ -3268,14 +3262,14 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
   return h('div', { class: 'stack' }, adopted,
     h('div', { class: 'grid g4' },
       kpi({ tone: lastOk ? 'ok' : null, ic: 'check', label: 'Last successful build', chip: lastOk && lastOk.commit ? short(lastOk.commit) : null,
-        body: lastOk ? buildLink(lastOk) : h('div', { class: 'v' }, h('b', {}, '–')),
+        value: lastOk ? buildLink(lastOk) : '–',
         foot: lastOk ? 'Completed in ' + dur(buildDur(lastOk)) + ' · ' + ago(lastOk.finished) : 'No successful deploy yet' }),
       kpi({ tone: brokenNow ? 'bad' : null, ic: 'alert', label: brokenNow ? 'Failing now' : 'Last failed build', chip: lastBad && lastBad.commit ? short(lastBad.commit) : null,
-        body: lastBad ? buildLink(lastBad) : h('div', { class: 'v' }, h('b', {}, '–')),
+        value: lastBad ? buildLink(lastBad) : '–',
         foot: lastBad ? (brokenNow ? (lastBad.reason ? lastBad.reason.slice(0, 70) : 'failed') : 'Fixed since · ' + ago(lastBad.finished)) : 'Never failed' }),
       kpi({ tone: rateTone(health, 90, 60), ic: 'activity', label: 'Stack health', value: health === null ? '–' : health + '%',
         foot: recent.length ? recent.filter((b) => b.status === 'success').length + ' of the last ' + recent.length + ' builds passed' : 'No builds yet' }),
-      kpi({ tone: 'info', ic: 'clock', label: 'Average duration', value: avg === null ? '–' : dur(avg),
+      kpi({ ic: 'clock', label: 'Average duration', value: avg === null ? '–' : dur(avg),
         foot: durs.length > 1 && avg ? (Math.abs(durs[0] - avg) < 1000 ? 'Last run on par' : durs[0] < avg ? 'Last run ' + dur(avg - durs[0]) + ' faster' : 'Last run ' + dur(durs[0] - avg) + ' slower') : 'Successful builds only' })),
     stageView(builds, { limit: 8 }));
 }
@@ -6153,7 +6147,7 @@ async function pageCredentials() {
   }
   main.append(h('div', { class: 'grid g4' },
     kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') + (depN ? ' · ' + depN + ' for deploys' : '') }),
-    kpi({ tone: 'ok', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
+    kpi({ ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
     kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
     kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
@@ -7145,7 +7139,7 @@ async function pageUsers() {
   main.append(pageHeader([{ label: 'admin' }, { label: 'users' }], 'Users & Roles', { sub: 'Who can do what, and every way each person may sign in.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: invite }, icon('plus'), 'Add user')] }),
   h('div', { class: 'grid g4' },
-    ['admin', 'operator', 'viewer'].map((r) => kpi({ tone: r === 'admin' ? 'info' : null, ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r && !u.limited).length, sub: ROLE_INFO[r][2] })),
+    ['admin', 'operator', 'viewer'].map((r) => kpi({ ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r && !u.limited).length, sub: ROLE_INFO[r][2] })),
     kpi({ tone: pending.length || noWay.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, sub: noWay.length ? noWay.length + ' with no working method' : pending.length ? 'invites not used yet' : 'everyone has signed in' })),
   no2.length ? h('div', { class: 'callout', style: { marginTop: '14px' } }, icon('shield'), h('div', {},
     h('b', {}, no2.length === 1 ? '1 admin or operator has no 2-step sign-in: ' : no2.length + ' admins and operators have no 2-step sign-in: '),
@@ -7610,38 +7604,66 @@ async function pageAccount() {
         return false;
       } }] });
   };
-  main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, password, active sessions and API tokens.' }),
-    h('div', { class: 'grid g2', style: { alignItems: 'start' } },
-      h('div', { class: 'card pad' }, h('div', { class: 'flex gap12' }, (() => { const a = h('span', { class: 'avatar', style: { width: '44px', height: '44px', fontSize: '14px', cursor: 'default' } }); a.append(avatarFace(u, a)); return a; })(),
-        h('div', {}, h('h3', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login), h('div', { class: 'flex mt8' }, h('span', { class: 'role ' + topRole(u) }, u.limited ? 'Limited to ' + roleLabel(u) : u.role)))),
-        h('div', { class: 'um-sec', style: { marginTop: '16px' } }, h('span', { class: 'um-lbl' }, 'Ways to sign in'),
-          h('div', { class: 'pc-list' }, sig.map((m) => h('div', { class: 'pc-item ' + (!m.allowed ? '' : m.ready ? 'ok' : 'warn') },
-            h('div', { class: 'ic' }, icon(m.ready && m.allowed ? 'check' : methodIcon(m.id))),
-            h('div', { class: 'grow' }, h('b', {}, m.label), h('span', {}, !m.allowed ? 'Turned off by an admin' : m.id === 'password' ? (m.ready ? 'Password set' : 'No password yet: ask an admin to set one') : m.ready ? 'Linked to your account' : 'Allowed, not linked yet')),
-            m.allowed && !m.ready && m.id !== 'password' && m.configured ? h('a', { class: 'btn sm primary', href: '/auth/' + m.id + '/login?link=1' }, icon('plus'), 'Link ' + m.label) : null))),
-          h('div', { class: 'hint' }, 'An admin chooses which ways you may sign in, under Users & Roles.'))),
-      pwOn ? h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('lock'), 'Change password')),
-        h('form', { class: 'card-b stack', onsubmit: async (e) => {
-          e.preventDefault();
-          if (nw.value !== nw2.value) return toast('New passwords do not match', 'bad');
-          try { await api('PUT', '/api/me/password', { current: cur.value, new: nw.value }); toast('Password changed: other sessions were signed out'); cur.value = nw.value = nw2.value = ''; } catch (x) { fail(x); }
-        } }, h('label', { class: 'f' }, 'Current password', cur), h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', nw), h('label', { class: 'f' }, 'Confirm', nw2)),
-        h('div', {}, h('button', { class: 'btn primary', type: 'submit' }, 'Update password'))))
-        : h('div', { class: 'card pad' }, h('h2', {}, icon('shield'), 'Single sign-on'), h('div', { class: 'sub mt8' }, 'You sign in through ' + (sig.filter((m) => m.allowed && m.ready).map((m) => m.label).join(' or ') || 'a provider') + '. That account\'s password is managed there; you can still add a passkey or an authenticator app below.'))),
-    securityCards(meInfo, pks),
-    pwOn && rv ? resetViaCard(rv) : null,
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'),
-      h('div', { class: 'sub' }, 'Browsers signed in to your account. As ' + (ROLE_NAME[topRole(u)] || u.role).toLowerCase() + ', a session ends after ' + idleText(sess.idle || ({ admin: 3600, operator: 1800, viewer: 900 }[topRole(u)] || 900)) + ' without activity; you get a warning two minutes before.')),
-      sessions.length > 1 ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { const r = await api('DELETE', '/api/me/sessions/others'); toast(r.revoked + ' session(s) signed out'); route(); } catch (e) { fail(e); } } }, 'Sign out other sessions') : null),
-    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP'), h('th', {}, 'Signed in'), h('th', {}, 'Last active'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
-      h('tbody', {}, sessions.sort((a, b) => b.current - a.current).map((s) => h('tr', {},
-        h('td', {}, h('div', { class: 'ellip', style: { maxWidth: '360px' }, title: s.agent }, uaName(s.agent)), s.current ? h('span', { class: 'badge ok' }, 'this browser') : null,
-          (s.method || '').startsWith('passkey:') ? h('span', { class: 'badge', title: 'Signed in with a passkey' }, icon('key'), 'passkey') : s.mfa ? h('span', { class: 'badge', title: 'An authenticator code was given' }, icon('shield'), '2-step') : null),
+  const tr = topRole(u);
+  const list = pks.passkeys || [];
+  const totpOn = !!meInfo.totp;
+  const linked = sig.filter((m) => m.allowed && m.ready);
+  const idleSecs = sess.idle || ({ admin: 3600, operator: 1800, viewer: 900 }[tr] || 900);
+  const rvOn = !!(rv && rv.current && rv.current.kind);
+  const lastPk = list.reduce((a, p) => (!isZero(p.used) && (!a || new Date(p.used) > new Date(a)) ? p.used : a), null);
+  // the same tiles as every other page: solid colour only when there is news
+  const tiles = h('div', { class: 'grid g4' },
+    kpi({ tone: totpOn ? 'ok' : tr !== 'viewer' ? 'warn' : null, ic: 'shield', label: 'Authenticator app', value: totpOn ? 'On' : 'Off',
+      foot: totpOn ? 'A code after every password sign-in' : 'A stolen password alone gets in' }),
+    kpi({ tone: list.length ? 'ok' : null, ic: 'key', label: 'Passkeys', value: list.length,
+      foot: !list.length ? 'None yet' : lastPk ? 'Last used ' + ago(lastPk) : 'Not used yet' }),
+    pwOn && rv ? kpi({ tone: rvOn ? 'ok' : null, ic: 'telegram', label: 'Reset messages', value: rvOn ? 'On' : 'Off',
+      foot: rvOn ? (rv.current.kind === 'telegram' ? 'To your Telegram chat' : 'To your email') : 'Codes go to the server file only' })
+      : kpi({ ic: 'lock', label: 'Ways to sign in', value: linked.length, foot: linked.map((m) => m.label).join(', ') || 'None linked' }),
+    kpi({ tone: sessions.length > 1 ? 'info' : null, ic: 'globe', label: 'Active sessions', value: sessions.length,
+      foot: 'Each ends after ' + idleText(idleSecs) + ' idle' }));
+  const avatar = (() => { const a = h('span', { class: 'avatar acc-av' }); a.append(avatarFace(u, a)); return a; })();
+  const profile = h('div', { class: 'card acc-profile' },
+    h('div', { class: 'acc-id' }, avatar,
+      h('div', { class: 'acc-id-t' }, h('h2', {}, u.name || u.login), h('div', { class: 'sub m' }, u.email || u.login),
+        h('div', { class: 'acc-role' }, icon((ROLE_INFO[tr] || ROLE_INFO.viewer)[1]), h('b', {}, u.limited ? 'Limited to ' + roleLabel(u) : ROLE_NAME[tr] || u.role),
+          h('span', {}, u.limited ? 'Reads only the projects and servers an admin gave you.' : (ROLE_INFO[tr] || ROLE_INFO.viewer)[2])))),
+    h('div', { class: 'acc-ways' }, h('div', { class: 'um-lbl' }, 'Ways to sign in'),
+      sig.map((m) => {
+        const st = !m.allowed ? 'off' : m.ready ? 'ok' : 'warn';
+        return h('div', { class: 'acc-way' },
+          h('span', { class: 'st-chip s-' + st }, icon(st === 'ok' ? 'check' : methodIcon(m.id))),
+          h('div', { class: 'grow' }, h('b', {}, m.label), h('span', {}, !m.allowed ? 'Turned off by an admin' : m.id === 'password' ? (m.ready ? 'Password set' : 'No password yet: ask an admin to set one') : m.ready ? 'Linked to your account' : 'Allowed, not linked yet')),
+          m.allowed && !m.ready && m.id !== 'password' && m.configured ? h('a', { class: 'btn sm primary', href: '/auth/' + m.id + '/login?link=1' }, icon('plus'), 'Link') : null);
+      }),
+      h('div', { class: 'hint' }, 'An admin chooses which ways you may sign in, under Users & Roles.')));
+  const pwCard = pwOn ? h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('lock'), 'Password'),
+      h('div', { class: 'sub' }, 'Changing it signs out your other sessions.'))),
+    h('form', { class: 'card-b stack', onsubmit: async (e) => {
+      e.preventDefault();
+      if (nw.value !== nw2.value) return toast('New passwords do not match', 'bad');
+      try { await api('PUT', '/api/me/password', { current: cur.value, new: nw.value }); toast('Password changed: other sessions were signed out'); cur.value = nw.value = nw2.value = ''; } catch (x) { fail(x); }
+    } }, h('label', { class: 'f' }, 'Current password', cur), h('div', { class: 'fgrid' }, h('label', { class: 'f' }, 'New password', nw), h('label', { class: 'f' }, 'Confirm', nw2)),
+    h('div', { class: 'acc-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Update password'))))
+    : h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('shield'), 'Single sign-on')),
+      h('div', { class: 'card-b' }, h('div', { class: 'sub' }, 'You sign in through ' + (linked.map((m) => m.label).join(' or ') || 'a provider') + '. That account\'s password is managed there; you can still add a passkey or an authenticator app below.')));
+  const [authCard, pkCard] = securityCards(meInfo, pks);
+  const sessCard = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('globe'), 'Active sessions'),
+      h('div', { class: 'sub' }, 'Browsers signed in to your account. As ' + (ROLE_NAME[tr] || u.role).toLowerCase() + ', a session ends after ' + idleText(idleSecs) + ' without activity; you get a warning two minutes before.')),
+    sessions.length > 1 ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { const r = await api('DELETE', '/api/me/sessions/others'); toast(r.revoked + ' session(s) signed out'); route(); } catch (e) { fail(e); } } }, 'Sign out other sessions') : null),
+  h('div', { class: 'acc-tbl' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP'), h('th', {}, 'Signed in'), h('th', {}, 'Last active'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
+    h('tbody', {}, sessions.sort((a, b) => b.current - a.current).map((s) => {
+      const how = (s.method || '').startsWith('passkey:') ? ['key', 'Passkey'] : s.mfa ? ['shield', 'Password + code'] : null;
+      return h('tr', { class: s.current ? 'acc-here' : null },
+        h('td', {}, h('div', { class: 'acc-dev' }, h('span', { class: 'st-chip' + (s.current ? ' s-run' : '') }, icon(s.current ? 'check' : 'globe')),
+          h('div', { class: 'grow' }, h('div', { class: 'ellip', style: { maxWidth: '340px' }, title: s.agent }, uaName(s.agent)),
+            h('div', { class: 'acc-meta' }, s.current ? h('span', { class: 'acc-here-t' }, 'This browser') : null, how ? h('span', {}, icon(how[0]), how[1]) : null)))),
         h('td', { class: 'm' }, s.ip || '–'), h('td', { class: 'm mute' }, ago(s.created)), h('td', { class: 'm mute' }, ago(s.seen)), h('td', { class: 'm mute' }, fmtDate(s.expires)),
-        h('td', { class: 'num' }, s.current ? null : h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('DELETE', '/api/me/sessions/' + s.id); toast('Session signed out'); route(); } catch (e) { fail(e); } } }, 'Revoke'))))))),
-    h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'API tokens'), h('div', { class: 'sub' }, 'For CI pipelines and scripts. Tokens carry your role.')),
+        h('td', { class: 'num' }, s.current ? null : h('button', { class: 'btn xs danger', type: 'button', onclick: async () => { try { await api('DELETE', '/api/me/sessions/' + s.id); toast('Session signed out'); route(); } catch (e) { fail(e); } } }, 'Revoke')));
+    })))));
+  const tokCard = h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'API tokens'), h('div', { class: 'sub' }, 'For CI pipelines and scripts. Tokens carry your role.')),
       h('button', { class: 'btn sm go', type: 'button', onclick: newToken }, icon('plus'), 'New token')),
-    tokens.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Created'), h('th', {}, 'Last used'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
+    tokens.length ? h('div', { class: 'acc-tbl' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Created'), h('th', {}, 'Last used'), h('th', {}, 'Expires'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, tokens.map((t) => {
         const expired = !isZero(t.expires) && new Date(t.expires) < new Date();
         return h('tr', {}, h('td', { class: 'm cell-title' }, t.name), h('td', { class: 'm mute' }, fmtDate(t.created)), h('td', { class: 'm mute' }, isZero(t.used) ? 'never' : ago(t.used)),
@@ -7650,7 +7672,13 @@ async function pageAccount() {
             if (!(await confirmDialog('Revoke token ' + t.name + '?', 'Scripts using it stop working immediately.', { danger: true, ok: 'Revoke' }))) return;
             try { await api('DELETE', '/api/tokens/' + t.id); toast('Token revoked'); route(); } catch (e) { fail(e); }
           } }, 'Revoke')));
-      }))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No API tokens.'))));
+      })))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No API tokens.')));
+  main.classList.add('gap-page');
+  main.append(pageHeader([{ label: 'account' }], 'Account & Security', { sub: 'Your profile, how you sign in, and where you are signed in.' }),
+    tiles, profile,
+    h('div', { class: 'acc-pair' }, pwCard, pwOn && rv ? resetViaCard(rv) : null),
+    h('div', { class: 'acc-pair' }, authCard, pkCard),
+    sessCard, tokCard);
 }
 // Account page: where this person's password reset codes go.
 function resetViaCard(rv) {
@@ -7685,12 +7713,17 @@ function resetViaCard(rv) {
   };
   return h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('telegram'), 'Password reset messages'),
     h('div', { class: 'sub' }, 'Forgot your password? The reset code is always written to a protected file on the server. Set this up to get it in your own Telegram chat or inbox as well. It never goes to a project\'s alert channels.')),
-    h('span', { class: 'badge ' + (cur ? 'ok' : 'mute') }, cur ? 'On' : 'Off')),
+    accState(!!cur)),
   h('div', { class: 'card-b stack' },
     cur ? h('div', { class: 'sub' }, 'Codes go to ' + (cur.kind === 'telegram' ? 'your Telegram chat ' + cur.chatId : 'your email ' + (rv.email || '')) + ', sent with ' + credName(cur.credId) + '.') : null,
     !opts.length ? h('div', { class: 'hint' }, 'An admin needs to save a Telegram bot or an email credential on the Credentials page first.')
-      : h('div', { class: 'flex' }, h('button', { class: 'btn sm' + (cur ? '' : ' primary'), type: 'button', onclick: edit }, icon(cur ? 'edit' : 'plus'), cur ? 'Change' : 'Set up'),
+      : h('div', { class: 'flex acc-act' }, h('button', { class: 'btn sm' + (cur ? '' : ' primary'), type: 'button', onclick: edit }, icon(cur ? 'edit' : 'plus'), cur ? 'Change' : 'Set up'),
         cur ? h('button', { class: 'btn sm danger', type: 'button', onclick: off }, 'Turn off') : null)));
+}
+// accState is the On/Off mark in an Account card's header: a solid square
+// with a tick when on, a quiet square when off, and the word beside it
+function accState(on, onTxt, offTxt) {
+  return h('span', { class: 'acc-state' + (on ? ' on' : '') }, h('span', { class: 'st-chip s-' + (on ? 'ok' : 'off') }, icon(on ? 'check' : 'pause')), h('span', {}, on ? onTxt || 'On' : offTxt || 'Off'));
 }
 // Account page: authenticator app and passkeys.
 function recoveryBox(codes) {
@@ -7746,13 +7779,13 @@ function securityCards(me, pks) {
     } catch (e) { fail(e); passkeyPrefetch('create'); } finally { busy(btn, false); }
   };
   const totpOn = !!me.totp;
-  return h('div', { class: 'grid g2', style: { alignItems: 'start' } },
+  return [
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('shield'), 'Authenticator app'),
       h('div', { class: 'sub' }, 'A 6-digit code after your password' + (boot.providers.length ? ' or provider sign-in' : '') + '. Passkey sign-ins skip it.')),
-      h('span', { class: 'badge ' + (totpOn ? 'ok' : 'mute') }, totpOn ? 'On' : 'Off')),
+      accState(totpOn)),
     h('div', { class: 'card-b stack' }, totpOn
       ? [h('div', { class: 'sub' }, 'Lost your phone? Use one of your recovery codes, then turn the app off and set it up again. An admin can also turn it off for you.'),
-        h('div', { class: 'flex' },
+        h('div', { class: 'flex acc-act' },
           h('button', { class: 'btn sm', type: 'button', onclick: () => codeModal('New recovery codes', 'Your old recovery codes stop working.', 'Make new codes', '/api/me/totp/recovery', (r, m) => {
             clear(m.el.querySelector('.modal-b')).append(recoveryBox(r.recovery));
             clear(m.foot).append(h('button', { type: 'button', class: 'btn primary', onclick: () => m.close() }, 'I saved them'));
@@ -7760,14 +7793,14 @@ function securityCards(me, pks) {
           }) }, icon('refresh'), 'New recovery codes'),
           h('button', { class: 'btn sm danger', type: 'button', onclick: () => codeModal('Turn off the authenticator app?', 'Sign-in then needs only your password' + (boot.providers.length ? ' or provider' : '') + '.', 'Turn off', '/api/me/totp/disable', () => { toast('Authenticator app turned off'); route(); return true; }) }, 'Turn off'))]
       : [h('div', { class: 'sub' }, 'Adds a second step that a stolen password alone cannot pass. You get 10 recovery codes for when the phone is not at hand.'),
-        h('div', {}, h('button', { class: 'btn sm primary', type: 'button', onclick: totpSetup }, icon('plus'), 'Set up'))])),
+        h('div', { class: 'acc-act' }, h('button', { class: 'btn sm primary', type: 'button', onclick: totpSetup }, icon('plus'), 'Set up'))])),
     h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('div', {}, h('h2', {}, icon('key'), 'Passkeys'),
       h('div', { class: 'sub' }, 'Sign in with your fingerprint, face or device PIN instead of a password. No code needed.' +
         (installedApp() ? ' This installed app only sees the passkeys of the browser and Chrome profile it was installed from.' : ''))),
       canPk ? h('button', { class: 'btn sm go', type: 'button', onclick: (e) => addPk(e.currentTarget) }, icon('plus'), 'Add a passkey') : null),
     pks.unavailable ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, pks.unavailable))) :
       !passkeySupported() ? h('div', { class: 'card-b' }, h('div', { class: 'callout' }, icon('info'), h('div', {}, 'This browser cannot use passkeys here.'))) : null,
-    list.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Added'), h('th', {}, 'Last used'), h('th', { class: 'num' }, ''))),
+    list.length ? h('div', { class: 'acc-tbl' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Added'), h('th', {}, 'Last used'), h('th', { class: 'num' }, ''))),
       h('tbody', {}, list.map((p) => h('tr', {}, h('td', { class: 'm cell-title' }, p.name, p.savedIn ? h('div', { class: 'faint', title: 'Where this passkey is saved: browsers and apps that use it offer it at sign-in' }, 'Saved in ' + p.savedIn) : null), h('td', { class: 'm mute' }, fmtDate(p.created)), h('td', { class: 'm mute' }, isZero(p.used) ? 'never' : ago(p.used)),
         h('td', { class: 'num' }, h('div', { class: 'flex', style: { justifyContent: 'flex-end' } },
           h('button', { class: 'btn xs ghost', type: 'button', onclick: async () => {
@@ -7778,7 +7811,7 @@ function securityCards(me, pks) {
           h('button', { class: 'btn xs danger', type: 'button', onclick: async () => {
             if (!(await confirmDialog('Remove passkey ' + p.name + '?', 'It stops working for Dockup, and sessions it signed in are signed out. Also delete it from the device or password manager that holds it.', { danger: true, ok: 'Remove' }))) return;
             try { await api('DELETE', '/api/me/passkeys/' + p.id); toast('Passkey removed'); route(); } catch (e) { fail(e); }
-          } }, 'Remove'))))))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No passkeys yet.'))));
+          } }, 'Remove')))))))) : h('div', { class: 'card-b' }, h('div', { class: 'faint' }, 'No passkeys yet.')))];
 }
 function uaName(ua) {
   if (!ua) return 'Unknown device';
@@ -8329,7 +8362,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. KPI tiles take a solid status colour (green, amber, red or blue) with white text; chart panels stay white and show colour only in their bars, lines and segments. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
+      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. KPI tiles take a solid status colour (green, amber, red or blue) with white text, the same tile on every page; chart panels stay white and show colour only in their bars, lines and segments. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
       ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
@@ -8529,7 +8562,7 @@ const GUIDE = [
     dP('Someone on selected servers and projects sees only those, everywhere (API tokens too), and never the hub-wide pages: users, settings, credentials, audit log, backups or Sync.'),
     dH('Passkeys and authenticator apps'),
     dList([
-      '**Account & Security** lets every person add a **passkey** (sign in with a fingerprint, face or device PIN, no password) and an **authenticator app** (a 6-digit code after the password or SSO sign-in, with 10 recovery codes).',
+      '**Account & Security** opens with tiles for your authenticator app, passkeys, reset messages and sessions, and lets every person add a **passkey** (sign in with a fingerprint, face or device PIN, no password) and an **authenticator app** (a 6-digit code after the password or SSO sign-in, with 10 recovery codes).',
       'Passkeys need the hub on `https://` with a domain name and `DOCKUP_URL` set.',
       'Installed as an app (Chrome **Install** or Safari **Add to Dock**), Dockup only sees the passkeys of the browser and Chrome profile it was installed from, at the address it was installed from. The sign-in page warns when the app is on another address than `DOCKUP_URL`.',
       'Lost phone or key: use a recovery code, or an admin presses **Reset 2-step** on Users & Roles. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.',
