@@ -742,7 +742,7 @@ const MODAL_TONE = { danger: 'warning', warn: 'warning', info: 'info', ok: 'succ
 function modal(opts) {
   // opts: title, sub, body (node|array), actions: [{label, kind, run(close) -> bool|Promise}], wide, onclose
   const prev = document.activeElement;
-  const ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov && !opts.sticky) close(); } });
+  const ov = h('div', { class: 'overlay' + (opts.side ? ' side' : ''), onmousedown: (e) => { if (e.target === ov && !opts.sticky) close(); } });
   const close = () => { ov.remove(); document.removeEventListener('keydown', esc); if (opts.onclose) opts.onclose(); if (prev && prev.focus) prev.focus(); };
   const esc = (e) => {
     const all = document.querySelectorAll('.overlay');
@@ -781,7 +781,7 @@ function modal(opts) {
     });
     foot.append(btn);
   }
-  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : '') + (opts.tone ? ' toned' : ''), role: opts.tone === 'danger' ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, onsubmit: (e) => {
+  const form = h('form', { class: 'modal' + (opts.wide ? ' wide' : '') + (opts.side ? ' side' : '') + (opts.tone ? ' toned' : ''), role: opts.tone === 'danger' ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, onsubmit: (e) => {
     e.preventDefault(); const p = foot.querySelector('.btn.primary,.btn.go,.btn.danger.solid'); if (p) p.click();
   } },
   h('div', { class: 'modal-h' }, opts.tone ? h('span', { class: 'modal-tone ' + opts.tone, 'aria-hidden': 'true' }, icon(MODAL_TONE[opts.tone] || 'info')) : null,
@@ -7074,6 +7074,11 @@ const ROLE_INFO = {
 const methodIcon = (id) => id === 'password' ? 'lock' : id === 'github' ? 'github' : id === 'google' ? 'google' : 'shield';
 // one chip per allowed method: green when it works, yellow while it waits
 // for its first sign-in (or a password)
+// spSec: one numbered, titled section of a side panel form
+function spSec(n, title, sub, ...content) {
+  return h('section', { class: 'sp-sec' }, h('div', { class: 'sp-h' }, n ? h('span', { class: 'sp-n' }, n) : null, h('div', {}, h('b', {}, title), sub ? h('span', {}, sub) : null)),
+    h('div', { class: 'sp-b' }, ...content));
+}
 function methodChips(sig) {
   const on = (sig || []).filter((m) => m.allowed);
   return h('div', { class: 'um-chips' }, on.length ? on.map((m) => h('span', { class: 'um-chip ' + (!m.configured ? 'bad' : m.ready ? 'ok' : 'wait'),
@@ -7091,7 +7096,7 @@ function editMethods(u, done) {
   const draw = () => {
     clear(body).append(
       me ? h('div', { class: 'callout' }, icon('alert'), h('div', {}, h('b', {}, 'This is your account. '), 'Turning off the way you signed in now signs this browser out. Dockup refuses a change that leaves no admin able to sign in.')) : null,
-      h('div', { class: 'um-methods' }, sig.filter((m) => m.configured || on.has(m.id)).map((m) => {
+      spSec(1, 'Ways to sign in', 'Choose every way this person may sign in. At least one.', h('div', { class: 'um-methods' }, sig.filter((m) => m.configured || on.has(m.id)).map((m) => {
         const checked = on.has(m.id);
         const st = m.id === 'password' ? (m.ready ? 'Password set' : 'No password yet: set one below') : m.ready ? 'Linked' : 'Links on the first sign-in with ' + (u.email || 'their email') + ', or from their Account page';
         return h('div', { class: 'um-m' + (checked ? ' on' : '') },
@@ -7101,13 +7106,14 @@ function editMethods(u, done) {
             if (!(await confirmDialog('Unlink ' + m.label + ' from ' + (u.name || u.login) + '?', 'Their ' + m.label + ' sessions end. If ' + m.label + ' stays on, their next ' + m.label + ' sign-in links again.', { ok: 'Unlink' }))) return;
             try { await api('PUT', '/api/users/' + u.id, { unlink: m.id }); toast(m.label + ' unlinked'); done(); } catch (e) { fail(e); }
           } }, 'Unlink') : null);
-      })),
-      on.has('password') ? h('label', { class: 'f' }, hasPw ? 'New password (optional, signs them out everywhere)' : 'Password (10+ characters)', pw) : null,
+      }))),
+      on.has('password') ? spSec(2, 'Password', hasPw ? 'Leave empty to keep it. A new one signs them out everywhere.' : 'They need one to sign in with a password.',
+        h('label', { class: 'f' }, hasPw ? 'New password (optional)' : 'Password (10+ characters)', pw)) : null,
       [...on].some((x) => x !== 'password') && !u.email ? h('div', { class: 'callout bad' }, icon('alert'), h('div', {}, 'This account has no email, so a provider cannot link on first sign-in. They can still link it from their Account page after signing in with a password.')) : null,
       h('div', { class: 'hint' }, 'A provider links on the person\'s first sign-in with a verified email that matches the account, or when they press Link on their Account page while signed in.'));
   };
   draw();
-  modal({ title: 'Sign-in methods for ' + (u.name || u.login), sub: 'Choose every way this person may sign in. At least one.', body,
+  modal({ title: 'Sign-in methods for ' + (u.name || u.login), sub: u.email || u.login, side: true, body,
     actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
       const b = { methods: [...on] };
       if (on.has('password') && pw.value) b.password = pw.value;
@@ -7208,8 +7214,8 @@ const accessState = (u) => ({ limited: !!(u && u.limited), role: u && !u.limited
   access: new Map(((u && u.access) || []).map((a) => [a.project, a.role])), servers: new Map(((u && u.servers) || []).map((g) => [g.server, g.role])) });
 function editAccess(u, projects, servers, done) {
   const st = accessState(u);
-  modal({ title: 'Access for ' + (u.name || u.login), sub: 'Choose which servers and projects this person may use, and their role on each.', wide: true,
-    body: accessEditor(st, projects, servers, () => {}),
+  modal({ title: 'Access for ' + (u.name || u.login), sub: u.email || u.login, side: true,
+    body: spSec(0, 'What they can use', 'Choose which servers and projects this person may use, and their role on each.', accessEditor(st, projects, servers, () => {})),
     actions: [{ label: 'Cancel', run: () => true }, { label: 'Save', kind: 'primary', run: async () => {
       await api('PUT', '/api/users/' + u.id, accessBody(st)); toast('Access saved'); done();
     } }] });
@@ -7243,15 +7249,17 @@ async function pageUsers() {
     const field = (k, label, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'inp', value: f[k], oninput: (e) => { f[k] = e.target.value; } }, attrs || {})));
     const draw = () => {
       clear(body).append(
-        h('div', { class: 'f' }, 'Projects and role', accessEl),
-        h('div', { class: 'f' }, 'Ways to sign in', h('div', { class: 'um-roles' }, methods.map((m) => h('button', { type: 'button', class: 'um-role' + (on.has(m.id) ? ' on' : ''), onclick: () => { if (on.has(m.id)) on.delete(m.id); else on.add(m.id); draw(); } },
-          icon(methodIcon(m.id)), h('b', {}, m.label), h('span', {}, m.id === 'password' ? 'Username and password you set now' : 'Links on their first ' + m.label + ' sign-in'))))),
-        h('div', { class: 'fgrid' }, field('name', 'Display name'), field('email', 'Email' + ([...on].some((x) => x !== 'password') ? ' (required)' : ''), { type: 'email', placeholder: 'alex@company.com' })),
-        on.has('password') ? h('div', { class: 'fgrid' }, field('login', 'Username', { autocomplete: 'off' }), field('password', 'Initial password (10+)', { type: 'password', autocomplete: 'new-password' })) : null,
-        !boot.providers.length ? h('div', { class: 'hint' }, 'No SSO provider is configured, so only password sign-in is available. Add one in System Settings.') : null);
+        spSec(1, 'Who they are', 'Shown in the top bar, the audit trail and build logs.',
+          h('div', { class: 'fgrid' }, field('name', 'Display name', { placeholder: 'Alex Kim' }), field('email', 'Email' + ([...on].some((x) => x !== 'password') ? ' (required)' : ''), { type: 'email', placeholder: 'alex@company.com' }))),
+        spSec(2, 'How they sign in', 'Pick every way they may sign in. At least one.',
+          h('div', { class: 'um-roles' }, methods.map((m) => h('button', { type: 'button', class: 'um-role' + (on.has(m.id) ? ' on' : ''), onclick: () => { if (on.has(m.id)) on.delete(m.id); else on.add(m.id); draw(); } },
+            icon(methodIcon(m.id)), h('b', {}, m.label), h('span', {}, m.id === 'password' ? 'Username and password you set now' : 'Links on their first ' + m.label + ' sign-in')))),
+          on.has('password') ? h('div', { class: 'fgrid' }, field('login', 'Username', { autocomplete: 'off' }), field('password', 'Initial password (10+)', { type: 'password', autocomplete: 'new-password' })) : null,
+          !boot.providers.length ? h('div', { class: 'hint' }, 'No SSO provider is configured, so only password sign-in is available. Add one in System Settings.') : null),
+        spSec(3, 'What they can use', 'All projects with one role, or chosen servers and projects with a role on each.', accessEl));
     };
     draw();
-    modal({ title: 'Add user', sub: 'Pick their projects and role, and every way they may sign in. You can change all of it later.', wide: true, body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
+    modal({ title: 'Add user', sub: 'Three short steps. You can change all of it later.', side: true, body, actions: [{ label: 'Cancel', run: () => true }, { label: 'Add user', kind: 'primary', run: async () => {
       if (!on.size) throw new Error('Choose at least one way to sign in');
       const acc = accessBody(st);
       await api('POST', '/api/users', Object.assign({ login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), role: acc.role || 'viewer', password: f.password, methods: [...on] }, acc));
@@ -7259,68 +7267,120 @@ async function pageUsers() {
     } }] });
   };
   const pending = users.filter((u) => u.invited);
-  const groups = [['admin'], ['operator'], ['viewer']].map(([r]) => [r, users.filter((u) => u.role === r && !u.limited && !u.invited)]);
   const limited = users.filter((u) => u.limited && !u.invited);
   const noWay = users.filter((u) => !(u.signIn || []).some((m) => m.allowed && m.configured));
   const needs2 = (u) => !u.invited && (topRole(u) === 'admin' || topRole(u) === 'operator') && !u.totp && !u.passkeys;
   const no2 = users.filter(needs2);
+  const priv = users.filter((u) => !u.invited && (topRole(u) === 'admin' || topRole(u) === 'operator'));
+  const full = (r) => users.filter((u) => u.role === r && !u.limited && !u.invited).length;
+  // tiles, in the same style as every other page
+  const tiles = h('div', { class: 'grid g4' },
+    kpi({ ic: 'users', label: 'People', value: users.length, foot: full('admin') + ' admin · ' + full('operator') + ' operator · ' + full('viewer') + ' viewer' + (limited.length ? ' · ' + limited.length + ' limited' : '') }),
+    kpi({ tone: no2.length ? 'bad' : 'ok', ic: 'shield', label: '2-step sign-in', value: (priv.length - no2.length) + ' / ' + priv.length,
+      foot: no2.length ? no2.length + ' admin or operator without it' : priv.length ? 'Every admin and operator has it' : 'No admins or operators yet' }),
+    kpi({ tone: pending.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, foot: pending.length ? 'Invites not used yet' : 'Everyone has signed in' }),
+    kpi({ tone: noWay.length ? 'bad' : 'ok', ic: 'lock', label: 'No working sign-in', value: noWay.length, foot: noWay.length ? noWay.map((u) => u.name || u.login).slice(0, 2).join(', ') : 'Everyone has a way in' }));
+  // the three roles, side by side, in plain words
+  const ROLE_CAN = {
+    admin: ['Everything operators can do', 'Change projects, hooks and credentials', 'Manage servers, users and settings'],
+    operator: ['Deploy, restart and roll back', 'Cancel running builds', 'Cannot change configuration'],
+    viewer: ['See dashboards, builds and logs', 'Cannot start or stop anything', 'Good for stakeholders and on-call readers'],
+  };
+  const roles = h('div', { class: 'card um-roleguide' },
+    ['viewer', 'operator', 'admin'].map((r) => h('div', { class: 'um-rg r-' + r },
+      h('div', { class: 'um-rg-h' }, h('span', { class: 'um-rg-ic' }, icon(ROLE_INFO[r][1])), h('div', {}, h('b', {}, ROLE_NAME[r]), h('span', {}, full(r) + ' with every project'))),
+      h('ul', {}, ROLE_CAN[r].map((t) => h('li', {}, icon('check'), t))))),
+    h('div', { class: 'um-rg um-rg-lim' }, h('div', { class: 'um-rg-h' }, h('span', { class: 'um-rg-ic' }, icon('lock')), h('div', {}, h('b', {}, 'Limited'), h('span', {}, limited.length + ' with selected access'))),
+      h('p', {}, 'A role on chosen servers or projects only. They never see users, settings, credentials or backups.')));
+  // the people table: search, a filter, and one row per person
+  let q = '', show = 'all';
+  const FILTERS = [['all', 'Everyone'], ['admin', 'Admins'], ['operator', 'Operators'], ['viewer', 'Viewers'], ['limited', 'Limited'], ['pending', 'Waiting']];
+  const match = (u) => (show === 'all' || (show === 'pending' ? u.invited : show === 'limited' ? u.limited && !u.invited : !u.limited && !u.invited && u.role === show)) &&
+    (!q || ((u.name || '') + ' ' + u.login + ' ' + (u.email || '')).toLowerCase().includes(q));
+  const setRole = async (u, r) => {
+    if (r === u.role) return;
+    try { await api('PUT', '/api/users/' + u.id, { role: r }); toast((u.name || u.login) + ' is now ' + ROLE_NAME[r].toLowerCase()); route(); } catch (x) { fail(x); }
+  };
+  const resetPw = (u) => {
+    const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
+    modal({ title: 'Reset password for ' + (u.name || u.login), sub: 'All of their sessions are signed out.', body: h('label', { class: 'f' }, 'New password (10+ chars)', pw),
+      actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset password', kind: 'primary', run: async () => { await api('PUT', '/api/users/' + u.id, { password: pw.value }); toast('Password reset'); route(); } }] });
+  };
+  const remove = async (u) => {
+    if (!(await confirmDialog('Remove ' + (u.name || u.login) + '?', 'Their sessions and API tokens are revoked immediately.', { danger: true, ok: 'Remove user' }))) return;
+    try { await api('DELETE', '/api/users/' + u.id); toast('User removed'); route(); } catch (e) { fail(e); }
+  };
+  const accessCell = (u) => {
+    if (!u.limited) return h('div', { class: 'um-cell' }, h('b', {}, 'All projects'), h('span', {}, 'Now and any added later'));
+    const sv = (u.servers || []).map((g) => [svById[g.server], g.role]).filter((x) => x[0]);
+    const pr = (u.access || []).map((a) => [byId[a.project], a.role]).filter((x) => x[0]);
+    const names = sv.map(([s, r]) => s.name + ' (' + ROLE_NAME[r].toLowerCase() + ')').concat(pr.map(([p, r]) => p.name + ' (' + ROLE_NAME[r].toLowerCase() + ')'));
+    return h('div', { class: 'um-cell', title: names.join('\n') || 'Nothing picked' },
+      h('b', {}, [sv.length ? countOf(sv.length, 'server') : '', pr.length ? countOf(pr.length, 'project') : ''].filter(Boolean).join(', ') || 'Nothing picked'),
+      h('span', { class: 'ellip' }, names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '')));
+  };
+  const signCell = (u) => {
+    const on = (u.signIn || []).filter((m) => m.allowed);
+    const two = [u.passkeys ? countOf(u.passkeys, 'passkey') : '', u.totp ? 'Authenticator' : ''].filter(Boolean);
+    return h('div', { class: 'um-cell' },
+      h('div', { class: 'um-ways' }, on.length ? on.map((m) => h('span', { class: 'um-way ' + (!m.configured ? 'bad' : m.ready ? 'ok' : 'wait'),
+        title: !m.configured ? m.label + ' is not configured on this hub' : m.ready ? (m.id === 'password' ? 'Password set' : 'Linked') : (m.id === 'password' ? 'No password yet' : 'Links on the first sign-in') },
+        icon(methodIcon(m.id)), m.label, m.ready && m.configured ? null : h('em', {}, !m.configured ? 'not set up' : m.id === 'password' ? 'no password' : 'not linked'))) : h('span', { class: 'um-way bad' }, icon('alert'), 'No way to sign in')),
+      needs2(u) ? h('span', { class: 'um-2 bad' }, icon('alert'), 'No 2-step: a password alone signs in') : two.length ? h('span', { class: 'um-2' }, icon('shield'), two.join(' · ')) : null);
+  };
+  const roleCell = (u, me) => {
+    if (u.invited) return h('div', { class: 'um-cell' }, h('b', {}, u.limited ? 'Limited' : ROLE_NAME[u.role]), h('span', {}, 'Waiting for first sign-in'));
+    if (u.limited) return h('div', { class: 'um-cell' }, h('b', {}, 'Limited'), h('span', {}, 'Highest role: ' + ROLE_NAME[topRole(u)].toLowerCase()));
+    if (me) return h('div', { class: 'um-cell' }, h('b', {}, ROLE_NAME[u.role]), h('span', {}, 'You cannot change your own role'));
+    return h('div', { class: 'um-seg', role: 'radiogroup', 'aria-label': 'Role for ' + (u.name || u.login) }, ['viewer', 'operator', 'admin'].map((r) =>
+      h('button', { type: 'button', role: 'radio', 'aria-checked': r === u.role ? 'true' : 'false', class: r === u.role ? 'on' : '', title: ROLE_INFO[r][2], onclick: () => setRole(u, r) }, ROLE_NAME[r])));
+  };
+  const row = (u) => {
+    const me = u.id === boot.user.id;
+    const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
+    const av = h('span', { class: 'avatar um-av ' + topRole(u) }); av.append(avatarFace(u, av));
+    return h('tr', { class: me ? 'um-me' : null },
+      h('td', {}, h('div', { class: 'um-person' }, av, h('div', { class: 'um-cell' }, h('b', { class: 'ellip' }, u.name || u.login, me ? h('span', { class: 'um-you-t' }, ' · you') : null), h('span', { class: 'ellip' }, u.email || u.login)))),
+      h('td', {}, roleCell(u, me)),
+      h('td', {}, accessCell(u)),
+      h('td', {}, signCell(u)),
+      h('td', { class: 'm mute um-last' }, u.invited ? 'invited' : isZero(u.lastLogin) ? 'never' : ago(u.lastLogin)),
+      h('td', { class: 'num' }, h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Actions for ' + (u.name || u.login), onclick: (e) => menu(e.currentTarget, [
+        { header: u.name || u.login },
+        me ? null : { label: 'Edit access', icon: 'projects', run: () => editAccess(u, projects, servers, route) },
+        { label: 'Sign-in methods', icon: 'shield', run: () => editMethods(u, route) },
+        pwOn ? { label: 'Reset password', icon: 'lock', run: () => resetPw(u) } : null,
+        u.totp || u.passkeys ? { label: 'Reset 2-step sign-in', icon: 'key', run: () => resetSecurity(u) } : null,
+        me ? null : '-',
+        me ? null : { label: 'Remove user', icon: 'trash', danger: true, run: () => remove(u) }]) }, icon('more'))));
+  };
+  const tbody = h('tbody');
+  const countEl = h('span', { class: 'um-count' });
+  const drawRows = () => {
+    const order = (u) => (u.invited ? 0 : u.limited ? 4 : { admin: 1, operator: 2, viewer: 3 }[u.role] || 5);
+    const list = users.filter(match).sort((a, b) => (a.id === boot.user.id ? -1 : b.id === boot.user.id ? 1 : 0) || order(a) - order(b) || (a.name || a.login).localeCompare(b.name || b.login));
+    clear(tbody).append(...(list.length ? list.map(row) : [h('tr', {}, h('td', { colspan: '6' }, h('div', { class: 'faint um-none' }, 'Nobody matches.')))]));
+    countEl.textContent = list.length === users.length ? users.length + (users.length === 1 ? ' person' : ' people') : list.length + ' of ' + users.length;
+  };
+  const seg = h('div', { class: 'um-filter', role: 'tablist' });
+  const drawSeg = () => clear(seg).append(...FILTERS.map(([k, l]) => {
+    const n = users.filter((u) => k === 'all' || (k === 'pending' ? u.invited : k === 'limited' ? u.limited && !u.invited : !u.limited && !u.invited && u.role === k)).length;
+    return k !== 'all' && !n ? null : h('button', { type: 'button', role: 'tab', class: show === k ? 'on' : '', 'aria-selected': show === k ? 'true' : 'false', onclick: () => { show = k; drawSeg(); drawRows(); } }, l, h('i', {}, n));
+  }).filter(Boolean));
+  drawSeg(); drawRows();
+  const people = h('div', { class: 'card um-people' },
+    h('div', { class: 'card-h um-tools' }, h('div', {}, h('h2', {}, icon('users'), 'People'), countEl),
+      h('div', { class: 'um-tools-r' }, seg, h('input', { class: 'inp sm', type: 'search', placeholder: 'Find by name or email', 'aria-label': 'Find a person', oninput: (e) => { q = e.target.value.trim().toLowerCase(); drawRows(); } }))),
+    h('div', { class: 'acc-tbl' }, h('table', { class: 'um-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Person'), h('th', {}, 'Role'), h('th', {}, 'Access'), h('th', {}, 'Signs in with'), h('th', {}, 'Last sign-in'), h('th', { class: 'num' }, ''))),
+      tbody)));
   main.append(pageHeader([{ label: 'admin' }, { label: 'users' }], 'Users & Roles', { sub: 'Who can do what, and every way each person may sign in.',
     actions: [h('button', { class: 'btn primary', type: 'button', onclick: invite }, icon('plus'), 'Add user')] }),
-  h('div', { class: 'grid g4' },
-    ['admin', 'operator', 'viewer'].map((r) => kpi({ ic: ROLE_INFO[r][1], label: ROLE_INFO[r][0], value: users.filter((u) => u.role === r && !u.limited).length, sub: ROLE_INFO[r][2] })),
-    kpi({ tone: pending.length || noWay.length ? 'warn' : 'ok', ic: 'mail', label: 'Waiting for first sign-in', value: pending.length, sub: noWay.length ? noWay.length + ' with no working method' : pending.length ? 'invites not used yet' : 'everyone has signed in' })),
-  no2.length ? h('div', { class: 'callout', style: { marginTop: '14px' } }, icon('shield'), h('div', {},
+  tiles,
+  no2.length ? h('div', { class: 'callout' }, icon('shield'), h('div', {},
     h('b', {}, no2.length === 1 ? '1 admin or operator has no 2-step sign-in: ' : no2.length + ' admins and operators have no 2-step sign-in: '),
-    no2.map((u) => u.name || u.login).join(', ') + '. A stolen password, or a reset code alone, is enough to sign in as them. They see a reminder every day until they add an authenticator app or a passkey under Account & Security.'))
-    : h('div', { class: 'callout ok', style: { marginTop: '14px' } }, icon('shield'), h('div', {}, 'Every admin and operator has 2-step sign-in (an authenticator app or a passkey).')));
-  const userCard = (u) => {
-    const me = u.id === boot.user.id;
-    const roleSel = u.limited ? h('span', { class: 'role ' + topRole(u), title: 'Limited to the projects below' }, roleLabel(u)) : h('select', { class: 'inp sm', disabled: me, title: me ? 'You cannot change your own role' : 'Change role on every project', onchange: async (e) => {
-      try { await api('PUT', '/api/users/' + u.id, { role: e.target.value }); toast((u.name || u.login) + ' is now ' + e.target.value); route(); } catch (x) { fail(x); e.target.value = u.role; }
-    } }, ['viewer', 'operator', 'admin'].map((r) => h('option', { value: r, selected: r === u.role }, r)));
-    const pwOn = (u.signIn || []).find((m) => m.id === 'password' && m.allowed);
-    return h('div', { class: 'card um-card' + (me ? ' me' : '') },
-      h('div', { class: 'um-top' }, (() => { const a = h('span', { class: 'avatar um-av ' + topRole(u) }); a.append(avatarFace(u, a)); return a; })(),
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', {}, h('span', { class: 'ellip' }, u.name || u.login), me ? h('span', { class: 'um-you' }, 'you') : null), h('span', { class: 'ellip m mute' }, u.email || u.login)),
-        roleSel),
-      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Access'), u.limited ? accessChips(u, byId, svById) : h('div', { class: 'um-chips' }, h('span', { class: 'um-chip' }, icon('projects'), 'All projects', h('i', {}, u.role)))),
-      h('div', { class: 'um-sec' }, h('span', { class: 'um-lbl' }, 'Signs in with'), methodChips(u.signIn),
-        u.totp || u.passkeys || needs2(u) || u.resetVia ? h('div', { class: 'um-chips' },
-          u.passkeys ? h('span', { class: 'um-chip ok', title: 'Signs in with a passkey, no code needed' }, icon('key'), u.passkeys === 1 ? '1 passkey' : u.passkeys + ' passkeys') : null,
-          u.totp ? h('span', { class: 'um-chip ok', title: 'Asked for an authenticator code after a password or provider sign-in' }, icon('shield'), 'Authenticator app') : null,
-          needs2(u) ? h('span', { class: 'um-chip bad', title: 'No authenticator app and no passkey: a password alone signs in as them' }, icon('alert'), 'No 2-step') : null,
-          u.resetVia ? h('span', { class: 'um-chip', title: 'Password reset codes go to their own Telegram chat or email' }, icon('telegram'), 'Reset messages') : null) : null),
-      h('div', { class: 'um-foot' }, h('span', { class: 'm faint' }, isZero(u.lastLogin) ? 'never signed in' : 'last sign-in ' + ago(u.lastLogin)),
-        h('div', { class: 'flex' },
-          me ? null : h('button', { class: 'btn xs', type: 'button', onclick: () => editAccess(u, projects, servers, route) }, icon('projects'), 'Access'),
-          h('button', { class: 'btn xs', type: 'button', onclick: () => editMethods(u, route) }, icon('shield'), 'Sign-in methods'),
-          pwOn ? h('button', { class: 'btn xs ghost', type: 'button', onclick: () => {
-            const pw = h('input', { class: 'inp', type: 'password', autocomplete: 'new-password' });
-            modal({ title: 'Reset password for ' + (u.name || u.login), sub: 'All of their sessions are signed out.', body: h('label', { class: 'f' }, 'New password (10+ chars)', pw),
-              actions: [{ label: 'Cancel', run: () => true }, { label: 'Reset password', kind: 'primary', run: async () => { await api('PUT', '/api/users/' + u.id, { password: pw.value }); toast('Password reset'); route(); } }] });
-          } }, 'Reset password') : null,
-          u.totp || u.passkeys ? h('button', { class: 'btn xs ghost', type: 'button', title: 'For a lost phone or security key', onclick: () => resetSecurity(u) }, 'Reset 2-step') : null,
-          me ? null : h('button', { class: 'btn xs danger', type: 'button', title: 'Remove user', onclick: async () => {
-            if (!(await confirmDialog('Remove ' + (u.name || u.login) + '?', 'Their sessions and API tokens are revoked immediately.', { danger: true, ok: 'Remove user' }))) return;
-            try { await api('DELETE', '/api/users/' + u.id); toast('User removed'); route(); } catch (e) { fail(e); }
-          } }, icon('trash')))));
-  };
-  const group = (id, title, ic, sub, list, bad) => {
-    if (!list.length) return null;
-    const closed = usersClosed.has(id);
-    const card = h('div', { class: 'card bg-card' + (closed ? ' closed' : '') + (bad ? ' has-bad' : '') });
-    const head = h('button', { type: 'button', class: 'bg-head', 'aria-expanded': closed ? 'false' : 'true', onclick: () => {
-      const now = !card.classList.contains('closed'); card.classList.toggle('closed', now); head.setAttribute('aria-expanded', now ? 'false' : 'true');
-      if (now) usersClosed.add(id); else usersClosed.delete(id);
-    } }, icon('down', 'bg-chev'), h('span', { class: 'bg-title' }, icon(ic), h('b', {}, title), h('span', { class: 'bg-n' }, list.length + (list.length === 1 ? ' person' : ' people'))),
-    h('span', { class: 'bg-stats' }, h('span', { class: 'm faint' }, sub)));
-    card.append(head, h('div', { class: 'bg-body' }, h('div', { class: 'bg-in' }, h('div', { class: 'um-grid' }, list.map(userCard)))));
-    return card;
-  };
-  main.append(h('div', { class: 'bg-wrap', style: { marginTop: '18px' } },
-    group('pending', 'Waiting for first sign-in', 'mail', 'They appear in their role once they sign in', pending, false),
-    groups.map(([r, list]) => group(r, ROLE_INFO[r][0], ROLE_INFO[r][1], ROLE_INFO[r][2], list, false)),
-    group('limited', 'Selected servers and projects', 'lock', 'Only the servers and projects they were given, with a role on each', limited, false)));
+    no2.map((u) => u.name || u.login).join(', ') + '. A stolen password, or a reset code alone, is enough to sign in as them. They see a reminder every day until they add an authenticator app or a passkey under Account & Security.')) : null,
+  people, roles);
 }
 
 async function githubCard() {
@@ -8495,7 +8555,7 @@ const GUIDE = [
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
       ['**Credentials**', 'Git tokens and deploy keys, registry logins, secret text, alert channels, S3 and Google Drive keys (admins).'],
-      ['**Users & Roles**', 'Accounts, invites, each person\'s **Access** (all projects, or chosen servers and projects) and **Reset 2-step** (admins).'],
+      ['**Users & Roles**', 'Tiles for people, 2-step sign-in, invites and anyone with no way in; a table of people you can search and filter by role, with a role switch on each row and a menu for **Edit access**, **Sign-in methods**, **Reset password**, **Reset 2-step sign-in** and **Remove**; and a guide to what each role can do. Add user and the editors open as a side panel in short numbered sections.'],
       ['**System Settings**', 'GitHub App, sign-in providers, auto sign-up, instance information and **Backup & move**.'],
     ]),
     dH('A project page'),
@@ -8686,7 +8746,7 @@ const GUIDE = [
   ] },
   { id: 'team', title: 'Team, sign-in & access', icon: 'users', lead: 'Who can sign in, how, and what each person can touch.', body: () => [
     dH('Access per server and project'),
-    dP('**Users & Roles → Access** gives each person either **All projects** with one role, or **Selected servers and projects** with a role on each. A server role covers every project on that server, including later ones; where two roles apply, the higher one counts.'),
+    dP('**Users & Roles → ⋯ → Edit access** gives each person either **All projects** with one role, or **Selected servers and projects** with a role on each. A server role covers every project on that server, including later ones; where two roles apply, the higher one counts.'),
     dP('Someone on selected servers and projects sees only those, everywhere (API tokens too), and never the hub-wide pages: users, settings, credentials, audit log, backups or Sync.'),
     dH('Passkeys and authenticator apps'),
     dList([
