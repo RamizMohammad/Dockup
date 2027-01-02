@@ -3373,3 +3373,70 @@ a.cv-hl:hover { color: var(--link); }
 @media (max-width: 1280px) { .sd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .sd-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .sd-flow > .sf { grid-template-columns: minmax(0, 1fr); } }
+
+/* =====================================================================
+   No line indicators (Jan 2027). Coloured edge lines are gone everywhere;
+   state shows as a status chip, a soft card tint and coloured values.
+   ===================================================================== */
+.pc::before, .dt::before, .dg-panel .cv-card::before, .gs::before, .toast::before, .nav-sub a.on::before, .auth-panel::before { content: none !important; display: none !important; }
+.choice.sel, :root .choice.sel:hover, .sv-opt.on { box-shadow: var(--e2, none); }
+.ed-step.on, .um-role.on { box-shadow: var(--e1, none); }
+.deploy-hero { box-shadow: var(--e1, none); border-color: var(--info-line); background: color-mix(in srgb, var(--c-info) 5%, var(--panel)); }
+.ln.mark { box-shadow: none; }
+.cfg-nav a { border-left: 0; }
+.cfg-nav a.on { background: var(--info-soft); color: var(--info-text); }
+.nav-sub a.on { background: var(--raised); }
+.toast { border-color: color-mix(in srgb, var(--tc) 35%, var(--line)); background: color-mix(in srgb, var(--tc) 5%, var(--panel)); }
+.gs { border-color: var(--info-line); background: color-mix(in srgb, var(--c-info) 4%, var(--panel)); }
+
+/* status chip */
+.st-chip { flex: none; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--panel-2); color: var(--faint); }
+.st-chip svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
+.st-chip.s-ok { background: var(--cv-ok); border-color: transparent; color: #fff; }
+.st-chip.s-bad { background: var(--cv-bad); border-color: transparent; color: #fff; }
+.st-chip.s-run { background: var(--cv-run); border-color: transparent; color: #fff; }
+.st-chip.s-off { background: var(--chip); color: var(--muted); }
+/* project and sync cards: white, a faint tint while failing or running */
+.pc-bad { background: color-mix(in srgb, var(--c-bad) 4%, var(--panel)); border-color: color-mix(in srgb, var(--c-bad) 30%, var(--line)); }
+.pc-run { background: color-mix(in srgb, var(--c-info) 4%, var(--panel)); border-color: color-mix(in srgb, var(--c-info) 30%, var(--line)); }
+.pc-hist .hist i:not([class]) { height: 16px; border-radius: 3px; background: color-mix(in srgb, var(--line-2) 40%, transparent); }
+
+/* Dashboard and sync tiles: colour is back as a soft tint, a filled icon
+   chip and a coloured number */
+.dt.t-ok { background: color-mix(in srgb, var(--c-ok) 9%, var(--panel)); border-color: color-mix(in srgb, var(--c-ok) 32%, var(--line)); }
+.dt.t-info { background: color-mix(in srgb, var(--c-info) 7%, var(--panel)); border-color: color-mix(in srgb, var(--c-info) 30%, var(--line)); }
+.dt.t-warn { background: color-mix(in srgb, var(--c-warn) 11%, var(--panel)); border-color: color-mix(in srgb, var(--c-warn) 38%, var(--line)); }
+.dt.t-bad { background: color-mix(in srgb, var(--c-bad) 8%, var(--panel)); border-color: color-mix(in srgb, var(--c-bad) 34%, var(--line)); }
+.dt.t-ok .dt-ic { background: var(--cv-ok); color: #fff; border-color: transparent; }
+.dt.t-info .dt-ic { background: var(--cv-info); color: #fff; border-color: transparent; }
+.dt.t-warn .dt-ic { background: var(--cv-warn); color: #fff; border-color: transparent; }
+.dt.t-bad .dt-ic { background: var(--cv-bad); color: #fff; border-color: transparent; }
+.dt.t-ok .dt-v b { color: var(--ok-text); } .dt.t-info .dt-v b { color: var(--info-text); }
+.dt.t-warn .dt-v b { color: var(--warn-text); } .dt.t-bad .dt-v b { color: var(--bad-text); }
+.dt[class*="t-"] .dt-k { color: var(--fg); }
+/* panels: soft tint, filled icon chip in the title */
+.dg-panel.tone-ok .cv-card { background: color-mix(in srgb, var(--c-ok) 5%, var(--panel)); border-color: color-mix(in srgb, var(--c-ok) 28%, var(--line)); }
+.dg-panel.tone-info .cv-card { background: color-mix(in srgb, var(--c-info) 5%, var(--panel)); border-color: color-mix(in srgb, var(--c-info) 26%, var(--line)); }
+.dg-panel.tone-warn .cv-card { background: color-mix(in srgb, var(--c-warn) 7%, var(--panel)); border-color: color-mix(in srgb, var(--c-warn) 34%, var(--line)); }
+.dg-panel.tone-bad .cv-card { background: color-mix(in srgb, var(--c-bad) 5%, var(--panel)); border-color: color-mix(in srgb, var(--c-bad) 30%, var(--line)); }
+.dg-panel.tone-ok .cv-hole { background: color-mix(in srgb, var(--c-ok) 5%, var(--panel)); }
+.dg-panel.tone-info .cv-hole { background: color-mix(in srgb, var(--c-info) 5%, var(--panel)); }
+.dg-panel.tone-warn .cv-hole { background: color-mix(in srgb, var(--c-warn) 7%, var(--panel)); }
+.dg-panel.tone-bad .cv-hole { background: color-mix(in srgb, var(--c-bad) 5%, var(--panel)); }
+.dg-panel .cv-h h2 svg.i { box-sizing: content-box; width: 14px; height: 14px; padding: 6px; border-radius: 8px; background: var(--panel-2); color: var(--muted); }
+.dg-panel.tone-ok .cv-h h2 svg.i { background: var(--cv-ok); color: #fff; }
+.dg-panel.tone-info .cv-h h2 svg.i { background: var(--cv-info); color: #fff; }
+.dg-panel.tone-warn .cv-h h2 svg.i { background: var(--cv-warn); color: #fff; }
+.dg-panel.tone-bad .cv-h h2 svg.i { background: var(--cv-bad); color: #fff; }
+.dg-panel .cv-h h2 { gap: 10px; }
+
+/* sync page: two columns, tiles sized by their content */
+.sd-grid { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: none; }
+.sd-kpis .dt { height: auto; min-height: 118px; }
+.sd-flow .sf-end { background: transparent; }
+.dt-body .spark i { height: 100%; }
+.sd-side .sd-card + .sd-card { margin-top: 0; }
+
+/* tab strips scroll sideways on small screens without showing a scrollbar */
+.tabs { overflow-y: hidden; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }

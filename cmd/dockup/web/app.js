@@ -2037,6 +2037,13 @@ function actionMenu(anchor, p) {
 // =====================================================================
 //  shared widgets
 // =====================================================================
+// stChip is the card's status mark: a small tinted square with an icon,
+// used in place of coloured edge lines
+const ST_CHIP = { ok: ['check', 'Last run passed'], bad: ['x', 'Last run failed'], run: ['loader', 'Running now'], off: ['pause', 'Turned off'], none: ['minus', 'No result yet'] };
+function stChip(state, title) {
+  const [ic, t] = ST_CHIP[state] || ST_CHIP.none;
+  return h('span', { class: 'st-chip s-' + state, title: title || t, role: 'img', 'aria-label': title || t }, icon(ic === 'minus' ? 'clock' : ic, state === 'run' ? 'spin' : null));
+}
 function healthPill(hist) {
   const last = (hist || []).slice(-5);
   if (!last.length) return h('span', { class: 'health none', title: 'No finished builds yet' }, '–');
@@ -2347,7 +2354,8 @@ function projectCard(p) {
         h('a', { class: 'pc-name', href: '#/projects/' + p.id, title: p.name }, p.name),
         h('div', { class: 'pc-src', title: p.source + (p.liveBranch ? '. Running a one-off deploy of branch ' + p.liveBranch : '') }, icon(p.kind === 'git' ? 'git' : 'folder'), h('span', {}, srcShort(p)),
           p.liveBranch ? h('span', { class: 'badge warn br-tag' }, icon('branch'), p.liveBranch) : null)),
-      p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history)),
+      p.disabled ? h('span', { class: 'badge mute' }, 'disabled') : healthPill(p.history),
+      stChip(state, p.disabled ? 'Disabled' : run ? (wait ? 'Waiting for approval' : 'Deploying now') : last ? 'Last build ' + (last.status === 'success' ? 'passed' : last.status) : 'Never deployed')),
     h('div', { class: 'pc-meta' },
       h('span', { class: 'pc-srv', title: 'Server: ' + (p.server || '?') }, icon('server'), h('span', {}, p.server || '?')),
       p.down && p.down.length ? h('a', { class: 'badge bad', href: '#/projects/' + p.id, title: 'Down: ' + p.down.join(', ') }, h('span', { class: 'dot sm bad' }), p.down.length === 1 ? p.down[0] + ' down' : p.down.length + ' services down') : null),
@@ -6408,7 +6416,7 @@ function syncCard(x, hist, refresh) {
       h('div', { class: 'pc-id' },
         h('a', { class: 'pc-name', href: '#/sync/' + x.id, title: x.name }, x.name),
         h('div', { class: 'pc-src', title: x.source.repo + ' · ' + x.source.branch }, icon('branch'), h('span', {}, (src.path || x.source.repo) + ' · ' + x.source.branch))),
-      x.disabled ? h('span', { class: 'badge mute' }, 'off') : healthPill(hist)),
+      x.disabled ? h('span', { class: 'badge mute' }, 'off') : healthPill(hist), stChip(state)),
     h('div', { class: 'sc-to', title: (x.kind === 'git' ? x.target.repo : syncTo(x)) || '' }, syncLink(x, x.running ? { status: 'running' } : r, true),
       h('span', { class: 'sc-to-t' }, icon(x.kind === 'git' ? repoIcon(x.target.repo) : 'box'), h('span', {}, dstTxt))),
     h('div', { class: 'pc-meta' },
@@ -6564,7 +6572,7 @@ function drawSync(main, x, refresh) {
       foot: r0 ? '#' + r0.number + ' · ' + (live ? (SYNC_TRIG[r0.trigger] || r0.trigger) : ago(isZero(r0.finished) ? r0.queued : r0.finished)) + (st === 'bad' && r0.reason ? ' · ' + r0.reason : '') : can('operator') ? 'Press Run now' : 'It has not run yet',
       title: st === 'bad' && r0.reason ? r0.reason : null }),
     dtile({ ic: 'history', label: 'Runs kept', value: runs.length, sub: runs.length >= 40 ? 'newest 40' : '',
-      body: last12.length ? h('div', { class: 'spark' }, last12.map((r) => h('i', { class: r.status === 'failed' ? 'bad' : '', style: { height: '100%' }, title: '#' + r.number + ' ' + r.status }))) : null,
+      body: last12.length ? h('div', { class: 'spark' }, last12.map((r) => h('i', { class: r.status === 'failed' ? 'bad' : '', title: '#' + r.number + ' ' + r.status }))) : null,
       foot: Object.entries(trig).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => n + ' ' + k).join(' · ') || 'None yet' }),
     dtile({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Worked', value: rate === null ? '–' : Math.round(rate) + '%', foot: done.length ? ok + ' of ' + countOf(done.length, 'finished run') : 'No finished runs' }),
     dtile({ ic: 'clock', label: 'Typical run', value: med === null ? '–' : dur(med), foot: times.length ? 'Longest ' + dur(Math.max(...times)) : 'After the first run that works' })));
@@ -6573,14 +6581,15 @@ function drawSync(main, x, refresh) {
   const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
   const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
   const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
-  const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' }), topSide = h('div', { class: 'sd-top-side' });
-  main.append(h('div', { class: 'sd-grid' }, h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)), topSide, colMain, colSide));
+  const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' });
+  main.append(h('div', { class: 'sd-grid' }, colMain, colSide));
+  colMain.append(h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
 
   const item = (ic, k, v, on) => h('div', { class: 'sd-item' + (on ? '' : ' off') }, h('span', { class: 'sd-ic' }, icon(ic)),
     h('div', { class: 'sd-tx' }, h('span', { class: 'sd-k' }, k), h('div', { class: 'sd-v' }, v)));
   const side = (ic, title, note, body) => h('div', { class: 'card sd-card' }, h('div', { class: 'sd-h' }, h('h2', {}, icon(ic), title), note ? h('span', { class: 'sd-note' }, note) : null), h('div', { class: 'sd-b' }, body));
   const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook' : 'The webhook on the source repository') : 'Off';
-  topSide.append(side('webhook', 'When it runs', null, [
+  colSide.append(side('webhook', 'When it runs', null, [
     item('webhook', 'On push to ' + x.source.branch, pushTxt, x.onPush),
     item('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
     item('play', 'By hand', 'Run now, for operators and admins', true),
@@ -8314,7 +8323,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. Cards stay white: a thin edge, a tinted icon and the colour of the number, line or bars show the state (green, amber, red or blue), and only a failing card gets a faint red tint. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
+      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. Each tile and panel shows its state (green, amber, red or blue) with a soft tint, a filled icon chip and the colour of its number, line or bars. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
       ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],

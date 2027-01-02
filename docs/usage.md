@@ -16,9 +16,10 @@ The side panel has three main pages:
     builds over 14 days, median deploy time and time to recover with the change on the week before, sync runs,
     skipped pushes, busiest project). **Reset** goes back to the default. The layout is saved per account in
     this browser.
-  - Cards stay white. A tile or panel shows its state (green healthy, amber needs a look, red failing, blue busy)
-    as a thin edge, a tinted icon and the colour of its number, line or bars; only a failing one gets a faint red
-    tint. Dockhand in the corner shows the mood. Point at any bar, slice or point for
+  - A tile or panel shows its state (green healthy, amber needs a look, red failing, blue busy) with a soft tint,
+    a filled icon chip and the colour of its number, line or bars. Dockhand in the corner shows the mood. Project
+    and sync cards show their last result as a small status chip beside the name; no coloured edge lines are used
+    anywhere in the panel. Point at any bar, slice or point for
     its numbers.
   - When something needs you (a deploy waiting for approval, a server or service down, a failed deploy or sync),
     a line at the top says so and links to it. The Dashboard lists no projects; they live under Projects & Sync.
