@@ -5,21 +5,23 @@
 The side panel has three main pages:
 
 - **Dashboard**: charts and KPI tiles only, arranged the way you want. A fresh dashboard shows four KPI tiles (pass
-  rate over 7 days, deployments today, servers online, syncs in step) and four chart panels: **Builds per day**
-  (activity and failures for 14 days), **Project health** (what is broken now), **Sync health** (the other half of
-  Dockup) and **Projects per server** (where things run and which agent is offline). Accounts without Sync get
+  rate over 7 days, deployments today, servers online, syncs in step) and four chart panels, each a different kind
+  of chart: **Builds per day** (a stacked area of passed and failed builds over 14 days), **Project health** (one
+  square per project, coloured by its state), **Sync health** (a gauge of syncs in step and a strip of the latest
+  runs) and **Projects per server** (a bar per server; an offline agent says Offline). Accounts without Sync get
   *Down right now* and *Deploy time* instead.
   - **Customize** turns on editing: drag a widget by its handle (or focus the handle and use the arrow keys), drag
     its corner to resize it, or use its menu for width, height and Remove. **Add widgets** opens the library: up
-    to 4 chart panels (also *Deploy time*, *Pass rate trend*, *What starts builds*, *Busiest projects*) and any
+    to 4 chart panels (also *Deploy time* as columns, *Pass rate trend* as a line, *What starts builds* as a
+    donut, *Busiest projects* as bars and *Build calendar*, a 10-week heatmap of builds per day) and any
     number of KPI tiles (active projects, down right now, waiting for approval, in the queue, builds and failed
     builds over 14 days, median deploy time and time to recover with the change on the week before, sync runs,
     skipped pushes, busiest project). **Reset** goes back to the default. The layout is saved per account in
     this browser.
   - KPI tiles take a solid status colour (green healthy, amber needs a look, red failing, blue busy) with white
     text, a large icon and Dockhand in the corner; a plain count is blue. Chart panels stay white and show colour only in their bars,
-    lines and donut segments. Each panel puts its headline number under the title, the donut grows with the
-    panel, and states at zero fold into one quiet line. Dockhand in the corner shows the mood. The same tile, with the same colours, is used
+    lines and donut segments. Each panel puts its headline number under the title and its chart fills the panel.
+    Some tiles carry a small trend line for the last 14 days. Dockhand in the corner shows the mood. The same tile, with the same colours, is used
     on the project page, a sync's page, Credentials, Users and Account & Security. Project
     and sync cards show their last result as a small status chip beside the name; no coloured edge lines are used
     anywhere in the panel. Point at any bar, slice or point for
