@@ -25,7 +25,9 @@ Unverified provider emails are never trusted for binding.
 
 ## Passkeys and authenticator apps
 
-Every account can add both from **Account & Security**.
+Every account can add both from **Account & Security**. That page opens with four tiles (authenticator app, passkeys,
+reset messages, active sessions), then your profile and ways to sign in, password and reset messages side by side,
+authenticator app and passkeys side by side, your sessions (this browser marked, with how each signed in) and API tokens.
 
 - **Passkeys** sign in on their own: the person picks a passkey and confirms with a fingerprint, face or device PIN.
   No password and no code. Passkeys need the hub on `https://` (or `http://localhost`) and a domain name, not an IP
