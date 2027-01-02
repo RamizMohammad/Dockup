@@ -233,6 +233,17 @@ function kpi(o) {
     o.body || null,
     o.foot ? h('div', { class: 'foot' }, o.foot) : null);
 }
+// dtile is the calm headline tile of the Dashboard and the sync page: a white
+// card whose state shows as a thin edge, a tinted icon and, for problems, the
+// colour of the number. Only a real problem tints the card itself.
+function dtile(o) {
+  return h('div', { class: 'dt' + (o.tone ? ' t-' + o.tone : ''), title: o.title || null },
+    h('div', { class: 'dt-h' }, h('span', { class: 'dt-ic' }, icon(o.ic || 'info')), h('span', { class: 'dt-k' }, o.label),
+      o.chip ? h('span', { class: 'dt-chip' }, o.chip) : null, o.dh ? mascot(o.dh, null, 'dt-dh') : null),
+    h('div', { class: 'dt-v' }, h('b', { title: typeof o.value === 'string' ? o.value : null }, o.value), o.sub ? h('span', {}, o.sub) : null),
+    o.body ? h('div', { class: 'dt-body' }, o.body) : null,
+    o.foot ? h('div', { class: 'dt-f', title: typeof o.foot === 'string' ? o.foot : null }, o.foot) : null);
+}
 const rateTone = (r, good, ok) => (r === null ? null : r >= good ? 'ok' : r >= ok ? 'warn' : 'bad');
 const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 const $ = (sel, root) => (root || document).querySelector(sel);
@@ -2533,65 +2544,65 @@ const deltaTxt = (now, was, lowerBetter) => {
 const DASH_W = {
   'k-projects': { kind: 'kpi', title: 'Active projects', about: 'Projects that are turned on, and how many servers they use.', ic: 'folder', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const a = D.d.projects.filter((p) => !p.disabled).length;
-      return { tone: 'info', el: kpi({ tone: 'info', ic: 'folder', label: 'Active projects', value: a, sub: a !== D.d.projects.length ? 'of ' + D.d.projects.length : '', dh: a ? 'happy' : 'calm',
+      return { tone: 'info', el: dtile({ tone: 'info', ic: 'folder', label: 'Active projects', value: a, sub: a !== D.d.projects.length ? 'of ' + D.d.projects.length : '', dh: a ? 'happy' : 'calm',
         foot: D.d.projects.length ? 'On ' + new Set(D.d.projects.map((p) => p.serverId)).size + ' of ' + countOf(D.st.servers, 'server') : 'No projects yet' }) }; } },
   'k-servers': { kind: 'kpi', title: 'Servers online', about: 'Agents connected to the hub right now.', ic: 'server', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const off = D.offline; const t = !D.st.servers ? null : off.length ? 'bad' : 'ok';
-      return { tone: t, el: kpi({ tone: t, ic: 'server', label: 'Servers online', value: D.st.online + ' / ' + D.st.servers, dh: !D.st.servers ? 'calm' : off.length ? 'worried' : 'happy',
+      return { tone: t, el: dtile({ tone: t, ic: 'server', label: 'Servers online', value: D.st.online + ' / ' + D.st.servers, dh: !D.st.servers ? 'calm' : off.length ? 'worried' : 'happy',
         foot: off.length ? off.slice(0, 2).map((x) => x.name).join(', ') + (off.length > 2 ? ' +' + (off.length - 2) : '') + ' offline' : 'All agents connected' }) }; } },
   'k-today': { kind: 'kpi', title: 'Deployments today', about: 'Builds started today, and what is running or queued now.', ic: 'rocket', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const st = D.st; const t = st.running ? 'info' : null;
-      return { tone: t, el: kpi({ tone: t, ic: 'rocket', label: 'Deployments today', value: st.today, dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
+      return { tone: t, el: dtile({ tone: t, ic: 'rocket', label: 'Deployments today', value: st.today, dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
         chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }) }; } },
   'k-rate': { kind: 'kpi', title: 'Pass rate · 7 days', about: 'Share of finished builds that passed in the last 7 days, one bar per day.', ic: 'activity', w: 3, h: 1, ws: [3, 4, 6], hs: [1], on: () => true,
     draw: (D) => { const w = D.d.week; const r = rateOf(w.reduce((a, x) => a + x.success, 0), w.reduce((a, x) => a + x.failed, 0)); const t = rateTone(r, 90, 70);
       const maxDay = Math.max(1, ...w.map((x) => x.success + x.failed));
-      return { tone: t, el: kpi({ tone: t, ic: 'activity', label: 'Pass rate · 7 days', value: pctTxt(r), dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[t] || 'sleepy',
+      return { tone: t, el: dtile({ tone: t, ic: 'activity', label: 'Pass rate · 7 days', value: pctTxt(r), dh: { ok: 'cheer', warn: 'calm', bad: 'worried' }[t] || 'sleepy',
         body: h('div', { class: 'spark' }, w.map((x, i) => { const n = x.success + x.failed; const dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
           return h('i', { class: n === 0 ? 'none' : x.failed ? 'bad' : '', style: { height: (n ? Math.max(18, n / maxDay * 100) : 8) + '%' },
             dataset: { tip: dd.toLocaleDateString(undefined, { weekday: 'long' }) + '\n' + x.success + ' passed\n' + x.failed + ' failed' } }); })) }) }; } },
   'k-syncs': { kind: 'kpi', title: 'Syncs in step', about: 'Syncs whose last run worked, split by state.', ic: 'refresh', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: dashSyncsOn,
     draw: (D) => { const c = D.syncCount; const n = D.syncs.length; const t = c.bad ? 'bad' : c.run ? 'info' : n ? 'ok' : null;
-      return { tone: t, el: kpi({ tone: t, ic: 'refresh', label: 'Syncs in step', value: n ? c.ok + ' / ' + n : '–', dh: c.bad ? 'worried' : c.run ? 'busy' : n ? 'happy' : 'sleepy',
+      return { tone: t, el: dtile({ tone: t, ic: 'refresh', label: 'Syncs in step', value: n ? c.ok + ' / ' + n : '–', dh: c.bad ? 'worried' : c.run ? 'busy' : n ? 'happy' : 'sleepy',
         body: n ? meter([['ok', 'In step', c.ok], ['run', 'Running', c.run], ['bad', 'Last run failed', c.bad], ['idle', 'No result yet', c.never], ['off', 'Turned off', c.off]]) : null,
         foot: n ? (c.bad ? c.bad + ' failed on the last run' : 'Nothing failing') : 'No syncs yet' }) }; } },
   'k-down': { kind: 'kpi', title: 'Down right now', about: 'Servers and services that are offline past their grace period.', ic: 'alerts', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const n = D.downNow; const t = n ? 'bad' : 'ok';
-      return { tone: t, el: kpi({ tone: t, ic: 'alerts', label: 'Down right now', value: n, dh: n ? 'worried' : 'happy', foot: n ? 'Servers or services · see Offline & skipped' : 'Everything is up' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'alerts', label: 'Down right now', value: n, dh: n ? 'worried' : 'happy', foot: n ? 'Servers or services · see Offline & skipped' : 'Everything is up' }) }; } },
   'k-approvals': { kind: 'kpi', title: 'Waiting for approval', about: 'Production deploys that wait for an admin.', ic: 'shield', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const n = (D.d.approvals || []).length; const t = n ? 'warn' : null;
-      return { tone: t, el: kpi({ tone: t, ic: 'shield', label: 'Waiting for approval', value: n, dh: n ? 'calm' : 'sleepy', foot: n ? 'Review under Activity & Logs' : 'Nothing waits' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'shield', label: 'Waiting for approval', value: n, dh: n ? 'calm' : 'sleepy', foot: n ? 'Review under Activity & Logs' : 'Nothing waits' }) }; } },
   'k-queue': { kind: 'kpi', title: 'In the queue', about: 'Builds running or waiting for a build slot right now.', ic: 'terminal', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const st = D.st; const n = st.running + st.queued; const t = n ? 'info' : null;
-      return { tone: t, el: kpi({ tone: t, ic: 'terminal', label: 'In the queue', value: n, dh: n ? 'busy' : 'sleepy', foot: st.running + ' running · ' + st.queued + ' queued' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'terminal', label: 'In the queue', value: n, dh: n ? 'busy' : 'sleepy', foot: st.running + ' running · ' + st.queued + ' queued' }) }; } },
   'k-builds14': { kind: 'kpi', title: 'Builds · 14 days', about: 'Builds in the last 14 days, and the last 7 days against the 7 before.', ic: 'history', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const dl = deltaTxt(D.wk.now.n, D.wk.was.n);
-      return { tone: 'info', el: kpi({ tone: 'info', ic: 'history', label: 'Builds · 14 days', value: D.recent.length, dh: D.recent.length ? 'happy' : 'sleepy', foot: dl ? dl.t : 'Deploys, restarts and rollbacks' }) }; } },
+      return { tone: 'info', el: dtile({ tone: 'info', ic: 'history', label: 'Builds · 14 days', value: D.recent.length, dh: D.recent.length ? 'happy' : 'sleepy', foot: dl ? dl.t : 'Deploys, restarts and rollbacks' }) }; } },
   'k-failed14': { kind: 'kpi', title: 'Failed builds · 14 days', about: 'Builds that failed in the last 14 days, and their share.', ic: 'failed', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length; const fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
       const t = !fin ? null : bad / fin > 0.2 ? 'bad' : bad ? 'warn' : 'ok';
-      return { tone: t, el: kpi({ tone: t, ic: 'failed', label: 'Failed builds · 14 days', value: bad, sub: fin ? Math.round(bad / fin * 100) + '% of finished' : '', dh: bad ? 'worried' : 'happy', foot: bad ? 'See Build logs → Failed' : 'None failed' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'failed', label: 'Failed builds · 14 days', value: bad, sub: fin ? Math.round(bad / fin * 100) + '% of finished' : '', dh: bad ? 'worried' : 'happy', foot: bad ? 'See Build logs → Failed' : 'None failed' }) }; } },
   'k-medtime': { kind: 'kpi', title: 'Median deploy time', about: 'Median length of a good deploy in the last 7 days, against the 7 before.', ic: 'clock', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const m = D.wk.now.med, dl = deltaTxt(m, D.wk.was.med, true); const t = dl && dl.c === 'down' && (m / D.wk.was.med) > 1.5 ? 'warn' : null;
-      return { tone: t, el: kpi({ tone: t, ic: 'clock', label: 'Median deploy time', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : 'calm', foot: dl ? dl.t : 'Good deploys, last 7 days' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'clock', label: 'Median deploy time', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : 'calm', foot: dl ? dl.t : 'Good deploys, last 7 days' }) }; } },
   'k-recover': { kind: 'kpi', title: 'Time to recover', about: 'Median time from a failed deploy to the next good deploy of the same project, in 14 days.', ic: 'rollback', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const m = median(D.recover); const t = m === null ? null : m > 36e5 ? 'warn' : 'ok';
-      return { tone: t, el: kpi({ tone: t, ic: 'rollback', label: 'Time to recover', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : t === 'warn' ? 'calm' : 'cheer', foot: D.recover.length ? countOf(D.recover.length, 'fix') + ' in 14 days' : 'No failure was fixed in 14 days' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'rollback', label: 'Time to recover', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : t === 'warn' ? 'calm' : 'cheer', foot: D.recover.length ? countOf(D.recover.length, 'fix') + ' in 14 days' : 'No failure was fixed in 14 days' }) }; } },
   'k-syncruns': { kind: 'kpi', title: 'Sync runs · 14 days', about: 'Sync runs in the last 14 days and how many worked.', ic: 'refresh', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: dashSyncsOn,
     draw: (D) => { const r = D.sRuns; const t = !r.n ? null : r.bad ? 'warn' : 'ok';
-      return { tone: t, el: kpi({ tone: t, ic: 'refresh', label: 'Sync runs · 14 days', value: r.n, dh: r.bad ? 'calm' : r.n ? 'happy' : 'sleepy', foot: r.n ? r.ok + ' worked · ' + r.bad + ' failed' : 'No runs yet' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'refresh', label: 'Sync runs · 14 days', value: r.n, dh: r.bad ? 'calm' : r.n ? 'happy' : 'sleepy', foot: r.n ? r.ok + ' worked · ' + r.bad + ' failed' : 'No runs yet' }) }; } },
   'k-skipped': { kind: 'kpi', title: 'Skipped pushes', about: 'Recent pushes that trigger rules did not deploy.', ic: 'skipped', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const n = (D.d.skipped || []).length;
-      return { tone: null, el: kpi({ ic: 'skipped', label: 'Skipped pushes', value: n, dh: 'sleepy', foot: n ? 'Latest ' + ago(D.d.skipped[0].time) : 'None recently' }) }; } },
+      return { tone: null, el: dtile({ ic: 'skipped', label: 'Skipped pushes', value: n, dh: 'sleepy', foot: n ? 'Latest ' + ago(D.d.skipped[0].time) : 'None recently' }) }; } },
   'k-busiest': { kind: 'kpi', title: 'Busiest project', about: 'The project with the most builds in 14 days.', ic: 'layers', w: 3, h: 1, ws: [3, 4, 6], hs: [1], on: () => true,
     draw: (D) => { const b = D.busy[0]; const bad = b ? b.v.bad || 0 : 0;
-      return { tone: b ? (bad ? 'warn' : 'info') : null, el: kpi({ tone: b ? (bad ? 'warn' : 'info') : null, ic: 'layers', label: 'Busiest project', value: b ? b.name : '–', dh: b ? 'busy' : 'sleepy',
+      return { tone: b ? (bad ? 'warn' : 'info') : null, el: dtile({ tone: b ? (bad ? 'warn' : 'info') : null, ic: 'layers', label: 'Busiest project', value: b ? b.name : '–', dh: b ? 'busy' : 'sleepy',
         foot: b ? countOf((b.v.ok || 0) + bad + (b.v.other || 0), 'build') + (bad ? ' · ' + bad + ' failed' : '') : 'Nothing built in 14 days' }) }; } },
 
   'p-builds': { kind: 'panel', title: 'Builds per day', about: 'Passed, failed and other builds for each of the last 14 days.', ic: 'rocket', w: 8, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length, fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
-      const todayBad = D.days[D.days.length - 1].v.bad || 0;
-      const tone = !fin ? null : todayBad || bad / fin > 0.2 ? 'bad' : bad ? 'warn' : 'ok';
+      const lastDeploy = D.recent.find((b) => b.status === 'success' || b.status === 'failed');
+      const tone = !fin ? null : lastDeploy && lastDeploy.status === 'failed' ? 'bad' : bad / fin > 0.2 ? 'warn' : 'ok';
       const cut = D.buildsFull && D.builds.length && dayKeyOf(D.builds[D.builds.length - 1].queued) > D.days[0].key;
       return { tone, mood: tone === 'bad' ? 'worried' : D.st.running ? 'busy' : tone === 'ok' ? 'happy' : 'calm', el: chartCard({ ic: 'rocket', title: 'Builds per day',
         sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
@@ -2779,7 +2790,7 @@ async function pageDashboard() {
     corner.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       corner.setPointerCapture(e.pointerId);
-      const g = grid.getBoundingClientRect(), col = (g.width + 14) / DASH_COLS, row = 132;
+      const g = grid.getBoundingClientRect(), col = (g.width + 14) / DASH_COLS, row = 146;
       const x0 = e.clientX, y0 = e.clientY, w0 = it.w, h0 = it.h;
       el.classList.add('resizing');
       const near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
@@ -2814,7 +2825,7 @@ async function pageDashboard() {
     // panels show Dockhand in the corner with a face that fits their state
     if (w.kind === 'panel' && out.mood) {
       const hd = out.el.querySelector('.cv-h');
-      if (hd) hd.append(mascot(out.mood, null, 'cv-dh'));
+      if (hd) { let right = hd.querySelector('.cv-head'); if (!right) { right = h('div', { class: 'cv-head' }); hd.append(right); } right.append(mascot(out.mood, null, 'cv-dh')); }
     }
     clear(el._inner).append(out.el);
   }
@@ -6242,7 +6253,7 @@ function syncFlow(x, r0, access, cred, row) {
       h('span', { class: 'm' }, d.kind === 's3' ? d.bucket + (d.prefix ? '/' + d.prefix : '') : d.folder), h('span', { class: 'faint' }, ' · ' + cred(d.credentialId)))))
       : [row('Where', 'none set')]);
   }
-  const modeTxt = x.kind === 'git' && x.commitAs ? 'Commit as ' + x.commitAs.name + (x.force ? ' · overwrite' : '') : { force: 'Mirror · force push', ff: 'Fast-forward only', arc: (x.format || 'zip') + ' upload' }[mode];
+  const modeTxt = x.kind === 'git' && x.commitAs ? 'as ' + x.commitAs.name : { force: 'Mirror · force push', ff: 'Fast-forward only', arc: (x.format || 'zip') + ' upload' }[mode];
   const modeIc = x.kind === 'git' && x.commitAs ? 'user' : { force: 'copy', ff: 'right', arc: 'send' }[mode];
   const stTxt = { run: 'Syncing now', wait: 'Waiting to start', ok: r0 && r0.result === 'same' ? 'Already in sync' : 'In sync', bad: 'Last run failed', idle: r0 ? 'Last run cancelled' : 'Not run yet' }[st];
   const stIc = { run: icon('loader', 'spin'), wait: icon('clock'), ok: icon('check'), bad: icon('x'), idle: icon('info') }[st];
@@ -6475,29 +6486,28 @@ function drawSync(main, x, refresh) {
   const trig = {};
   for (const r of runs) { const k = SYNC_TRIG[r.trigger] || r.trigger; trig[k] = (trig[k] || 0) + 1; }
   const last12 = done.slice(0, 12).reverse();
-  main.append(h('div', { class: 'grid g4 sd-kpis' },
-    kpi({ tone: { ok: 'ok', bad: 'bad', run: 'info', wait: 'warn' }[st] || null, ic: { ok: 'check', bad: 'x', run: 'refresh', wait: 'clock' }[st] || 'info', label: 'Last run', value: stTxt,
+  main.append(h('div', { class: 'sd-kpis' },
+    dtile({ tone: { ok: 'ok', bad: 'bad', run: 'info', wait: 'warn' }[st] || null, ic: { ok: 'check', bad: 'x', run: 'refresh', wait: 'clock' }[st] || 'info', label: 'Last run', value: stTxt,
       foot: r0 ? '#' + r0.number + ' · ' + (live ? (SYNC_TRIG[r0.trigger] || r0.trigger) : ago(isZero(r0.finished) ? r0.queued : r0.finished)) + (st === 'bad' && r0.reason ? ' · ' + r0.reason : '') : can('operator') ? 'Press Run now' : 'It has not run yet',
       title: st === 'bad' && r0.reason ? r0.reason : null }),
-    kpi({ ic: 'history', label: 'Runs kept', value: runs.length, sub: runs.length >= 40 ? 'newest 40' : '',
+    dtile({ ic: 'history', label: 'Runs kept', value: runs.length, sub: runs.length >= 40 ? 'newest 40' : '',
       body: last12.length ? h('div', { class: 'spark' }, last12.map((r) => h('i', { class: r.status === 'failed' ? 'bad' : '', style: { height: '100%' }, title: '#' + r.number + ' ' + r.status }))) : null,
       foot: Object.entries(trig).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => n + ' ' + k).join(' · ') || 'None yet' }),
-    kpi({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Worked', value: rate === null ? '–' : Math.round(rate) + '%', foot: done.length ? ok + ' of ' + countOf(done.length, 'finished run') : 'No finished runs' }),
-    kpi({ ic: 'clock', label: 'Typical run', value: med === null ? '–' : dur(med), foot: times.length ? 'Longest ' + dur(Math.max(...times)) : 'After the first run that works' })));
+    dtile({ tone: rateTone(rate, 90, 70), ic: 'activity', label: 'Worked', value: rate === null ? '–' : Math.round(rate) + '%', foot: done.length ? ok + ' of ' + countOf(done.length, 'finished run') : 'No finished runs' }),
+    dtile({ ic: 'clock', label: 'Typical run', value: med === null ? '–' : dur(med), foot: times.length ? 'Longest ' + dur(Math.max(...times)) : 'After the first run that works' })));
 
   // ---- the flow and the runs, the side lists ----
   const cred = (id) => id ? (x.creds && x.creds[id]) || 'a deleted credential' : '';
   const access = (r) => r.installation ? 'GitHub App' : r.credentialId ? 'credential ' + cred(r.credentialId) : 'public (no credential)';
   const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
-  const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' });
-  main.append(h('div', { class: 'sd-grid' }, colMain, colSide));
-  colMain.append(h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
+  const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' }), topSide = h('div', { class: 'sd-top-side' });
+  main.append(h('div', { class: 'sd-grid' }, h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)), topSide, colMain, colSide));
 
   const item = (ic, k, v, on) => h('div', { class: 'sd-item' + (on ? '' : ' off') }, h('span', { class: 'sd-ic' }, icon(ic)),
     h('div', { class: 'sd-tx' }, h('span', { class: 'sd-k' }, k), h('div', { class: 'sd-v' }, v)));
   const side = (ic, title, note, body) => h('div', { class: 'card sd-card' }, h('div', { class: 'sd-h' }, h('h2', {}, icon(ic), title), note ? h('span', { class: 'sd-note' }, note) : null), h('div', { class: 'sd-b' }, body));
   const pushTxt = x.onPush ? (x.source.installation || /github\.com/.test(x.source.repo) ? 'GitHub App push events, or the webhook' : 'The webhook on the source repository') : 'Off';
-  colSide.append(side('webhook', 'When it runs', null, [
+  topSide.append(side('webhook', 'When it runs', null, [
     item('webhook', 'On push to ' + x.source.branch, pushTxt, x.onPush),
     item('clock', 'Schedule', x.cron ? h('span', { class: 'm' }, x.cron) : 'None', !!x.cron),
     item('play', 'By hand', 'Run now, for operators and admins', true),
@@ -6539,7 +6549,7 @@ function drawSync(main, x, refresh) {
         h('td', {}, badge(r.status)),
         h('td', { class: 'nowrap' }, h('span', { class: 'm' }, SYNC_TRIG[r.trigger] || r.trigger), r.by ? h('span', { class: 'faint' }, ' · ' + r.by) : null),
         h('td', { class: 'm', title: r.subject || '' }, r.commit ? short(r.commit) : h('span', { class: 'faint' }, '–'), r.subject ? h('span', { class: 'faint ellip', style: { maxWidth: '220px', display: 'inline-block', verticalAlign: 'bottom', marginLeft: '6px' } }, r.subject) : null),
-        h('td', {}, runResult(x, r)),
+        h('td', { class: 'sd-res' }, runResult(x, r)),
         h('td', { class: 'm nowrap' }, runDur(r) === null ? '–' : dur(runDur(r))),
         h('td', { class: 'm mute nowrap', title: fmtDate(r.queued) }, ago(r.queued)),
         h('td', { class: 'num' }, h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log')))))))
