@@ -43,7 +43,7 @@ authenticator app and passkeys side by side, your sessions (this browser marked,
   GitHub, Google or OIDC sign-in, Dockup asks for the 6-digit code. Setup shows a QR code and the key, and turns on
   only once a code from the app matches. It gives 10 one-time recovery codes. The secret is sealed with the
   instance key like other credentials; recovery codes are stored only as hashes. Code attempts are rate limited.
-- **Lost phone or key:** use a recovery code, or an admin opens **Users & Roles → Reset 2-step** to turn off the app
+- **Lost phone or key:** use a recovery code, or an admin opens the person's **⋯** menu on **Users & Roles → Reset 2-step sign-in** to turn off the app
   or remove passkeys. If the only admin is locked out, start the hub once with `DOCKUP_RESET_2FA=<login>`.
 
 ## Forgot password
@@ -98,7 +98,7 @@ real address. Leave it unset on a server.
 
 Admins and operators without an authenticator app or a passkey see a popup after signing in that explains what a
 password alone puts at risk. **Remind me tomorrow** hides it for a day; it comes back every day until they add one.
-On **Users & Roles** admins see a **No 2-step** chip on those people and a line listing them at the top.
+On **Users & Roles** the **2-step sign-in** tile counts who has it, a line at the top lists anyone without it, and their row says "No 2-step" in red.
 
 ## Session length
 
@@ -109,7 +109,7 @@ minutes before the end the page warns, with **Stay signed in**. API tokens are n
 
 ## Server and project access
 
-On **Users & Roles → Access**, an admin gives each person either:
+On **Users & Roles**, an admin opens a person's **⋯** menu and picks **Edit access**, then gives them either:
 
 - **All projects**, with one role on every project (admin, operator or viewer). This is the default, and every
   account from before this feature stays on it.
