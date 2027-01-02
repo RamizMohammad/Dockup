@@ -237,7 +237,7 @@ function dtile(o) {
   return h('div', { class: 'dt t-' + tone, title: o.title || null },
     h('div', { class: 'dt-h' }, h('span', { class: 'dt-ic' }, icon(o.ic || 'info')), h('span', { class: 'dt-k' }, o.label),
       o.chip ? h('span', { class: 'dt-chip' }, o.chip) : null),
-    h('div', { class: 'dt-v' }, h('b', { title: typeof o.value === 'string' ? o.value : null }, o.value), o.sub ? h('span', {}, o.sub) : null),
+    h('div', { class: 'dt-v' }, h('b', { title: typeof o.value === 'string' ? o.value : null }, o.value), o.sub ? h('span', {}, o.sub) : null, o.spark || null),
     o.body ? h('div', { class: 'dt-body' }, o.body) : null,
     o.foot ? h('div', { class: 'dt-f', title: typeof o.foot === 'string' ? o.foot : null }, o.foot) : null,
     mascot(o.dh || DT_MOOD[tone] || 'calm', null, 'dt-dh'));
@@ -2549,6 +2549,100 @@ function lineChart(cols, tone, fmt, top) {
       h('div', { class: 'cv-xs' }, cols.map((c, i) => h('span', { class: every2 && (n - 1 - i) % 2 ? 'sr' : '', style: { left: X(i) + '%' } }, c.label)))));
 }
 
+// ---------- more chart types: area, waffle, gauge, run strip, heatmap, spark ----------
+let cvSeq = 0;
+const cvF = (p) => p[0].toFixed(2) + ' ' + p[1].toFixed(2);
+// smooth curve through points; control points are kept between their two
+// neighbours in height so a curve never dips past its data
+function cvSmooth(pts) {
+  let d = '';
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1]);
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, Math.min(hi, Math.max(lo, p1[1] + (p2[1] - p0[1]) / 6))];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, Math.min(hi, Math.max(lo, p2[1] - (p3[1] - p1[1]) / 6))];
+    d += ' C' + cvF(c1) + ' ' + cvF(c2) + ' ' + cvF(p2);
+  }
+  return d;
+}
+const cvGrad = (id, cls, a, b) => '<linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--cv-' + cls + ');stop-opacity:' + a + '"/><stop offset="1" style="stop-color:var(--cv-' + cls + ');stop-opacity:' + b + '"/></linearGradient>';
+// areaChart: stacked smooth areas with a gradient fill, one column of
+// hover per day with a guide line and the day's numbers
+function areaChart(cols, series, fmt) {
+  fmt = fmt || ((v) => v);
+  const n = cols.length, X = (i) => n > 1 ? i / (n - 1) * 100 : 50;
+  const tot = (c) => series.reduce((a, [k]) => a + (c.v[k] || 0), 0);
+  const top = niceMax(Math.max(0, ...cols.map(tot)));
+  const Y = (v) => 100 - v / top * 100;
+  const used = series.filter(([k]) => cols.some((c) => c.v[k]));
+  let below = cols.map(() => 0), defs = '', paths = '';
+  for (const [k, , cls] of used) {
+    const id = 'cvg' + (++cvSeq);
+    defs += cvGrad(id, cls, 0.55, 0.06);
+    const upper = cols.map((c, i) => below[i] + (c.v[k] || 0));
+    const topPts = upper.map((v, i) => [X(i), Y(v)]);
+    const botPts = below.map((v, i) => [X(i), Y(v)]).reverse();
+    paths += '<path fill="url(#' + id + ')" d="M' + cvF(topPts[0]) + cvSmooth(topPts) + ' L' + cvF(botPts[0]) + cvSmooth(botPts) + ' Z"/>' +
+      '<path class="cv-aln" style="stroke:var(--cv-' + cls + ')" vector-effect="non-scaling-stroke" d="M' + cvF(topPts[0]) + cvSmooth(topPts) + '"/>';
+    below = upper;
+  }
+  const svg = h('span', { class: 'cv-svg' });
+  svg.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs>' + defs + '</defs>' + paths + '</svg>';
+  const every2 = n > 10, w = 100 / Math.max(1, n - 1);
+  return h('div', { class: 'cv-cols cv-area-chart' },
+    h('div', { class: 'cv-axis' }, [top, top / 2, 0].map((v) => h('span', {}, fmt(v)))),
+    h('div', { class: 'cv-plot' },
+      h('div', { class: 'cv-grid' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'cv-lwrap' }, svg,
+        cols.map((c, i) => h('i', { class: 'cv-hit', tabindex: '0', style: { left: Math.max(0, X(i) - w / 2) + '%', width: (i === 0 || i === n - 1 ? w / 2 : w) + '%' },
+          dataset: { tip: [c.full].concat(c.tip || series.map(([k, l]) => l + ': ' + fmt(c.v[k] || 0))).join('\n') } },
+          h('b', { style: { left: (i === 0 ? 0 : i === n - 1 ? 100 : 50) + '%' } })))),
+      h('div', { class: 'cv-xs' }, cols.map((c, i) => h('span', { class: every2 && (n - 1 - i) % 2 ? 'sr' : '', style: { left: X(i) + '%' } }, c.label)))));
+}
+// waffle: one square per item, coloured by its state, fitted to the panel
+function waffle(items) {
+  const n = Math.max(1, items.length);
+  const c = Math.max(3, Math.ceil(Math.sqrt(n * 1.8))), r = Math.ceil(n / c);
+  return h('div', { class: 'cv-wafwrap' },
+    h('div', { class: 'cv-waffle', style: { '--c': c, '--r': r } }, items.map((it) =>
+      h(it.href ? 'a' : 'span', { class: 'cv-waf ' + it.cls, href: it.href || null, tabindex: it.href ? null : '0', 'aria-label': it.name + ': ' + it.state,
+        dataset: { tip: it.name + '\n' + it.state + (it.note ? '\n' + it.note : '') } }, it.logo || null))));
+}
+// gauge: a half ring filled to a share, the share in the middle
+function gauge(pct, tone, label) {
+  const p = pct === null ? 0 : Math.max(0, Math.min(100, pct));
+  const svg = h('span', { class: 'cv-gsvg' });
+  svg.innerHTML = '<svg viewBox="0 0 120 66" aria-hidden="true"><path class="cv-gbg" d="M10 60 A50 50 0 0 1 110 60" pathLength="100"/>' +
+    (p ? '<path class="cv-gval" style="stroke:var(--cv-' + (tone || 'info') + ')" d="M10 60 A50 50 0 0 1 110 60" pathLength="100" stroke-dasharray="' + p + ' 100"/>' : '') + '</svg>';
+  return h('div', { class: 'cv-gauge', role: 'img', 'aria-label': (pct === null ? 'No data' : Math.round(p) + '%') + ' ' + label, dataset: { tip: label + '\n' + (pct === null ? 'No data yet' : Math.round(p) + '%') } },
+    svg, h('div', { class: 'cv-gtxt' }, h('b', {}, pct === null ? '–' : Math.round(p) + '%'), h('span', {}, label)));
+}
+// runStrip: the latest runs, oldest first, one block per run
+function runStrip(runs) {
+  return h('div', { class: 'cv-strip' }, runs.map((r) => h(r.href ? 'a' : 'i', { class: r.cls, href: r.href || null, tabindex: r.href ? null : '0', dataset: { tip: r.tip.join('\n') } })));
+}
+// heat: a calendar of weeks (columns) by weekday (rows), one blue step per
+// amount, so busy days stand out
+function heat(days, max, tipOf) {
+  const lvl = (v) => !v ? 0 : v >= max * 0.75 ? 4 : v >= max * 0.5 ? 3 : v >= max * 0.25 ? 2 : 1;
+  const weeks = Math.ceil(days.length / 7);
+  return h('div', { class: 'cv-heatwrap' },
+    h('div', { class: 'cv-heat', style: { '--c': weeks, '--r': 7 } }, days.map((d) => d === null ? h('i', { class: 'h-x' }) :
+      h('i', { class: 'h-' + lvl(d.n), tabindex: '0', dataset: { tip: tipOf(d) } }))),
+    h('div', { class: 'cv-heatkey' }, h('span', {}, 'Less'), [0, 1, 2, 3, 4].map((l) => h('i', { class: 'h-' + l })), h('span', {}, 'More')));
+}
+// spark: a small line with a soft area under it, for a tile
+function spark(vals) {
+  const pts = vals.map((v, i) => [v === null ? null : v, i]).filter((p) => p[0] !== null);
+  if (pts.length < 2) return null;
+  const top = Math.max(1, ...pts.map((p) => p[0])), n = vals.length;
+  const P = pts.map(([v, i]) => [n > 1 ? i / (n - 1) * 100 : 50, 92 - v / top * 84]);
+  const s = h('span', { class: 'dt-spk' });
+  s.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M' + cvF([P[0][0], 100]) + ' L' + cvF(P[0]) + cvSmooth(P) + ' L' + cvF([P[P.length - 1][0], 100]) + ' Z"/>' +
+    '<path class="l" vector-effect="non-scaling-stroke" d="M' + cvF(P[0]) + cvSmooth(P) + '"/></svg>';
+  return s;
+}
+
 // ---------------------------------------------------------------------
 // The Dashboard is a grid of widgets each person arranges for themselves:
 // up to four chart panels and any number of KPI tiles, dragged into order,
@@ -2605,7 +2699,7 @@ const DASH_W = {
         foot: off.length ? off.slice(0, 2).map((x) => x.name).join(', ') + (off.length > 2 ? ' +' + (off.length - 2) : '') + ' offline' : 'All agents connected' }) }; } },
   'k-today': { kind: 'kpi', title: 'Deployments today', about: 'Builds started today, and what is running or queued now.', ic: 'rocket', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const st = D.st; const t = st.running ? 'info' : null;
-      return { tone: t, el: dtile({ tone: t, ic: 'rocket', label: 'Deployments today', value: st.today, dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
+      return { tone: t, el: dtile({ tone: t, ic: 'rocket', label: 'Deployments today', value: st.today, spark: spark(D.days.map((c) => (c.v.ok || 0) + (c.v.bad || 0) + (c.v.run || 0) + (c.v.other || 0))), dh: st.running ? 'busy' : st.queued ? 'calm' : st.today ? 'happy' : 'sleepy',
         chip: st.running ? st.running + ' running' : st.queued ? st.queued + ' queued' : null, foot: st.running || st.queued ? null : 'Nothing running right now' }) }; } },
   'k-rate': { kind: 'kpi', title: 'Pass rate · 7 days', about: 'Share of finished builds that passed in the last 7 days, one bar per day.', ic: 'activity', w: 3, h: 1, ws: [3, 4, 6], hs: [1], on: () => true,
     draw: (D) => { const w = D.d.week; const r = rateOf(w.reduce((a, x) => a + x.success, 0), w.reduce((a, x) => a + x.failed, 0)); const t = rateTone(r, 90, 70);
@@ -2630,20 +2724,20 @@ const DASH_W = {
       return { tone: t, el: dtile({ tone: t, ic: 'terminal', label: 'In the queue', value: n, dh: n ? 'busy' : 'sleepy', foot: st.running + ' running · ' + st.queued + ' queued' }) }; } },
   'k-builds14': { kind: 'kpi', title: 'Builds · 14 days', about: 'Builds in the last 14 days, and the last 7 days against the 7 before.', ic: 'history', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const dl = deltaTxt(D.wk.now.n, D.wk.was.n);
-      return { tone: 'info', el: dtile({ tone: 'info', ic: 'history', label: 'Builds · 14 days', value: D.recent.length, dh: D.recent.length ? 'happy' : 'sleepy', foot: dl ? dl.t : 'Deploys, restarts and rollbacks' }) }; } },
+      return { tone: 'info', el: dtile({ tone: 'info', ic: 'history', label: 'Builds · 14 days', value: D.recent.length, spark: spark(D.days.map((c) => (c.v.ok || 0) + (c.v.bad || 0) + (c.v.run || 0) + (c.v.other || 0))), dh: D.recent.length ? 'happy' : 'sleepy', foot: dl ? dl.t : 'Deploys, restarts and rollbacks' }) }; } },
   'k-failed14': { kind: 'kpi', title: 'Failed builds · 14 days', about: 'Builds that failed in the last 14 days, and their share.', ic: 'failed', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length; const fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
       const t = !fin ? null : bad / fin > 0.2 ? 'bad' : bad ? 'warn' : 'ok';
-      return { tone: t, el: dtile({ tone: t, ic: 'failed', label: 'Failed builds · 14 days', value: bad, sub: fin ? Math.round(bad / fin * 100) + '% of finished' : '', dh: bad ? 'worried' : 'happy', foot: bad ? 'See Build logs → Failed' : 'None failed' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'failed', label: 'Failed builds · 14 days', value: bad, spark: spark(D.days.map((c) => c.v.bad || 0)), sub: fin ? Math.round(bad / fin * 100) + '% of finished' : '', dh: bad ? 'worried' : 'happy', foot: bad ? 'See Build logs → Failed' : 'None failed' }) }; } },
   'k-medtime': { kind: 'kpi', title: 'Median deploy time', about: 'Median length of a good deploy in the last 7 days, against the 7 before.', ic: 'clock', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const m = D.wk.now.med, dl = deltaTxt(m, D.wk.was.med, true); const t = dl && dl.c === 'down' && (m / D.wk.was.med) > 1.5 ? 'warn' : null;
-      return { tone: t, el: dtile({ tone: t, ic: 'clock', label: 'Median deploy time', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : 'calm', foot: dl ? dl.t : 'Good deploys, last 7 days' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'clock', label: 'Median deploy time', value: m === null ? '–' : dur(m), spark: spark(D.tDays.map((c) => c.v)), dh: m === null ? 'sleepy' : 'calm', foot: dl ? dl.t : 'Good deploys, last 7 days' }) }; } },
   'k-recover': { kind: 'kpi', title: 'Time to recover', about: 'Median time from a failed deploy to the next good deploy of the same project, in 14 days.', ic: 'rollback', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const m = median(D.recover); const t = m === null ? null : m > 36e5 ? 'warn' : 'ok';
       return { tone: t, el: dtile({ tone: t, ic: 'rollback', label: 'Time to recover', value: m === null ? '–' : dur(m), dh: m === null ? 'sleepy' : t === 'warn' ? 'calm' : 'cheer', foot: D.recover.length ? countOf(D.recover.length, 'fix') + ' in 14 days' : 'No failure was fixed in 14 days' }) }; } },
   'k-syncruns': { kind: 'kpi', title: 'Sync runs · 14 days', about: 'Sync runs in the last 14 days and how many worked.', ic: 'refresh', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: dashSyncsOn,
     draw: (D) => { const r = D.sRuns; const t = !r.n ? null : r.bad ? 'warn' : 'ok';
-      return { tone: t, el: dtile({ tone: t, ic: 'refresh', label: 'Sync runs · 14 days', value: r.n, dh: r.bad ? 'calm' : r.n ? 'happy' : 'sleepy', foot: r.n ? r.ok + ' worked · ' + r.bad + ' failed' : 'No runs yet' }) }; } },
+      return { tone: t, el: dtile({ tone: t, ic: 'refresh', label: 'Sync runs · 14 days', value: r.n, spark: spark(D.sDays.map((c) => (c.v.ok || 0) + (c.v.bad || 0) + (c.v.run || 0) + (c.v.other || 0))), dh: r.bad ? 'calm' : r.n ? 'happy' : 'sleepy', foot: r.n ? r.ok + ' worked · ' + r.bad + ' failed' : 'No runs yet' }) }; } },
   'k-skipped': { kind: 'kpi', title: 'Skipped pushes', about: 'Recent pushes that trigger rules did not deploy.', ic: 'skipped', w: 3, h: 1, ws: [2, 3, 4], hs: [1], on: () => true,
     draw: (D) => { const n = (D.d.skipped || []).length;
       return { tone: null, el: dtile({ ic: 'skipped', label: 'Skipped pushes', value: n, dh: 'sleepy', foot: n ? 'Latest ' + ago(D.d.skipped[0].time) : 'None recently' }) }; } },
@@ -2652,7 +2746,7 @@ const DASH_W = {
       return { tone: b ? (bad ? 'warn' : 'info') : null, el: dtile({ tone: b ? (bad ? 'warn' : 'info') : null, ic: 'layers', label: 'Busiest project', value: b ? b.name : '–', dh: b ? 'busy' : 'sleepy',
         foot: b ? countOf((b.v.ok || 0) + bad + (b.v.other || 0), 'build') + (bad ? ' · ' + bad + ' failed' : '') : 'Nothing built in 14 days' }) }; } },
 
-  'p-builds': { kind: 'panel', title: 'Builds per day', about: 'Passed, failed and other builds for each of the last 14 days.', ic: 'rocket', w: 8, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+  'p-builds': { kind: 'panel', title: 'Builds per day', about: 'Passed, failed and other builds per day for 14 days, as a stacked area.', ic: 'rocket', w: 8, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const bad = D.recent.filter((b) => b.status === 'failed').length, fin = D.recent.filter((b) => b.status === 'failed' || b.status === 'success').length;
       const lastDeploy = D.recent.find((b) => b.status === 'success' || b.status === 'failed');
       const tone = !fin ? null : lastDeploy && lastDeploy.status === 'failed' ? 'bad' : bad / fin > 0.2 ? 'warn' : 'ok';
@@ -2660,26 +2754,32 @@ const DASH_W = {
       return { tone, mood: tone === 'bad' ? 'worried' : D.st.running ? 'busy' : tone === 'ok' ? 'happy' : 'calm', el: chartCard({ ic: 'rocket', title: 'Builds per day',
         sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
         head: h('div', { class: 'cv-big' }, h('b', {}, D.recent.length), h('span', {}, fin ? 'builds · ' + Math.round((fin - bad) / fin * 100) + '% passed' : 'builds in 14 days')),
-        body: D.recent.length ? [cvLegend(D.dTotals), colChart(D.days, D.dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
+        body: D.recent.length ? [cvLegend(D.dTotals), areaChart(D.days, D.dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
         foot: h('a', { href: '#/logs/builds' }, 'Build logs →') }) }; } },
-  'p-health': { kind: 'panel', title: 'Project health', about: 'Where each project stands after its last deploy.', ic: 'folder', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
+  'p-health': { kind: 'panel', title: 'Project health', about: 'One square per project, coloured by where it stands after its last deploy.', ic: 'folder', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const c = D.projCount, n = D.d.projects.length;
       const tone = !n ? null : c.bad || c.down ? 'bad' : c.run ? 'info' : c.never ? 'warn' : 'ok';
-      return { tone, mood: { bad: 'worried', info: 'busy', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'folder', title: 'Project health', sub: 'Where each project stands after its last deploy.',
+      const S = { bad: ['bad', 'Last deploy failed'], down: ['warn', 'Services down'], run: ['run', 'Deploying now'], never: ['idle', 'Never deployed'], off: ['off', 'Turned off'], ok: ['ok', 'Passing'] };
+      const order = Object.keys(S);
+      const items = D.d.projects.map((p) => ({ p, st: projState(p) })).sort((a, b) => order.indexOf(a.st) - order.indexOf(b.st) || a.p.name.localeCompare(b.p.name))
+        .map(({ p, st }) => ({ cls: S[st][0], state: S[st][1], name: p.name, href: '#/projects/' + p.id, note: p.last && !isZero(p.last.finished) ? 'Last deploy ' + ago(p.last.finished) : null }));
+      return { tone, mood: { bad: 'worried', info: 'busy', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'folder', title: 'Project health', sub: 'One square per project. Point at one for its name.',
         head: n ? h('div', { class: 'cv-big' }, h('b', {}, Math.round(c.ok / n * 100) + '%'), h('span', {}, 'passing · ' + (c.bad + c.down ? (c.bad + c.down) + ' need a look' : 'nothing failing'))) : null,
-        body: n ? donut([['ok', 'Passing', c.ok, '#/projects'], ['run', 'Deploying now', c.run, '#/logs'], ['bad', 'Last deploy failed', c.bad, '#/logs/builds?status=failed'],
-          ['warn', 'Services down', c.down, '#/logs/events'], ['idle', 'Never deployed', c.never, '#/projects'], ['off', 'Turned off', c.off, '#/projects']], n, n === 1 ? 'project' : 'projects')
+        body: n ? [waffle(items), cvLegend(order.filter((k) => c[k]).map((k) => [S[k][0], S[k][1], c[k]]))]
           : cvEmpty('folder', 'No projects yet', can('admin') ? 'Create one in Projects & Sync.' : 'Ask an admin to add one.'),
         foot: h('a', { href: '#/projects' }, 'Projects & Sync →') }) }; } },
-  'p-sync': { kind: 'panel', title: 'Sync health', about: 'Where each sync stands and its runs per day for 14 days.', ic: 'refresh', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: dashSyncsOn,
+  'p-sync': { kind: 'panel', title: 'Sync health', about: 'A gauge of syncs in step and a strip of the latest runs.', ic: 'refresh', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: dashSyncsOn,
     draw: (D) => { const c = D.syncCount, n = D.syncs.length; const tone = !n ? null : c.bad ? 'bad' : c.run ? 'info' : 'ok';
       const kinds = D.syncs.filter((x) => x.kind === 'git').length;
+      const rows = [['ok', 'In step', c.ok, '#/sync'], ['run', 'Running', c.run, '#/logs/syncs'], ['bad', 'Last run failed', c.bad, '#/logs/syncs'], ['idle', 'No result yet', c.never, '#/sync'], ['off', 'Turned off', c.off, '#/sync']].filter((r) => r[2]);
       return { tone, mood: { bad: 'worried', info: 'busy', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'refresh', title: 'Sync health',
         sub: n ? countOf(kinds, 'repo to repo sync') + ', ' + (n - kinds) + ' to storage.' : 'Repo to repo and repo to storage.',
-        head: n ? h('div', { class: 'cv-big' }, h('b', {}, D.sRuns.n), h('span', {}, 'runs in 14 days')) : null,
-        body: n ? [donut([['ok', 'In step', c.ok, '#/sync'], ['run', 'Running', c.run, '#/logs/syncs'], ['bad', 'Last run failed', c.bad, '#/logs/syncs'],
-          ['idle', 'No result yet', c.never, '#/sync'], ['off', 'Turned off', c.off, '#/sync']], n, n === 1 ? 'sync' : 'syncs'),
-          D.sRuns.n ? h('div', { class: 'cv-mini' }, colChart(D.sDays, [['ok', 'Worked', 'ok'], ['bad', 'Failed', 'bad'], ['run', 'Running', 'run'], ['other', 'Cancelled', 'off']])) : null]
+        head: n ? h('div', { class: 'cv-big' }, h('b', {}, D.sRuns.n), h('span', {}, 'runs in 14 days' + (D.sRuns.bad ? ' · ' + D.sRuns.bad + ' failed' : ''))) : null,
+        body: n ? [h('div', { class: 'cv-syncrow' }, gauge(c.ok / n * 100, c.bad ? 'bad' : c.run ? 'run' : 'ok', 'in step'),
+            h('div', { class: 'cv-plist' }, rows.map(([cls, name, k, href]) => h('a', { class: 'cv-prow', href }, h('i', { class: 'cv-sw ' + cls }), h('span', { class: 'ellip' }, name), h('b', {}, k), h('span', { class: 'cv-pct' }, Math.round(k / n * 100) + '%'))))),
+          h('div', { class: 'cv-stripbox' }, h('div', { class: 'cv-strip-h' }, h('span', {}, D.sList.length ? 'Latest ' + countOf(D.sList.length, 'run') + ', oldest first' : 'No runs in 14 days'),
+            D.sList.length ? cvLegend([['ok', 'Worked'], ['bad', 'Failed'], ['run', 'Running'], ['off', 'Cancelled']].filter(([k]) => D.sList.some((r) => r.cls === k))) : null),
+          D.sList.length ? runStrip(D.sList) : null)]
           : cvEmpty('refresh', 'No syncs yet', can('admin') ? 'Add one under Projects & Sync.' : 'Ask an admin to set one up.'),
         foot: h('a', { href: '#/sync' }, 'Sync →') }) }; } },
   'p-servers': { kind: 'panel', title: 'Projects per server', about: 'Each server, whether its agent is online, and the state of its projects.', ic: 'server', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
@@ -2689,20 +2789,27 @@ const DASH_W = {
         head: D.d.servers.length ? h('div', { class: 'cv-big' }, h('b', {}, (D.d.servers.length - D.offline.length) + ' / ' + D.d.servers.length), h('span', {}, D.offline.length ? 'online · ' + D.offline.map((x) => x.name).join(', ') + ' offline' : 'servers online')) : null,
         body: D.srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(D.srows, svSeries, { fmt: (t) => countOf(t, 'project') })] : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
         foot: h('a', { href: '#/servers' }, 'Servers →') }) }; } },
-  'p-time': { kind: 'panel', title: 'Deploy time', about: 'Median length of a good deploy per day, as a line, for 14 days.', ic: 'clock', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+  'p-time': { kind: 'panel', title: 'Deploy time', about: 'Median length of a good deploy per day, as columns, for 14 days.', ic: 'clock', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const dl = deltaTxt(D.wk.now.med, D.wk.was.med, true); const tone = !D.allMs.length ? null : dl && dl.c === 'down' ? 'warn' : 'ok';
+      const cols = D.tDays.map((c) => Object.assign({}, c, { v: { t: c.v || 0 } }));
       return { tone, mood: tone === 'warn' ? 'calm' : tone ? 'happy' : 'sleepy', el: chartCard({ ic: 'clock', title: 'Deploy time', sub: 'Median length of a good deploy, per day.' + (dl ? ' ' + dl.t.replace(/^[▲▼] /, '') + '.' : ''),
         head: D.allMs.length ? h('div', { class: 'cv-big' }, h('b', {}, dur(median(D.allMs))), h('span', {}, 'median · 90% under ' + dur(pctile(D.allMs, 0.9)))) : null,
-        body: D.allMs.length ? lineChart(D.tDays, tone || 'info', (v) => v ? dur(v) : '0') : cvEmpty('clock', 'No good deploys yet', 'Timings appear after the first deploy that passes.') }) }; } },
+        body: D.allMs.length ? colChart(cols, [['t', 'Median', tone === 'warn' ? 'warn' : 'info']], (v) => v ? dur(v) : '0') : cvEmpty('clock', 'No good deploys yet', 'Timings appear after the first deploy that passes.') }) }; } },
   'p-rate': { kind: 'panel', title: 'Pass rate trend', about: 'Share of finished builds that passed, per day, as a line, for 14 days.', ic: 'activity', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const r = rateOf(D.recent.filter((b) => b.status === 'success').length, D.recent.filter((b) => b.status === 'failed').length); const tone = rateTone(r, 90, 70);
       const cols = D.days.map((c) => { const rr = rateOf(c.v.ok || 0, c.v.bad || 0); return Object.assign({}, c, { v: rr, tip: rr === null ? ['No finished builds'] : [pctTxt(rr) + ' passed', (c.v.ok || 0) + ' passed · ' + (c.v.bad || 0) + ' failed'] }); });
       return { tone, mood: { ok: 'cheer', warn: 'calm', bad: 'worried' }[tone] || 'sleepy', el: chartCard({ ic: 'activity', title: 'Pass rate trend', sub: 'Share of finished builds that passed, per day, last 14 days.',
         head: r !== null ? h('div', { class: 'cv-big' }, h('b', {}, pctTxt(r)), h('span', {}, 'over 14 days')) : null,
         body: r !== null ? lineChart(cols, tone || 'info', (v) => Math.round(v) + '%', 100) : cvEmpty('activity', 'No finished builds yet', 'The line starts with the first build that finishes.') }) }; } },
-  'p-triggers': { kind: 'panel', title: 'What starts builds', about: 'Builds in 14 days by trigger: manual, webhook, schedule, chain…', ic: 'webhook', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
+  'p-triggers': { kind: 'panel', title: 'What starts builds', about: 'Builds in 14 days by trigger, as a donut: manual, webhook, schedule, chain…', ic: 'webhook', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
     draw: (D) => ({ tone: D.trows.length ? 'info' : null, mood: 'calm', el: chartCard({ ic: 'webhook', title: 'What starts builds', sub: 'Last 14 days, by trigger.',
-      body: D.trows.length ? hbars(D.trows, [['n', 'Builds', 'info']]) : cvEmpty('webhook', 'Nothing yet', 'Manual deploys, webhooks, schedules and chains are counted here.') }) }) },
+      body: D.trows.length ? donut(D.trows.map((r, i) => ['c' + (i + 1), r.label, r.v.n]), D.recent.length, 'builds') : cvEmpty('webhook', 'Nothing yet', 'Manual deploys, webhooks, schedules and chains are counted here.') }) }) },
+  'p-cal': { kind: 'panel', title: 'Build calendar', about: 'Builds per day for the last 10 weeks, darker on busier days.', ic: 'calendar', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
+    draw: (D) => { const days = D.cal.days.filter(Boolean); const total = days.reduce((a, d) => a + d.n, 0); const busiest = days.reduce((a, d) => (d.n > (a ? a.n : 0) ? d : a), null);
+      return { tone: total ? 'info' : null, mood: total ? 'happy' : 'sleepy', el: chartCard({ ic: 'calendar', title: 'Build calendar', sub: 'Last 10 weeks, one square per day' + (D.cal.cut ? ', from the latest 500 builds' : '') + '.',
+        head: total ? h('div', { class: 'cv-big' }, h('b', {}, total), h('span', {}, 'builds · busiest ' + busiest.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' with ' + busiest.n)) : null,
+        body: total ? heat(D.cal.days, busiest.n, (d) => d.date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) + '\n' + countOf(d.n, 'build') + (d.n ? '\n' + d.ok + ' passed · ' + d.bad + ' failed' : ''))
+          : cvEmpty('calendar', 'No builds in 10 weeks', 'Each day fills in as builds run.') }) }; } },
   'p-busy': { kind: 'panel', title: 'Busiest projects', about: 'The six projects with the most builds in 14 days, split by result.', ic: 'layers', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const pSeries = [['ok', 'Passed', 'ok'], ['bad', 'Failed', 'bad'], ['other', 'Other', 'off']]; const tone = !D.busy.length ? null : D.busy.some((x) => x.v.bad) ? 'warn' : 'ok';
       return { tone, mood: tone === 'warn' ? 'calm' : tone ? 'happy' : 'sleepy', el: chartCard({ ic: 'layers', title: 'Busiest projects', sub: 'Builds in the last 14 days.',
@@ -2784,6 +2891,18 @@ function dashData(d, builds, buildsFull, syncs, runs) {
     const k = r.status === 'success' ? 'ok' : r.status === 'failed' ? 'bad' : r.status === 'running' || r.status === 'queued' ? 'run' : 'other';
     c.v[k] = (c.v[k] || 0) + 1; D.sRuns.n++; if (k === 'ok') D.sRuns.ok++; if (k === 'bad') D.sRuns.bad++;
   }
+  // the latest sync runs across every sync, oldest first, for the strip
+  const RUN_ST = { success: ['ok', 'Worked'], failed: ['bad', 'Failed'], running: ['run', 'Running'], queued: ['run', 'Queued'], cancelled: ['off', 'Cancelled'] };
+  D.sList = syncs.flatMap((x) => (runs[x.id] || []).map((r) => ({ x, r }))).sort((a, b) => new Date(a.r.queued) - new Date(b.r.queued)).slice(-40)
+    .map(({ x, r }) => { const st = RUN_ST[r.status] || ['off', r.status]; return { cls: st[0], href: '#/sync/' + x.id, tip: [x.name + ' · run #' + r.number, st[1] + ' · ' + ago(r.queued), r.trigger ? 'Started by ' + r.trigger : ''].filter(Boolean) }; });
+  // a 10-week calendar of builds, weeks as columns and Monday on top
+  { const today = new Date(); today.setHours(0, 0, 0, 0);
+    const start = new Date(today); start.setDate(start.getDate() - 69);
+    const cal = new Map(); const days = [];
+    for (let i = 0; i < (start.getDay() + 6) % 7; i++) days.push(null);
+    for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) { const x = { date: new Date(d), n: 0, ok: 0, bad: 0 }; cal.set(dayKeyOf(d), x); days.push(x); }
+    for (const b of builds) { const x = cal.get(dayKeyOf(b.queued)); if (!x) continue; x.n++; if (b.status === 'success') x.ok++; else if (b.status === 'failed') x.bad++; }
+    D.cal = { days, cut: buildsFull && builds.length && new Date(builds[builds.length - 1].queued) > start }; }
   for (const c of D.sDays) c.tip = [(c.v.ok || 0) + ' worked', (c.v.bad || 0) + ' failed'].concat(c.v.run ? [c.v.run + ' running'] : [], c.v.other ? [c.v.other + ' cancelled'] : []);
   return D;
 }
@@ -8371,7 +8490,7 @@ const GUIDE = [
     dH('The sidebar'),
     dP('Each section unfolds into its sub-pages while you are in it; the chevron opens or closes any section by hand, and your choice is kept.'),
     dTable(['Section', 'Inside'], [
-      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels (builds per day, project health, sync health, projects per server). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. KPI tiles take a solid status colour (green, amber, red or blue) with white text, the same tile on every page; chart panels stay white and show colour only in their bars, lines and segments. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
+      ['**Dashboard**', 'Your own board of widgets. It starts with four KPI tiles (pass rate, deployments today, servers online, syncs in step) and four chart panels, each a different kind of chart (builds per day as a stacked area, project health as one square per project, sync health as a gauge with a strip of the latest runs, projects per server as bars). Press **Customize** to drag widgets by their handle, resize them by the corner or from their menu, remove them, or **Add widgets** from a library of up to 4 chart panels (also a 10-week build calendar) and many KPI tiles (time to recover, failed builds, median deploy time with the change on the week before, queue, approvals, sync runs and more). **Reset** goes back to the default. KPI tiles take a solid status colour (green, amber, red or blue) with white text, the same tile on every page; chart panels stay white and show colour only in their bars, lines and segments. Dockhand shows the mood. Lines at the top say what needs you. Saved per account in this browser.'],
       ['**Projects & Sync**', 'Two parts with one tab strip. **Projects**: every project as a card in sections you can rename, collapse and drag cards between, as rows or a board of columns (Customize sets card width and size), filtered by folder chips. **Sync**: every sync as a card like a project card (source, target, mode, triggers, last 12 runs, Run now), in sections by kind or by status, with the same filter, sort, Rows or Board and Customize. A sync\'s own page shows its last run, runs kept, how often it worked and a typical run time on top, the source → target flow and its runs beside short lists for when it runs, Commit as and Alerts. **New compose project**, **New sync** and **From a file** sit in the header; each project is also listed by name.'],
       ['**Activity & Logs**', 'One page, five sections: **Live now** (approvals, the build queue, what is down, running syncs, latest deployments), **Build logs** (every build, grouped by day, project, server or status), **Sync runs**, **Offline & skipped** and, for admins, the **Audit trail** with Export CSV.'],
       ['**Servers**', 'The hub and every agent: Add server, **Running stacks** to adopt, **Build slots**, and updating agents.'],
