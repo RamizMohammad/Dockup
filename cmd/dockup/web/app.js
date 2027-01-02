@@ -2787,6 +2787,7 @@ function dashData(d, builds, buildsFull, syncs, runs) {
 
 async function pageDashboard() {
   const main = shell('dashboard');
+  main.classList.add('gap-page');
   const syncsOn = dashSyncsOn();
   let layout = dashLayout(), editing = false;
   const gsSlot = h('div'), alertSlot = h('div', { class: 'cv-alerts' }), grid = h('div', { class: 'dg' });
@@ -2842,7 +2843,8 @@ async function pageDashboard() {
     corner.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       corner.setPointerCapture(e.pointerId);
-      const g = grid.getBoundingClientRect(), col = (g.width + 14) / DASH_COLS, row = 146;
+      const gap = parseFloat(getComputedStyle(grid).rowGap) || 16;
+      const g = grid.getBoundingClientRect(), col = (g.width + gap) / DASH_COLS, row = 132 + gap;
       const x0 = e.clientX, y0 = e.clientY, w0 = it.w, h0 = it.h;
       el.classList.add('resizing');
       const near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
@@ -3104,6 +3106,7 @@ function psTabs(on) {
 
 async function pageProjects() {
   const main = shell('projects');
+  main.classList.add('gap-page');
   let filter = '';
   const folder = { v: null };
   const slot = h('div', {}, skeleton('cards')), draftsSlot = h('div');
@@ -3611,6 +3614,7 @@ async function pageLogs(tab) {
   let t = LOG_TABS.find((x) => x[0] === (tab || 'live'));
   if (!t || !logTabOn(t)) t = LOG_TABS[0];
   const main = shell('logs');
+  main.classList.add('gap-page');
   const acts = h('div', { class: 'flex', style: { gap: '8px' } });
   const n = {};
   const tabsEl = h('div', { class: 'tabs lg-tabs' }, LOG_TABS.filter(logTabOn).map(([k, l, ic]) => {
@@ -6304,7 +6308,7 @@ function syncFlow(x, r0, access, cred, row) {
   const repoId = (repo, branch) => { const p = repoParts(repo);
     return h('div', { class: 'sf-id' }, h('span', { class: 'sf-ic' }, icon(repoIcon(repo))),
       h('div', { class: 'sf-nm' }, h('b', { title: repo }, p.path || repo), h('span', {}, p.host || 'repository')),
-      h('span', { class: 'sf-br m', title: 'Branch' }, icon('branch'), branch)); };
+      h('span', { class: 'sf-br m' }, icon('branch'), branch)); };
   const cap = (a) => live ? h('span', { class: 'sf-cap live' }, h('i'), a ? 'reading' : mode === 'arc' ? 'uploading' : 'writing') : h('span', { class: 'sf-cap' }, a ? 'from' : 'to');
   const end = (side, ic, title, id, rows) => h('div', { class: 'card sf-end ' + side }, h('div', { class: 'card-h' }, h('h2', {}, icon(ic), title), cap(side === 'a')),
     h('div', { class: 'card-b sf-body' }, id, h('dl', { class: 'cr-fp' }, rows)));
@@ -6467,6 +6471,7 @@ function syncsEmpty() {
 
 async function pageSyncs() {
   const main = shell('projects');
+  main.classList.add('gap-page');
   if (boot.user && boot.user.limited) { main.append(psHead('projects'), emptyState('lock', 'Not available', 'Sync belongs to the whole hub. Ask an admin for access.')); return; }
   const tabs = psTabs('sync');
   let filter = '', list = [];
@@ -6519,6 +6524,7 @@ async function pageSyncs() {
 async function pageSync(id) {
   if (id === 'new' || location.hash.split('?')[0].split('/')[3] === 'edit') return pageSyncEdit(id === 'new' ? null : id);
   const main = shell('projects');
+  main.classList.add('gap-page');
   if (boot.user && boot.user.limited) { main.append(emptyState('lock', 'Not available', 'Sync belongs to the whole hub.')); return; }
   const seen = cached('/api/syncs/' + id);
   const body = h('div', { class: 'sf-page' });

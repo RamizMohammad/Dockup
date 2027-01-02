@@ -11,6 +11,7 @@
   --r-sm: 4px; --r: 6px; --r-lg: 10px;
   --ease: cubic-bezier(.16, 1, .3, 1);
   --top: 48px; --side: 216px;
+  --gap: 16px; /* the one space between blocks on the reworked pages */
 }
 :root[data-theme="dark"] {
   --bg: #07090C; --panel: #0A0D12; --panel-2: #0E1217; --raised: #11151C; --chip: #161B22;
@@ -3059,15 +3060,13 @@ td .badge + .badge, td .ellip + .badge { margin-left: 6px; }
 
 .grid.g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .cv-kpis .stat { min-height: 124px; }
-.cv-row { display: grid; gap: 14px; }
 .cv-a { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .cv-b3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cv-b3.cv-b2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cv-c { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.main > .cv-row + .cv-row { margin-top: 14px; }
 
 /* needs-you lines above the numbers */
-.cv-alerts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.cv-alerts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--gap); }
 .cv-alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
   color: var(--fg-strong); font-weight: 500; transition: border-color .15s, transform .2s var(--ease); }
 .cv-alert:hover { text-decoration: none; transform: translateY(-1px); }
@@ -3153,13 +3152,13 @@ a.cv-hl:hover { color: var(--link); }
 .cv-tip b { color: var(--fg-strong); font-weight: 600; font-size: 12.5px; }
 
 /* Projects & Sync and Activity & Logs: one tab strip under the header */
-.ps-tabs, .lg-tabs { margin-top: 14px !important; }
-.main > .ps-tabs + *, .main > .lg-tabs + * { margin-top: 16px; }
+.ps-tabs, .lg-tabs { margin-top: var(--gap) !important; }
+.main > .ps-tabs + *, .main > .lg-tabs + * { margin-top: var(--gap); }
 .tabs .count.hidden { display: none; }
 .tabs .count.run { background: var(--info-soft); color: var(--info-text); }
 .tabs .count.warn { background: var(--warn-soft); color: var(--warn-text); }
 .tabs .count.bad { background: var(--bad-soft); color: var(--bad-text); }
-.lg-body > * + * { margin-top: 14px; }
+.lg-body > * + * { margin-top: var(--gap); }
 
 @media (max-width: 1280px) { .grid.g5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cv-b3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .cv-a, .cv-c, .cv-b3, .cv-b3.cv-b2 { grid-template-columns: minmax(0, 1fr); } }
@@ -3175,8 +3174,8 @@ a.cv-hl:hover { color: var(--link); }
    ===================================================================== */
 .sd-kpis .stat { min-height: 116px; }
 .sd-kpis .stat .foot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
-.sd-main, .sd-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); align-items: stretch; }
+.sd-main, .sd-side { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 /* the flow sits in one card: two ends and the link, no stretched gap */
 .sd-flow { padding: 6px; }
 .sd-flow .sf { grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr); }
@@ -3225,7 +3224,7 @@ a.cv-hl:hover { color: var(--link); }
    Dashboard widgets (Jan 2027): a 12-column grid each person arranges.
    Panels take a status tint; lines and bars use the status colours.
    ===================================================================== */
-.dg { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 118px; grid-auto-flow: row dense; gap: 14px; }
+.dg { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 132px; grid-auto-flow: row dense; gap: var(--gap); }
 .dg-w { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-lg); transition: box-shadow .2s var(--ease), opacity .2s; }
 .dg-in { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dg-in > .stat, .dg-in > .cv-card, .dg-in > .card { flex: 1; min-height: 0; height: 100%; }
@@ -3303,7 +3302,7 @@ a.cv-hl:hover { color: var(--link); }
 .dg-opt-t span { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 .dg-opt-on { color: var(--muted); } .dg-opt.on .dg-opt-on { color: var(--primary); }
 @media (max-width: 1100px) { .dg-panel { grid-column: span 12 !important; } .dg-kpi { grid-column: span 6 !important; } }
-@media (max-width: 720px) { .dg { gap: 10px; } .dg-lib-g { grid-template-columns: minmax(0, 1fr); } .dh-mascot.cv-dh { display: none; } }
+@media (max-width: 720px) { :root { --gap: 12px; } .dg-lib-g { grid-template-columns: minmax(0, 1fr); } .dh-mascot.cv-dh { display: none; } }
 .dg-w[data-h="2"] .cv-donut { width: 104px; height: 104px; }
 .dg-w[data-h="2"] .cv-hole b { font-size: 20px; }
 .dg-w[data-h="2"] .cv-sub, .dg-w[data-h="2"] .cv-mini, .dg-w[data-h="2"] .cv-f { display: none; }
@@ -3317,7 +3316,6 @@ a.cv-hl:hover { color: var(--link); }
    thin edge, a tinted icon chip and the colour of lines, bars and numbers.
    Only a real problem tints a card, and only faintly.
    ===================================================================== */
-.dg { grid-auto-rows: 132px; }
 .dt { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 12px 18px; overflow: hidden;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }
 .dt::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--line-2); }
@@ -3358,12 +3356,8 @@ a.cv-hl:hover { color: var(--link); }
 
 /* sync page: the flow and When it runs share a row, the runs and the other
    lists share the next; number tiles are short */
-.sd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.sd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
 .sd-kpis .dt { height: 124px; }
-.sd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto; gap: 14px; align-items: start; }
-.sd-grid > .sd-flow, .sd-grid > .sd-top-side { align-self: stretch; }
-.sd-top-side { display: flex; flex-direction: column; min-width: 0; }
-.sd-top-side > .sd-card { flex: 1; }
 .sd-flow { display: flex; }
 .sd-flow > .sf { flex: 1; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr); }
 .sd-flow .sf-mode { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -3431,7 +3425,6 @@ a.cv-hl:hover { color: var(--link); }
 .dg-panel .cv-h h2 { gap: 10px; }
 
 /* sync page: two columns, tiles sized by their content */
-.sd-grid { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: none; }
 .sd-kpis .dt { height: auto; min-height: 118px; }
 .sd-flow .sf-end { background: transparent; }
 .dt-body .spark i { height: 100%; }
@@ -3440,3 +3433,27 @@ a.cv-hl:hover { color: var(--link); }
 /* tab strips scroll sideways on small screens without showing a scrollbar */
 .tabs { overflow-y: hidden; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
+
+/* =====================================================================
+   One spacing token (Jan 2027). Every page reworked today uses --gap for
+   the space between header, tiles, rows, columns and cards, and nothing
+   else: no per-block margins, no stretched gaps.
+   ===================================================================== */
+.main.gap-page > * + * { margin-top: var(--gap); }
+.main.gap-page > .ps-tabs, .main.gap-page > .lg-tabs { margin-top: var(--gap) !important; }
+.main.gap-page > .ps-tabs + *, .main.gap-page > .lg-tabs + * { margin-top: var(--gap); }
+/* sync page: header, tiles and the two columns in one flex column */
+.sf-page { display: flex; flex-direction: column; gap: var(--gap); }
+.sf-page > * { margin: 0 !important; }
+.sd-main > .card:last-child, .sd-side > .card:last-child { flex: 1; }
+.sd-main > .card, .sd-side > .card { margin: 0 !important; }
+/* the flow card: same 16px inside on every side */
+.sd-flow { padding: 0; }
+.sd-flow .sf-end .card-h { padding: var(--gap) var(--gap) 8px; }
+.sd-flow .sf-end .card-b { padding: 0 var(--gap) var(--gap); }
+.sd-flow .sf-mid { padding: var(--gap) 6px; }
+.sd-h { padding: var(--gap) var(--gap) 6px; }
+.sd-b { padding: 2px 8px 12px; }
+/* dashboard and logs */
+.lg-body .grid, .lg-body .dash-row { gap: var(--gap); }
+.ps-tabs + .filters, .lg-tabs + .lg-body { margin-top: var(--gap); }
