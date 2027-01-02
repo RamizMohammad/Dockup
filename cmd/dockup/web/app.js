@@ -228,15 +228,19 @@ function h(tag, attrs, ...kids) {
 // page, Credentials, Users), so every page shares one look and one set of
 // solid status colours. 'live' maps to the blue busy colour.
 function kpi(o) { return dtile(Object.assign({}, o, { tone: o.tone === 'live' ? 'info' : o.tone })); }
-// dtile is the one headline tile: white when there is nothing to say, a solid
-// status colour (green, blue, amber, red) with white text when there is.
+// dtile is the one headline tile on every page: a solid colour card with
+// white text (blue for a plain count, green healthy, amber needs a look, red
+// failing), a large icon and Dockhand in the corner with a fitting face.
+const DT_MOOD = { ok: 'happy', info: 'calm', warn: 'worried', bad: 'worried' };
 function dtile(o) {
-  return h('div', { class: 'dt' + (o.tone ? ' t-' + o.tone : ''), title: o.title || null },
+  const tone = o.tone || 'info';
+  return h('div', { class: 'dt t-' + tone, title: o.title || null },
     h('div', { class: 'dt-h' }, h('span', { class: 'dt-ic' }, icon(o.ic || 'info')), h('span', { class: 'dt-k' }, o.label),
-      o.chip ? h('span', { class: 'dt-chip' }, o.chip) : null, o.dh ? mascot(o.dh, null, 'dt-dh') : null),
+      o.chip ? h('span', { class: 'dt-chip' }, o.chip) : null),
     h('div', { class: 'dt-v' }, h('b', { title: typeof o.value === 'string' ? o.value : null }, o.value), o.sub ? h('span', {}, o.sub) : null),
     o.body ? h('div', { class: 'dt-body' }, o.body) : null,
-    o.foot ? h('div', { class: 'dt-f', title: typeof o.foot === 'string' ? o.foot : null }, o.foot) : null);
+    o.foot ? h('div', { class: 'dt-f', title: typeof o.foot === 'string' ? o.foot : null }, o.foot) : null,
+    mascot(o.dh || DT_MOOD[tone] || 'calm', null, 'dt-dh'));
 }
 const rateTone = (r, good, ok) => (r === null ? null : r >= good ? 'ok' : r >= ok ? 'warn' : 'bad');
 const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
@@ -1509,7 +1513,8 @@ function shell(active) {
   lastHere = here;
   s.active = active;
   syncChrome();
-  const main = h('main', { class: 'main' });
+  // every page shares one frame: the same padding and one 16px gap between blocks
+  const main = h('main', { class: 'main gap-page' });
   main._enter = enter;
   if (boot.move && can('admin')) main.append(moveBanner());
   if (s.pending) { clearTimeout(s.pending._timer); s.pending.remove(); s.pending = null; }
@@ -2413,8 +2418,8 @@ const cvLegend = (items) => h('div', { class: 'cv-legend' }, items.map(([cls, la
   h('span', { class: 'cv-key' }, h('i', { class: 'cv-sw ' + cls }), label, n !== undefined ? h('b', {}, n) : null)));
 function chartCard(o) {
   return h('div', { class: 'card cv-card' + (o.cls ? ' ' + o.cls : '') },
-    h('div', { class: 'cv-h' }, h('div', {}, h('h2', {}, icon(o.ic), o.title), o.sub ? h('div', { class: 'cv-sub' }, o.sub) : null),
-      o.head ? h('div', { class: 'cv-head' }, o.head) : null),
+    h('div', { class: 'cv-h' }, h('div', {}, h('h2', {}, icon(o.ic), o.title), o.sub ? h('div', { class: 'cv-sub' }, o.sub) : null)),
+    o.head ? h('div', { class: 'cv-hero' }, o.head) : null,
     h('div', { class: 'cv-b' }, o.body),
     o.foot ? h('div', { class: 'cv-f' }, o.foot) : null);
 }
@@ -2465,10 +2470,12 @@ function donut(parts, total, label) {
     const s = d > r.width * 0.32 && d < r.width / 2 ? spans.find(([a, b]) => deg >= a && deg < b) : null;
     if (s) ring.dataset.tip = s[2] + '\n' + s[3] + ' of ' + sum + ' (' + Math.round(s[3] / sum * 100) + '%)'; else delete ring.dataset.tip;
   });
+  const shown = parts.filter((p) => p[2]), zero = parts.filter((p) => !p[2]);
   return h('div', { class: 'cv-pie' }, ring,
-    h('div', { class: 'cv-plist' }, parts.map(([cls, name, n, href]) => h(href ? 'a' : 'div', { class: 'cv-prow' + (n ? '' : ' zero'), href: href || null },
+    h('div', { class: 'cv-plist' }, (shown.length ? shown : parts.slice(0, 1)).map(([cls, name, n, href]) => h(href ? 'a' : 'div', { class: 'cv-prow', href: href || null },
       h('i', { class: 'cv-sw ' + cls }), h('span', { class: 'ellip' }, name), h('b', {}, n),
-      h('span', { class: 'cv-pct' }, sum ? Math.round(n / sum * 100) + '%' : '')))));
+      h('span', { class: 'cv-pct' }, sum ? Math.round(n / sum * 100) + '%' : ''))),
+      shown.length && zero.length ? h('div', { class: 'cv-pzero', title: zero.map((p) => p[1]).join(', ') + ': 0' }, 'None ' + zero.map((p) => p[1].toLowerCase()).join(', ')) : null));
 }
 // hbars: one row per item, stacked by series, scaled to the largest row
 function hbars(rows, series, opts) {
@@ -2478,10 +2485,10 @@ function hbars(rows, series, opts) {
   return h('div', { class: 'cv-hbars' }, rows.map((r) => {
     const t = tot(r);
     return h('div', { class: 'cv-hrow', tabindex: '0', dataset: { tip: [r.label].concat(r.tip || series.map(([k, l]) => l + ': ' + (r.v[k] || 0))).join('\n') } },
-      h(r.href ? 'a' : 'span', { class: 'cv-hl ellip', href: r.href || null }, r.lead || null, r.label),
+      h(r.href ? 'a' : 'span', { class: 'cv-hl', href: r.href || null }, r.lead || null, h('span', { class: 'ellip' }, r.label), r.note ? h('span', { class: 'cv-hnote' + (r.noteCls ? ' ' + r.noteCls : '') }, r.note) : null),
       h('span', { class: 'cv-track' }, h('span', { class: 'cv-fill', style: { width: (t / top * 100) + '%' } },
         series.map(([k, , cls]) => r.v[k] ? h('i', { class: cls, style: { flexGrow: r.v[k] } }) : null))),
-      h('span', { class: 'cv-hv m' }, opts.fmt ? opts.fmt(t, r) : t));
+      h('span', { class: 'cv-hv' }, opts.fmt ? opts.fmt(t, r) : t));
   }));
 }
 // meter: one thin bar split by parts, for a small headline card
@@ -2652,13 +2659,14 @@ const DASH_W = {
       const cut = D.buildsFull && D.builds.length && dayKeyOf(D.builds[D.builds.length - 1].queued) > D.days[0].key;
       return { tone, mood: tone === 'bad' ? 'worried' : D.st.running ? 'busy' : tone === 'ok' ? 'happy' : 'calm', el: chartCard({ ic: 'rocket', title: 'Builds per day',
         sub: 'Last 14 days' + (cut ? ', from the latest 500 builds' : '') + '. Deploys, restarts and rollbacks.',
-        head: h('div', { class: 'cv-big' }, h('b', {}, D.recent.length), h('span', {}, fin ? Math.round((fin - bad) / fin * 100) + '% passed' : 'in 14 days')),
+        head: h('div', { class: 'cv-big' }, h('b', {}, D.recent.length), h('span', {}, fin ? 'builds · ' + Math.round((fin - bad) / fin * 100) + '% passed' : 'builds in 14 days')),
         body: D.recent.length ? [cvLegend(D.dTotals), colChart(D.days, D.dSeries)] : cvEmpty('rocket', 'No builds in 14 days', 'Deploys from you, webhooks and schedules show up here.'),
         foot: h('a', { href: '#/logs/builds' }, 'Build logs →') }) }; } },
   'p-health': { kind: 'panel', title: 'Project health', about: 'Where each project stands after its last deploy.', ic: 'folder', w: 4, h: 3, ws: [4, 6, 8], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const c = D.projCount, n = D.d.projects.length;
       const tone = !n ? null : c.bad || c.down ? 'bad' : c.run ? 'info' : c.never ? 'warn' : 'ok';
       return { tone, mood: { bad: 'worried', info: 'busy', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'folder', title: 'Project health', sub: 'Where each project stands after its last deploy.',
+        head: n ? h('div', { class: 'cv-big' }, h('b', {}, Math.round(c.ok / n * 100) + '%'), h('span', {}, 'passing · ' + (c.bad + c.down ? (c.bad + c.down) + ' need a look' : 'nothing failing'))) : null,
         body: n ? donut([['ok', 'Passing', c.ok, '#/projects'], ['run', 'Deploying now', c.run, '#/logs'], ['bad', 'Last deploy failed', c.bad, '#/logs/builds?status=failed'],
           ['warn', 'Services down', c.down, '#/logs/events'], ['idle', 'Never deployed', c.never, '#/projects'], ['off', 'Turned off', c.off, '#/projects']], n, n === 1 ? 'project' : 'projects')
           : cvEmpty('folder', 'No projects yet', can('admin') ? 'Create one in Projects & Sync.' : 'Ask an admin to add one.'),
@@ -2677,8 +2685,9 @@ const DASH_W = {
   'p-servers': { kind: 'panel', title: 'Projects per server', about: 'Each server, whether its agent is online, and the state of its projects.', ic: 'server', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const tone = !D.d.servers.length ? null : D.offline.length ? 'bad' : D.srows.some((r) => r.v.bad) ? 'warn' : 'ok';
       const svSeries = [['ok', 'Passing', 'ok'], ['run', 'Deploying', 'run'], ['bad', 'Failing or down', 'bad'], ['idle', 'Other', 'idle']];
-      return { tone, mood: { bad: 'worried', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'server', title: 'Projects per server', sub: 'Each bar is a server; the dot says if its agent is online.',
-        body: D.srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(D.srows, svSeries, { fmt: (t, r) => t + (r.tip[0] === 'Offline' ? ' · offline' : '') })] : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
+      return { tone, mood: { bad: 'worried', warn: 'calm', ok: 'happy' }[tone] || 'sleepy', el: chartCard({ ic: 'server', title: 'Projects per server', sub: 'Each bar is one server, split by the state of its projects.',
+        head: D.d.servers.length ? h('div', { class: 'cv-big' }, h('b', {}, (D.d.servers.length - D.offline.length) + ' / ' + D.d.servers.length), h('span', {}, D.offline.length ? 'online · ' + D.offline.map((x) => x.name).join(', ') + ' offline' : 'servers online')) : null,
+        body: D.srows.length ? [cvLegend(svSeries.map(([, l, c]) => [c, l])), hbars(D.srows, svSeries, { fmt: (t) => countOf(t, 'project') })] : cvEmpty('server', 'No servers yet', 'Add one under Servers.'),
         foot: h('a', { href: '#/servers' }, 'Servers →') }) }; } },
   'p-time': { kind: 'panel', title: 'Deploy time', about: 'Median length of a good deploy per day, as a line, for 14 days.', ic: 'clock', w: 6, h: 3, ws: [4, 6, 8, 12], hs: [2, 3, 4], on: () => true,
     draw: (D) => { const dl = deltaTxt(D.wk.now.med, D.wk.was.med, true); const tone = !D.allMs.length ? null : dl && dl.c === 'down' ? 'warn' : 'ok';
@@ -2763,7 +2772,7 @@ function dashData(d, builds, buildsFull, syncs, runs) {
     const ps = d.projects.filter((p) => p.serverId === s.id);
     const v = { run: ps.filter((p) => p.running).length, ok: 0, bad: 0, idle: 0 };
     for (const p of ps) if (!p.running) { const k = projState(p); if (k === 'ok') v.ok++; else if (k === 'bad' || k === 'down') v.bad++; else v.idle++; }
-    return { label: s.name, href: '#/servers', v, lead: h('span', { class: 'dot sm ' + (s.online ? 'ok' : 'bad') }),
+    return { label: s.name, href: '#/servers', v, note: s.online ? null : 'Offline', noteCls: 'bad',
       tip: [s.online ? 'Online' : 'Offline', countOf(ps.length, 'project'), v.run + ' deploying · ' + v.ok + ' passing · ' + v.bad + ' failing or down'] };
   });
   // sync runs per day
@@ -3261,13 +3270,13 @@ function projectOverview(p, builds, lastOk, lastBad, finished) {
       'Its containers kept running as they were. The first deploy you start here runs the same compose project through Dockup, so check the settings (env file, profiles) before it.')) : null;
   return h('div', { class: 'stack' }, adopted,
     h('div', { class: 'grid g4' },
-      kpi({ tone: lastOk ? 'ok' : null, ic: 'check', label: 'Last successful build', chip: lastOk && lastOk.commit ? short(lastOk.commit) : null,
+      kpi({ tone: lastOk ? 'ok' : 'info', ic: 'check', label: 'Last successful build', chip: lastOk && lastOk.commit ? short(lastOk.commit) : null,
         value: lastOk ? buildLink(lastOk) : '–',
         foot: lastOk ? 'Completed in ' + dur(buildDur(lastOk)) + ' · ' + ago(lastOk.finished) : 'No successful deploy yet' }),
-      kpi({ tone: brokenNow ? 'bad' : null, ic: 'alert', label: brokenNow ? 'Failing now' : 'Last failed build', chip: lastBad && lastBad.commit ? short(lastBad.commit) : null,
+      kpi({ tone: brokenNow ? 'bad' : 'ok', ic: 'alert', label: brokenNow ? 'Failing now' : 'Last failed build', chip: lastBad && lastBad.commit ? short(lastBad.commit) : null,
         value: lastBad ? buildLink(lastBad) : '–',
         foot: lastBad ? (brokenNow ? (lastBad.reason ? lastBad.reason.slice(0, 70) : 'failed') : 'Fixed since · ' + ago(lastBad.finished)) : 'Never failed' }),
-      kpi({ tone: rateTone(health, 90, 60), ic: 'activity', label: 'Stack health', value: health === null ? '–' : health + '%',
+      kpi({ tone: rateTone(health, 90, 60) || 'info', ic: 'activity', label: 'Stack health', value: health === null ? '–' : health + '%',
         foot: recent.length ? recent.filter((b) => b.status === 'success').length + ' of the last ' + recent.length + ' builds passed' : 'No builds yet' }),
       kpi({ ic: 'clock', label: 'Average duration', value: avg === null ? '–' : dur(avg),
         foot: durs.length > 1 && avg ? (Math.abs(durs[0] - avg) < 1000 ? 'Last run on par' : durs[0] < avg ? 'Last run ' + dur(avg - durs[0]) + ' faster' : 'Last run ' + dur(durs[0] - avg) + ' slower') : 'Successful builds only' })),
@@ -6147,9 +6156,9 @@ async function pageCredentials() {
   }
   main.append(h('div', { class: 'grid g4' },
     kpi({ ic: 'key', label: 'Credentials', value: list.length, sub: gitN + ' for git · ' + alertN + ' for alerts' + (stN ? ' · ' + stN + ' storage' : '') + (depN ? ' · ' + depN + ' for deploys' : '') }),
-    kpi({ ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
-    kpi({ tone: unused ? 'warn' : null, ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
-    kpi({ tone: stale ? 'warn' : null, ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
+    kpi({ tone: list.length - unused ? 'ok' : 'info', ic: 'folder', label: 'In use', value: list.length - unused, sub: 'by projects' }),
+    kpi({ tone: unused ? 'warn' : 'ok', ic: 'alert', label: 'Unused', value: unused, sub: unused ? 'safe to delete if not needed' : 'none' }),
+    kpi({ tone: stale ? 'warn' : 'ok', ic: 'clock', label: 'Idle 90+ days', value: stale, sub: stale ? 'consider rotating' : 'all recently used' })));
   const chips = h('div', { class: 'pc-chips' }), grid = h('div', { class: 'cr-grid' });
   const F = [['all', 'All', null, list.length], ['git', 'Git access', 'git', gitN], ['alerts', 'Alert channels', 'send', alertN], ['storage', 'Storage', 'box', stN], ['deploy', 'Registries & secrets', 'image', depN], ['unused', 'Unused', 'alert', unused]];
   const test = async (c, btn) => {
