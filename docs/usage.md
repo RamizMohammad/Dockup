@@ -16,8 +16,9 @@ The side panel has three main pages:
     builds over 14 days, median deploy time and time to recover with the change on the week before, sync runs,
     skipped pushes, busiest project). **Reset** goes back to the default. The layout is saved per account in
     this browser.
-  - A tile or panel shows its state (green healthy, amber needs a look, red failing, blue busy) with a soft tint,
-    a filled icon chip and the colour of its number, line or bars. Dockhand in the corner shows the mood. Project
+  - KPI tiles take a solid status colour (green healthy, amber needs a look, red failing, blue busy) with white
+    text; a tile with nothing to flag stays white. Chart panels stay white and show colour only in their bars,
+    lines and donut segments. Dockhand in the corner shows the mood. Project
     and sync cards show their last result as a small status chip beside the name; no coloured edge lines are used
     anywhere in the panel. Point at any bar, slice or point for
     its numbers.

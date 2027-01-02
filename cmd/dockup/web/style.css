@@ -3457,3 +3457,34 @@ a.cv-hl:hover { color: var(--link); }
 /* dashboard and logs */
 .lg-body .grid, .lg-body .dash-row { gap: var(--gap); }
 .ps-tabs + .filters, .lg-tabs + .lg-body { margin-top: var(--gap); }
+
+/* =====================================================================
+   Solid status colour (Jan 2027). No transparent tints. Headline tiles
+   take a solid status fill with white text; chart panels and cards stay
+   white and carry colour only in their bars, lines, segments and chips.
+   ===================================================================== */
+:root { --sf-ok: #059669; --sf-info: #2563EB; --sf-warn: #D97706; --sf-bad: #DC2626; }
+.dt.t-ok, .dt.t-info, .dt.t-warn, .dt.t-bad { color: #fff; border-color: transparent; }
+.dt.t-ok { background: var(--sf-ok); } .dt.t-info { background: var(--sf-info); }
+.dt.t-warn { background: var(--sf-warn); } .dt.t-bad { background: var(--sf-bad); }
+.dt[class*="t-"] .dt-k, .dt[class*="t-"] .dt-v b, .dt[class*="t-"] .dt-v span, .dt[class*="t-"] .dt-f { color: #fff !important; }
+.dt[class*="t-"] .dt-v span, .dt[class*="t-"] .dt-f { opacity: .88; }
+.dt[class*="t-"] .dt-ic { background: rgba(255, 255, 255, .2); color: #fff; border-color: transparent; }
+.dt[class*="t-"] .dt-chip { background: rgba(255, 255, 255, .2); color: #fff; border-color: transparent; }
+.dt[class*="t-"] .dh-mascot .f { fill: rgba(255, 255, 255, .24); }
+.dt[class*="t-"] .spark i { background: rgba(255, 255, 255, .9); }
+.dt[class*="t-"] .spark i.bad { background: #7F1D1D; }
+.dt[class*="t-"] .spark i.none { background: rgba(255, 255, 255, .3); }
+.dt[class*="t-"] .cv-meter i { box-shadow: 0 0 0 1px rgba(255, 255, 255, .5) inset; }
+.dt[class*="t-"] .cv-meter i.ok { background: rgba(255, 255, 255, .92); }
+.dt[class*="t-"] .cv-meter i.idle, .dt[class*="t-"] .cv-meter i.none { background: rgba(255, 255, 255, .3); }
+
+/* chart panels: plain white; the icon takes the state colour, not the card */
+.dg-panel .cv-card, .dg-panel.tone-ok .cv-card, .dg-panel.tone-info .cv-card, .dg-panel.tone-warn .cv-card, .dg-panel.tone-bad .cv-card { background: var(--panel); border-color: var(--line); }
+.dg-panel .cv-hole, .dg-panel.tone-ok .cv-hole, .dg-panel.tone-info .cv-hole, .dg-panel.tone-warn .cv-hole, .dg-panel.tone-bad .cv-hole { background: var(--panel); }
+.dg-panel .cv-h h2 svg.i, .dg-panel[class*="tone-"] .cv-h h2 svg.i { background: var(--panel-2); color: var(--muted); }
+.dg-panel.tone-ok .cv-h h2 svg.i { color: var(--sf-ok); } .dg-panel.tone-info .cv-h h2 svg.i { color: var(--sf-info); }
+.dg-panel.tone-warn .cv-h h2 svg.i { color: var(--sf-warn); } .dg-panel.tone-bad .cv-h h2 svg.i { color: var(--sf-bad); }
+/* project and sync cards: white; the solid status chip says the state */
+.pc-bad, .pc-run { background: var(--panel); border-color: var(--line); }
+.st-chip.s-ok { background: var(--sf-ok); } .st-chip.s-bad { background: var(--sf-bad); } .st-chip.s-run { background: var(--sf-info); }
