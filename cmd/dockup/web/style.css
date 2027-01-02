@@ -3780,3 +3780,56 @@ tr.um-me td { background: color-mix(in srgb, var(--c-info) 4%, transparent); }
 .ed-src-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .ed-src-h b { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--fg-strong); }
 .ed-src + .ed-src { margin-top: 10px; }
+
+/* sync page, several sources: one row per source, each with its own link,
+   last run and target branch. State shows as icon and text colour only. */
+.sm { padding: 0; overflow: hidden; }
+.sm-head { display: grid; grid-template-columns: minmax(0, 1fr) 220px minmax(0, 1fr); gap: 16px; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.sm-hl { display: grid; gap: 8px; min-width: 0; }
+.sm-hl h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.sm-hl > .faint { font-size: 12.5px; }
+.sm-hm { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.sm-hm svg.i { width: 13px; height: 13px; flex: none; }
+.sm-hr { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; }
+.sm-cols { display: grid; grid-template-columns: minmax(0, 1fr) 220px minmax(0, 1fr); gap: 16px; padding: 8px 18px; font-size: 11px; color: var(--faint);
+  text-transform: uppercase; letter-spacing: .05em; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.sm-cols span:nth-child(2) { text-align: center; }
+.sm-item + .sm-item { border-top: 1px solid var(--line); }
+.sm-item.off { opacity: .65; }
+.sm-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 18px; }
+.sm-src { display: grid; grid-template-columns: 24px 38px minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; }
+.sm-src .sf-nm span svg.i { width: 11px; height: 11px; vertical-align: -1px; }
+.sm-mid { display: grid; justify-items: center; gap: 6px; min-width: 0; }
+.sm-mid .sf-link { height: 18px; }
+.sm-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; max-width: 100%; }
+.sm-st svg.i { width: 13px; height: 13px; flex: none; }
+.sm-st b { font-weight: 600; }
+.sm-st span { color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
+.sm-st.ok { color: var(--ok-text, var(--ok)); } .sm-st.bad { color: var(--bad-text, var(--bad)); } .sm-st.run { color: var(--info-text, var(--run)); } .sm-st.wait { color: var(--warn-text, var(--warn)); }
+.sm-dst { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.sm-into { display: grid; gap: 2px; min-width: 0; }
+.sm-into-t { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-into-t svg.i { width: 13px; height: 13px; color: var(--muted); flex: none; }
+.sm-into .faint { font-size: 11.5px; }
+.sm-why { display: flex; align-items: flex-start; gap: 8px; margin: -4px 18px 14px 90px; font-size: 12.5px; color: var(--bad-text, var(--bad)); overflow-wrap: anywhere; }
+.sm-why svg.i { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+@media (max-width: 1100px) {
+  .sm-head, .sm-cols, .sm-row { grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  .sm-head, .sm-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .sm-cols { display: none; }
+  .sm-hm { justify-content: flex-start; }
+  .sm-mid { justify-items: start; }
+  .sm-mid .sf-link { max-width: 160px; }
+  .sm-why { margin-left: 18px; }
+}
+
+/* sync flow: mode, counts and branches as plain text, not chips; the cards
+   keep their normal border whatever the state (no coloured edges) */
+.sf-br, .sf-mode, .sf-mode.force { padding: 0; border: 0; border-radius: 0; background: none; }
+.sf-br { color: var(--muted); }
+.sf-mode { color: var(--muted); font-weight: 500; }
+.sf-mode.force { color: var(--warn-text, var(--warn)); }
+.sf.run .sf-end, .sf.bad .sf-end.b { border-color: var(--line); }
+@keyframes sf-arrive { 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); } }

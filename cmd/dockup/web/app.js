@@ -6688,46 +6688,68 @@ async function pageSync(id) {
   const refresh = syncLive(body, x, () => api('GET', '/api/syncs/' + id), busy, (d) => drawSync(body, d, refresh));
   drawSync(body, x, refresh);
 }
+// syncMultiFlow: the flow of a sync with several sources. One row per source,
+// each with its repository and branch on the left, its own moving link and
+// last run in the middle, and the target branch (or folder) it lands in on
+// the right with its own Run, log and webhook, so a failure points at the
+// source it belongs to. Status shows as icon and text colour only.
+function syncMultiFlow(x, runs, access, refresh) {
+  const srcs = syncSources(x), git = x.kind === 'git';
+  const busyR = (r) => r.status === 'running' || r.status === 'queued';
+  const stWord = { run: 'syncing', wait: 'waiting', ok: 'worked', bad: 'failed', idle: 'cancelled' };
+  const stIcon = (st) => ({ run: icon('loader', 'spin'), wait: icon('clock'), ok: icon('check'), bad: icon('x') }[st] || icon('info'));
+  const hook = (sid) => x.webhookUrl + '&src=' + (sid || '1');
+  const count = { ok: 0, bad: 0, run: 0, never: 0 };
+  const rows = srcs.map((y, i) => {
+    const mine = runs.filter((r) => (r.src || '') === y.id);
+    const r = mine.find(busyR) || mine[0];
+    const st = syncState(r);
+    count[r ? ({ ok: 'ok', bad: 'bad', run: 'run', wait: 'run' }[st] || 'never') : 'never']++;
+    const last = y.id === '' ? x.lastCommit : y.lastCommit;
+    const rp = repoParts(y.repo.repo);
+    const acts = [];
+    if (r && busyR(r)) acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Live log'));
+    else if (can('operator')) acts.push(h('button', { class: 'btn xs', type: 'button', title: 'Run source ' + (i + 1) + ' only', onclick: () => runSync(x, refresh, y.id) }, icon(st === 'bad' ? 'refresh' : 'play'), st === 'bad' ? 'Run again' : 'Run'));
+    if (r && !busyR(r)) acts.push(h('button', { class: 'btn xs ghost', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log'));
+    if (x.webhookUrl && x.onPush) acts.push(h('button', { class: 'btn xs ghost', type: 'button', title: 'Copy the webhook address of source ' + (i + 1), 'aria-label': 'Copy the webhook address of source ' + (i + 1), onclick: () => copy(hook(y.id), 'Webhook URL for source ' + (i + 1)) }, icon('webhook')));
+    const when = r ? (busyR(r) ? (SYNC_TRIG[r.trigger] || r.trigger) : ago(isZero(r.finished) ? r.queued : r.finished)) : '';
+    return h('div', { class: 'sm-item ' + st + (x.disabled ? ' off' : '') },
+      h('div', { class: 'sm-row' },
+        h('div', { class: 'sm-src' }, h('span', { class: 'ss-n' }, String(i + 1)), h('span', { class: 'sf-ic' }, icon(repoIcon(y.repo.repo))),
+          h('div', { class: 'sf-nm' }, h('b', { title: y.repo.repo }, rp.path || y.repo.repo),
+            h('span', {}, icon('branch'), ' ', y.repo.branch, ' · ', access(y.repo)))),
+        h('div', { class: 'sm-mid' }, syncLink(x, r),
+          h('div', { class: 'sm-st ' + st, title: r && r.status === 'failed' ? r.reason || '' : '' }, stIcon(st),
+            h('b', {}, r ? '#' + r.number + ' ' + stWord[st] : 'not run yet'), when ? h('span', {}, ' · ' + when) : null)),
+        h('div', { class: 'sm-dst' },
+          h('div', { class: 'sm-into' }, h('span', { class: 'sm-into-t m' }, icon(git ? 'branch' : 'folder'), intoTxt(x, y.into)),
+            h('span', { class: 'faint m' }, last ? 'at ' + short(last) : 'nothing synced yet')),
+          h('div', { class: 'ss-acts' }, acts))),
+      r && r.status === 'failed' && r.reason ? h('div', { class: 'sm-why' }, icon('alert'), h('span', {}, r.reason)) : null);
+  });
+  const mode = git ? (x.commitAs ? 'Commit as ' + x.commitAs.name + ', each branch on its own' : x.force ? 'Mirror (force push), each source only into its own branch' : 'Fast-forward only')
+    : '.' + (x.format || 'zip') + ' to ' + countOf((x.dests || []).length, 'destination') + (x.keep ? ', keeps ' + x.keep + ' per source' : '');
+  const tp = git ? repoParts(x.target.repo) : null;
+  const right = git
+    ? h('div', { class: 'sm-hr' }, h('span', { class: 'sf-ic' }, icon(repoIcon(x.target.repo))),
+      h('div', { class: 'sf-nm' }, h('b', { title: x.target.repo }, tp.path || x.target.repo), h('span', {}, (tp.host || 'repository') + ' · ' + access(x.target))))
+    : h('div', { class: 'sm-hr' }, h('span', { class: 'sf-ic' }, icon('box')),
+      h('div', { class: 'sf-nm' }, h('b', {}, countOf((x.dests || []).length, 'destination')), h('span', {}, (x.dests || []).map(destLabel).join(', ') || 'none set')));
+  const sum = [count.ok ? count.ok + ' worked' : null, count.bad ? count.bad + ' failed' : null, count.run ? count.run + ' running' : null, count.never ? count.never + ' not run yet' : null].filter(Boolean).join(' · ');
+  return h('div', { class: 'card sm' },
+    h('div', { class: 'sm-head' },
+      h('div', { class: 'sm-hl' }, h('h2', {}, icon('layers'), 'Sources'), h('span', { class: 'faint' }, countOf(srcs.length, 'source') + (sum ? ' · ' + sum : ''))),
+      h('div', { class: 'sm-hm' }, icon(git ? (x.commitAs ? 'user' : x.force ? 'copy' : 'right') : 'send'), h('span', {}, mode)),
+      h('div', { class: 'sm-hl end' }, h('h2', {}, icon(git ? 'branch' : 'box'), git ? 'Target' : 'Destinations'), right)),
+    h('div', { class: 'sm-cols' }, h('span', {}, 'Source and branch'), h('span', {}, 'Last run'), h('span', {}, git ? 'Into target branch' : 'Into folder')),
+    h('div', { class: 'sm-rows' }, rows));
+}
 // srcCell names one source of a sync in a table: its number and repository.
 function srcCell(x, sid) {
   const i = srcIndex(x, sid);
   if (i < 0) return h('span', { class: 'faint' }, 'a removed source');
   const y = syncSources(x)[i];
   return h('span', { class: 'ss-cell' }, h('span', { class: 'ss-n' }, String(i + 1)), h('span', { class: 'm' }, (repoParts(y.repo.repo).path || y.repo.repo) + ' · ' + y.repo.branch));
-}
-// syncSourcesCard: on a sync with several sources, one row per source with
-// where it goes, its own last run and its own Run, log and webhook.
-function syncSourcesCard(x, runs, access, refresh) {
-  const srcs = syncSources(x);
-  const busyR = (r) => r.status === 'running' || r.status === 'queued';
-  const hook = (sid) => x.webhookUrl + '&src=' + (sid || '1');
-  const stTxt = { run: 'syncing', wait: 'waiting', ok: 'worked', bad: 'failed', idle: 'cancelled' };
-  const stIc = { run: () => icon('loader', 'spin'), wait: () => icon('clock'), ok: () => icon('check'), bad: () => icon('x'), idle: () => icon('info') };
-  const rows = srcs.map((y, i) => {
-    const mine = runs.filter((r) => (r.src || '') === y.id);
-    const r = mine.find(busyR) || mine[0];
-    const st = syncState(r);
-    const last = y.id === '' ? x.lastCommit : y.lastCommit;
-    const acts = [];
-    if (r && busyR(r)) acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Live log'));
-    else if (can('operator')) acts.push(h('button', { class: 'btn xs', type: 'button', onclick: () => runSync(x, refresh, y.id) }, icon(st === 'bad' ? 'refresh' : 'play'), st === 'bad' ? 'Run again' : 'Run'));
-    if (r && !busyR(r)) acts.push(h('button', { class: 'btn xs ghost', type: 'button', onclick: () => syncLogModal(x, r) }, icon('terminal'), 'Log'));
-    if (x.webhookUrl && x.onPush) acts.push(h('button', { class: 'btn xs ghost', type: 'button', title: 'Copy this source’s own webhook address', onclick: () => copy(hook(y.id), 'Webhook URL for source ' + (i + 1)) }, icon('webhook'), 'Webhook'));
-    return h('tr', {},
-      h('td', {}, h('div', { class: 'ss-src' }, h('span', { class: 'ss-n' }, String(i + 1)),
-        h('div', { class: 'ss-tx' }, h('b', { class: 'm', title: y.repo.repo }, repoParts(y.repo.repo).path || y.repo.repo),
-          h('span', { class: 'faint' }, y.repo.branch + ' · ' + access(y.repo))))),
-      h('td', {}, h('span', { class: 'ss-into m' }, icon(x.kind === 'git' ? 'branch' : 'folder'), intoTxt(x, y.into))),
-      h('td', {}, h('div', { class: 'ss-st ' + ({ ok: 'okc', bad: 'badc', run: 'runc', wait: 'warnc' }[st] || 'faint'), title: r && r.status === 'failed' ? r.reason || '' : '' },
-        stIc[st](), r ? ' #' + r.number + ' ' + stTxt[st] : ' not run yet'),
-      r ? h('div', { class: 'faint ellip', style: { fontSize: '12px', maxWidth: '220px' }, title: r.reason || '' }, busyR(r) ? (SYNC_TRIG[r.trigger] || r.trigger) : ago(isZero(r.finished) ? r.queued : r.finished) + (r.status === 'failed' && r.reason ? ' · ' + r.reason : '')) : null),
-      h('td', { class: 'm' }, last ? short(last) : h('span', { class: 'faint' }, '–')),
-      h('td', { class: 'num nowrap' }, h('div', { class: 'ss-acts' }, acts)));
-  });
-  return h('div', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', {}, icon('layers'), 'Sources'),
-    h('span', { class: 'sub' }, x.kind === 'git' ? 'each source keeps its own branch of ' + (repoParts(x.target.repo).path || x.target.repo) + ' in step' : 'each source’s archives go to its own folder at every destination')),
-  h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Source'), h('th', {}, x.kind === 'git' ? 'Into target branch' : 'Into folder'), h('th', {}, 'Last run'), h('th', {}, 'Last synced'), h('th', { class: 'num' }, ''))),
-    h('tbody', {}, rows))));
 }
 // The sync page reads like a project page: headline numbers, then the flow
 // and the runs in a wide column, and how it runs, Commit as and Alerts as
@@ -6787,8 +6809,7 @@ function drawSync(main, x, refresh) {
   const row = (k, v) => h('div', { class: 'cr-fr' }, h('dt', {}, k), h('dd', {}, v));
   const colMain = h('div', { class: 'sd-main' }), colSide = h('div', { class: 'sd-side' });
   main.append(h('div', { class: 'sd-grid' }, colMain, colSide));
-  colMain.append(h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
-  if (many) colMain.append(syncSourcesCard(x, runs, access, refresh));
+  colMain.append(many ? syncMultiFlow(x, runs, access, refresh) : h('div', { class: 'card sd-flow' }, syncFlow(x, r0, access, cred, row)));
 
   const item = (ic, k, v, on) => h('div', { class: 'sd-item' + (on ? '' : ' off') }, h('span', { class: 'sd-ic' }, icon(ic)),
     h('div', { class: 'sd-tx' }, h('span', { class: 'sd-k' }, k), h('div', { class: 'sd-v' }, v)));
@@ -7036,6 +7057,7 @@ async function pageSyncEdit(id) {
       : section('When the target has commits the source does not', null,
         seg([['ff', 'Stop and change nothing', 'shield'], ['force', 'Mirror: overwrite them', 'alert']], f.force ? 'force' : 'ff', (v) => { f.force = v === 'force'; }),
         h('div', { class: 'hint' }, f.force ? 'The target branch always ends up equal to the source. Replaced commits are kept on the hub (the run log names where), but they leave the target.'
+          + (f.sources.length > 1 ? ' With several sources, each run force-pushes only that source’s own target branch; the target’s other branches are never touched or deleted.' : ' Only that one branch is pushed; the target’s other branches are never touched.')
           : 'Safe default: new source commits are fast-forwarded onto the target. If someone committed to the target directly, the run fails and tells you, and nothing is pushed.'))];
   };
   const archiveBody = () => {
@@ -8828,7 +8850,7 @@ const GUIDE = [
     dH('Copy code to another place'),
     dP('**Projects & Sync → Sync** keeps a branch of one repository in step with another (fast-forward only, or mirror), or sends it as a zip to S3, R2, B2, MinIO or Google Drive, on push, on a schedule or by hand.'),
     dP('**New sync** (in the header of Projects & Sync, beside **New compose project**) and a sync\'s **Edit** open the sync editor: a rail of sections on the left (General, Sources, Target or Archive & destinations, Commits, When it runs, Alerts, Check), one section at a time on the right, and a save bar. A new sync walks through them with **Continue** and ends with **Check & create**.'),
-    dP('One sync can take several sources into one target. Under **Edit → Sources**, **Add another source** (up to 10): for repo to repo, each source has its own **Into target branch** of the one target repository; for repo to storage, each has its own **Into folder** under every destination (made if missing). Two sources can never go to the same branch or folder. Each source runs on its own: a push to one runs only that source, **Run all** runs every one, and the sync\'s page lists the sources with their own last run, **Run**, log and webhook address.'),
+    dP('One sync can take several sources into one target. Under **Edit → Sources**, **Add another source** (up to 10): for repo to repo, each source has its own **Into target branch** of the one target repository; for repo to storage, each has its own **Into folder** under every destination (made if missing). Two sources can never go to the same branch or folder. Each source runs on its own: a push to one runs only that source, **Run all** runs every one, and the sync\'s page shows one row per source, each with its own link to its target branch or folder, its own last run (and why it failed), **Run**, log and webhook address. Mirror pushes only each source\'s own branch; the target\'s other branches are never touched.'),
     dP('To have the target show one person instead of the original authors, pick **Commit as one user** under a repo to repo sync\'s **Edit → Commits** and enter a name and email (and, if you like, a different committer and a message template). Each run then adds one new commit with the source\'s files on top of the target\'s history, and skips it when nothing changed. GitHub links the commit to an account only if the email is on it; pushing still uses the target\'s access.'),
     dP('Under a sync\'s **Edit → Alerts**, pick saved Telegram, Discord, Slack or email credentials and when it sends: **When it starts** (says whether a push, the webhook, the schedule or a person started it), **Worked**, **Failed**, **Works again** and **Cancelled**. New syncs start with Failed and Works again, so a sync that runs on every push stays quiet while all is well.'),
   ] },
