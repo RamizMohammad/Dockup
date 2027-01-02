@@ -53,4 +53,23 @@ projects or servers see only those on every page, and do not see Sync.
 - **API**: `curl -X POST -H "Authorization: Bearer dk_..." -H 'Content-Type: application/json' -d '{"action":"deploy"}' https://hub/api/projects/<id>/builds`
 - **On your phone**: the panel works on phone screens. Bottom tabs open Home, Projects, Logs (it reads *Approve* with a count when deploys wait for approval) and Servers, and *Menu* opens the full side menu. Builds show as two-line rows, logs fill the screen, and on a waiting or running build Approve, Reject and Cancel stay at the bottom of the screen. Add it to your home screen (Share > Add to Home Screen on iPhone, or Install app in Chrome on Android) to open it like an app.
 
+## Caching
+
+Dockup caches in the browser only; there is no cache service to run.
+
+- **Pages open from the last data.** The Dashboard, Projects & Sync, a sync's page and the Activity & Logs sections
+  draw at once from the last answer this browser saw, then ask the hub again and redraw if anything changed. Running
+  builds and sync runs keep updating live as before. The last summary, build list and syncs are kept in
+  `localStorage` so a reload or a new tab starts from them too; the audit trail is kept in memory only.
+- **Per account.** Cached data is stored under the account's id and the hub version, so accounts never see each
+  other's data and an upgrade starts clean. Signing out clears it, and signing in as another account removes the
+  previous account's.
+- **ETags on page reads.** The list endpoints (`/api/dashboard`, `/api/builds`, `/api/syncs`, `/api/projects`,
+  `/api/servers`, `/api/audit` and single builds, syncs and projects) answer with an ETag and `Cache-Control:
+  private, no-cache`. The browser asks again every time, and the hub answers `304 Not Modified` when nothing
+  changed. Every other API answer stays `no-store`.
+- **The app shell.** `index.html` loads `app.js`, `style.css` and `theme.js` with `?v=` and a hash of their content,
+  so the browser keeps them for a year and fetches new ones as soon as a new version is deployed. `index.html` is
+  checked on every load; fonts and brand images are kept for a week. Every file has an ETag.
+
 [Back to the docs](README.md)
