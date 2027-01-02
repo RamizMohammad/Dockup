@@ -8,6 +8,10 @@
   service: Cloudflare R2, Backblaze B2, MinIO, Wasabi, DigitalOcean Spaces…) and Google Drive, keeping the
   newest copies.
 
+Either kind can take **several sources into one target**: up to 10 repositories (or branches), each landing in
+its own branch of the one target repository, or in its own folder at every destination. See
+[Several sources, one target](#several-sources-one-target).
+
 ## Who can do what
 
 Syncs belong to the hub as a whole, like credentials.
@@ -28,8 +32,8 @@ right, and a save bar at the bottom.
 | Section | What it holds |
 |---|---|
 | General | Repo to repo or repo to storage (new syncs only), the name, and Turned on |
-| Source | The repository, branch and access to read it |
-| Target (repo to repo) | The repository, branch and access to push to |
+| Sources | For each source: the repository, branch and access to read it, and where it goes (**Into target branch**, or **Into folder**); **Add another source** |
+| Target (repo to repo) | The repository and access to push to (each source picks its branch of it under Sources) |
 | Commits (repo to repo) | Copy the source commits or Commit as one user, and what happens when the target has its own commits |
 | Archive & destinations (repo to storage) | .zip or .tar.gz, how many to keep, and the S3 or Google Drive destinations |
 | When it runs | On push, a schedule, and (when editing) a new webhook secret |
@@ -42,7 +46,8 @@ address keeps the open section (`#/sync/<id>/edit?sec=alerts`), so a reload come
 
 ## Repo to repo
 
-Pick the source repository and branch, the target repository and branch, and how each is reached:
+Pick the source repository and branch, the target repository, the target branch the source goes to (**Into
+target branch**, under Sources), and how each repository is reached:
 
 - **Public:** no credential.
 - **A saved credential:** an access token (HTTPS) or an SSH key, from **Credentials**. The target's needs
@@ -124,6 +129,46 @@ history shows the commit Dockup made, and alerts carry **Commit as** and a linke
 
 Pushes that change `.github/workflows/` need a token with the `workflow` scope (GitHub App: *Workflows: Read and
 write*). A branch protection rule on the target can also refuse the push; the run log says which.
+
+## Several sources, one target
+
+One sync can read up to 10 sources and put them all in one place, each kept apart:
+
+- **Repo to repo:** every source has its own **Into target branch** of the one target repository. For example
+  `org/api · main` into `backup/all · api` and `org/web · main` into `backup/all · web`.
+- **Repo to storage:** every source has its own **Into folder**, made under every destination (S3: added to
+  the key after the destination's folder, `<folder in the bucket>/<source folder>/<archive>`; Google Drive: a
+  sub-folder of the destination folder, found or made on each upload).
+
+In the editor, open **Sources** and press **Add another source**. Each source card has the repository, the
+branch to read, its access (public, a credential or the GitHub App, each source its own) and where it goes. Two sources
+can never go to the same branch or folder: the editor says which two clash, and saving is refused. Folders are
+compared without case; with several sources, one of them may leave its folder empty and go straight into the
+destination. The target repository, its access, Commits (copy, mirror or Commit as), the archive format and Keep
+are shared by every source.
+
+How it runs:
+
+- **Each source runs on its own.** A run covers one source, with its own cache on the hub
+  (`<data>/sync/<sync id>-<source id>`; the first source keeps `<data>/sync/<sync id>`), so several sources of
+  one sync can run at the same time (still two runs at a time across the hub).
+- **Run all** (the sync's page and card) starts one run for every source that is not running already. The
+  sync's page has a **Sources** card: each source with where it goes, its own last run, the last commit it
+  synced, and **Run**, **Log** and **Webhook** for that source alone.
+- **On push:** a push runs only the sources it reached. With the GitHub App, Dockup matches the push's
+  repository and branch. The sync's webhook does the same: add it to each source repository and Dockup picks the
+  source from the push's repository and branch. Each source also has its own address (the sync's webhook with
+  `&src=<source id>`, copied by **Webhook** on its row) for a host whose payload names no repository.
+- **Schedule:** each source is looked at on its own and runs only when it has new commits.
+- **History and alerts:** every run shows its source (the Runs table gets a **Source** column), and each
+  source's result is judged against its own last run, so **Works again** means that source works again. Alerts
+  name the source in **From** and its branch or folder in **To**. Commit as works per source: each target branch
+  remembers its own last commit. Keep at each destination counts each source's archives apart.
+- **Existing syncs** are unchanged: they are a sync with one source. Adding sources later keeps the first source's
+  cache, history and last commit.
+
+Removing a source stops its runs and its tracking; its branch on the target and its archives stay where they are,
+and its past runs stay in the history as "a removed source".
 
 ## Repo to storage
 
@@ -239,13 +284,13 @@ a repository URL (a URL with a token in it is refused: save the token as a crede
 | `GET /api/syncs` | viewer | all syncs, each with its last run |
 | `GET /api/syncs/{id}` | viewer | one sync with its runs and kept archives |
 | `GET /api/syncs/{id}/runs/{run}/log` | viewer | a run's log, as text |
-| `POST /api/syncs` / `PUT /api/syncs/{id}` | admin | create or change a sync (the body is what the form sends; `"commitAs": {"name", "email", "committerName", "committerEmail", "message"}` or `null`) |
+| `POST /api/syncs` / `PUT /api/syncs/{id}` | admin | create or change a sync (the body is what the form sends; `"commitAs": {"name", "email", "committerName", "committerEmail", "message"}` or `null`; `"folder"` for the first source of an archive sync; `"more": [{"id", "repo": {"repo", "branch", "credentialId", "installation"}, "branch", "folder"}]` for the sources after the first, `branch` being the target branch and `folder` the folder) |
 | `DELETE /api/syncs/{id}` | admin | delete a sync, its history and its cache |
-| `POST /api/syncs/{id}/run` | operator | run now |
-| `POST /api/syncs/{id}/cancel` | operator | stop the running run |
+| `POST /api/syncs/{id}/run` | operator | run every source now, or one with `{"src": "<source id>"}` (`""` is the first) |
+| `POST /api/syncs/{id}/cancel` | operator | stop the running runs, or one source's with `{"src": "<source id>"}` |
 | `POST /api/syncs/check` | admin | reach both ends of an unsaved sync |
 | `POST /api/syncs/alerts/test` | admin | send a test alert: `{"name": "…", "credIds": ["…"]}` |
-| `POST /hooks/sync/{id}` | webhook secret | start a run from a push |
+| `POST /hooks/sync/{id}` | webhook secret | start a run from a push: the sources whose repository and branch the push names, or `?src=<source id>` (`1` is the first) |
 
 ## Backups
 

@@ -27,7 +27,7 @@ schedules. Agents dial *out* to the hub, so remote servers need no open ports.
 - **Production approvals**: deploys that wait for a project admin to say yes
 - **Load balancer**: one service as 1 to 3 copies, started and stopped by CPU load
 - **Backups**: one encrypted file to restore the hub or move it, and its agents, to another server
-- **Sync**: keep a branch in step with another repository, or zip it to S3 or Google Drive
+- **Sync**: keep a branch in step with another repository, or zip it to S3 or Google Drive; several sources can share one target, each in its own branch or folder
 - **Agents**: deploy to any Linux host with Docker over one outbound connection
 - **Alerts**: Telegram, Discord, Slack, email or any JSON webhook
 - **Team access**: local accounts or SSO (GitHub, Google, OIDC), passkeys and authenticator apps, admin / operator / viewer roles on all or chosen servers and projects, audit log
